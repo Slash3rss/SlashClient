@@ -94,6 +94,9 @@ Mod (`hud/`, potrzebny JDK 25, np. `JAVA_HOME="/c/Program Files/Eclipse Adoptium
    ```
 3. commit „Wydanie X.Y.Z”, tag `vX.Y.Z`, push `main` i tagu – resztę robi `.github/workflows/release.yml`
 4. sprawdź, że kanały aktualizacji (`https://slashclient.pl/aktualizacje/latest*.yml`) pokazują nową wersję
+5. changelog na Discordzie: w katalogu `SlashClient-discord` `node scripts/announceRelease.js X.Y.Z` wrzuca notki
+   na `📝・changelog` w Components v2 (z id kanału na końcu – podgląd gdzie indziej); notki poprawione po tagu
+   wgraj też do wydania na GitHubie: `gh release edit vX.Y.Z --notes-file release-notes/vX.Y.Z.md`
 
 ## Wydanie beta (tylko na polecenie)
 
