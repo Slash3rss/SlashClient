@@ -716,9 +716,14 @@ public class SlashHud implements ClientModInitializer {
 		}
 		// the module's own text colour and shadow, where it draws in the HUD's
 		Modules.drawing = p;
+		// the layout test: the module's texts must stay inside its box (on screen, after its scale); the outline is
+		// one pixel out, so that pixel counts as the box too
+		boolean audited = dev.slash3rss.slashclient.hud.ui.Ui.audit && m.framed() && !(m instanceof GameParts.Part);
+		if (audited) dev.slash3rss.slashclient.hud.ui.Ui.begin("module " + m.id(), at[0] - 1, at[1] - 1, Math.round(w * p.scale()) + 2, Math.round(h * p.scale()) + 2);
 		if (folded) Modules.text(g, mc, foldedName(m), Modules.PAD, Modules.PAD, Modules.textColor());
 		else if (preview) m.drawPreview(g, mc, 0, 0);
 		else m.draw(g, mc, 0, 0);
+		if (audited) dev.slash3rss.slashclient.hud.ui.Ui.end();
 		Modules.drawing = null;
 		pose.popMatrix();
 	}
