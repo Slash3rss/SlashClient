@@ -426,7 +426,12 @@ public final class ExtraModules {
 		}
 
 		public int width(Minecraft mc) {
-			return length() + PAD * 2;
+			// a short graph (or a wide font from a resource pack) must not leave the text sticking out of the box: the
+			// box is as wide as the text with today's FPS in both numbers (the 1% low has no more digits than that)
+			int fps = Math.max(100, mc.getFps());
+			int text = mc.font.width(Component.translatable("slashclient-hud.fpsgraph", fps, fps));
+			if (Modules.cfg.fpsGraphMinMax) text = Math.max(text, mc.font.width(Component.translatable("slashclient-hud.fpsgraph.range", fps, fps * 10)));
+			return Math.max(length(), text) + PAD * 2;
 		}
 
 		public int height(Minecraft mc) {
@@ -599,7 +604,9 @@ public final class ExtraModules {
 						default -> "NW";
 					};
 					int color = a == 0 ? 0xFFFF5555 : main ? Modules.textColor() : 0xFFAAAAAA;
-					text(g, mc, label, px - mc.font.width(label) / 2, top + 9, color);
+					// a letter at the strip's very end stays inside the box (a wide "W" stuck out by a pixel)
+					int lw = mc.font.width(label);
+					text(g, mc, label, Math.max(x, Math.min(x + W + PAD * 2 - lw, px - lw / 2)), top + 9, color);
 					g.fill(px, top + 2, px + 1, top + 7, color);
 				} else g.fill(px, top + 4, px + 1, top + 7, 0x80FFFFFF);
 			}

@@ -111,10 +111,12 @@ public final class Modules {
 
 	public static void text(GuiGraphicsExtractor g, Minecraft mc, String s, int x, int y, int color) {
 		g.text(mc.font, s, x, y, color, shadow());
+		dev.slash3rss.slashclient.hud.ui.Ui.auditText(g, s, mc.font.width(s), x, y);
 	}
 
 	public static void text(GuiGraphicsExtractor g, Minecraft mc, Component s, int x, int y, int color) {
 		g.text(mc.font, s, x, y, color, shadow());
+		if (dev.slash3rss.slashclient.hud.ui.Ui.audit) dev.slash3rss.slashclient.hud.ui.Ui.auditText(g, s.getString(), mc.font.width(s), x, y);
 	}
 
 	/** Green when good, yellow, then red: for ping, FPS and durability. */

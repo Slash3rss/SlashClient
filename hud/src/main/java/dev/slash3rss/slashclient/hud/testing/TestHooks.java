@@ -1233,6 +1233,11 @@ public final class TestHooks {
 		for (String p : problems) SlashHud.LOG.info("LAYOUT {}", p);
 	}
 
+	/** The layout audit's finds of a HUD module's text sticking out of its box, one per line ("" when none). */
+	public static String moduleOverflows() {
+		return String.join("\n", dev.slash3rss.slashclient.hud.ui.Ui.PROBLEMS.stream().filter(p -> p.contains("sticks out of module ")).toList());
+	}
+
 	/** The SlashClient server for the logo test (the launcher normally writes it to a file). */
 	public static void badgeServer(String url) {
 		Badges.server = url;

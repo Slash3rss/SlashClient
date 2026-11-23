@@ -186,6 +186,9 @@ public class HudScreenshots implements FabricClientGameTest {
 			context.setScreen(() -> null);
 			context.waitTicks(5);
 			context.takeScreenshot("hud-all-modules");
+			// no module's text sticks out of its box (the FPS graph's "228 FPS · 1% low 109" did on a short graph)
+			String overflows = context.computeOnClient(mc -> TestHooks.moduleOverflows());
+			if (!overflows.isEmpty()) throw new AssertionError("Text sticks out of a module:\n" + overflows);
 
 			// extras: own crosshair, zoom held, time stamps
 			context.runOnClient(mc -> TestHooks.extras());

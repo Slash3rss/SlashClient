@@ -121,6 +121,11 @@ public final class Ui {
 		}
 	}
 
+	/** A HUD module's text checked against the module's box (the modules draw with the game's font themselves). */
+	public static void auditText(GuiGraphicsExtractor g, String text, int width, int x, int y) {
+		if (audit) check(g, "text \"" + text + "\"", x, y, width, 8);
+	}
+
 	/** A rule the layout must keep; broken ones are listed by the test. */
 	public static void expect(boolean ok, String what) {
 		if (audit && !ok) PROBLEMS.add(what);

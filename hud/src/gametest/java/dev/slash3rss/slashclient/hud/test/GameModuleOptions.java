@@ -52,6 +52,18 @@ public class GameModuleOptions implements FabricClientGameTest {
 			check(sky.matches(".*\\d+:\\d\\d.*\\d+:\\d\\d.*"), "no time left of the rain: " + sky);
 			check(context.computeOnClient(mc -> TestHooks.moduleWidth("fpsgraph")) > 180, "the FPS graph not as long as set");
 			check(context.computeOnClient(mc -> TestHooks.compassTarget()).equals("Dom"), "the compass points to no waypoint");
+			// the shortest graph: the box still holds its text ("228 FPS · 1% low 109" stuck out of a 90 px graph)
+			context.runOnClient(mc -> SlashHud.config.fpsGraphSamples = 30);
+			context.waitTicks(2);
+			String fpsFit = context.computeOnClient(mc -> {
+				var text = net.minecraft.network.chat.Component.translatable("slashclient-hud.fpsgraph", Math.max(100, mc.getFps()), Math.max(100, mc.getFps()));
+				return TestHooks.moduleWidth("fpsgraph") + " " + mc.font.width(text);
+			});
+			String[] fit = fpsFit.split(" ");
+			check(Integer.parseInt(fit[0]) >= Integer.parseInt(fit[1]), "the FPS graph's text wider than its box: " + fpsFit);
+			context.takeScreenshot("module-options-fpsgraph-short");
+			context.runOnClient(mc -> SlashHud.config.fpsGraphSamples = 180);
+			context.waitTicks(2);
 			context.takeScreenshot("module-options");
 
 			// the night's warning: orange a minute before, red at night
