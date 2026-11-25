@@ -364,8 +364,29 @@ public final class MapSortTestHooks {
 		fakePlayers.add(p);
 	}
 
+	/**
+	 * The last fake player put on the tab list too (unlisted, as some servers keep their NPCs there),
+	 * so only their name tells them from a player.
+	 */
+	public static void fakePlayerOnTab() {
+		var p = fakePlayers.get(fakePlayers.size() - 1);
+		tab().put(p.getUUID(), new net.minecraft.client.multiplayer.PlayerInfo(p.getGameProfile(), false));
+	}
+
+	@SuppressWarnings("unchecked")
+	private static java.util.Map<java.util.UUID, net.minecraft.client.multiplayer.PlayerInfo> tab() {
+		try {
+			var field = net.minecraft.client.multiplayer.ClientPacketListener.class.getDeclaredField("playerInfoMap");
+			field.setAccessible(true);
+			return (java.util.Map<java.util.UUID, net.minecraft.client.multiplayer.PlayerInfo>) field.get(Minecraft.getInstance().getConnection());
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
 	public static void fakePlayersGone() {
 		Minecraft mc = Minecraft.getInstance();
+		if (mc.getConnection() != null) for (var p : fakePlayers) tab().remove(p.getUUID());
 		for (var p : fakePlayers) if (mc.level != null) mc.level.removeEntity(p.getId(), net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
 		fakePlayers.clear();
 	}
