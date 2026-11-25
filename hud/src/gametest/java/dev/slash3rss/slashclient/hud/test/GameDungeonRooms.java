@@ -96,6 +96,16 @@ public class GameDungeonRooms implements FabricClientGameTest {
 			context.waitTicks(20);
 			shown = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.DungeonRooms.shownMobs());
 			if (!shown.contains("[3/7, 3/5, 3/4]")) throw new AssertionError("All the bosses of a room on its tile: " + shown);
+			// a mini boss with a player's model on the tab list (as Chemonizy on SkyUp), only its name in
+			// dark red over it with no level or health: a mini boss on its room's tile, not a player
+			context.runOnClient(mc -> {
+				dev.slash3rss.slashclient.hud.testing.MapSortTestHooks.fakePlayer("Chemonizy", x0 + 6 * c + 6.5, y, z0 + 6.5, false);
+				dev.slash3rss.slashclient.hud.testing.MapSortTestHooks.fakePlayerOnTab();
+			});
+			server.runCommand(String.format("summon armor_stand %d %d %d {Invisible:1b,NoGravity:1b,Marker:1b,CustomNameVisible:1b," + name("{\"text\":\"Chemonizy\",\"color\":\"dark_red\"}") + "}", x0 + 6 * c + 6, y + 2, z0 + 6));
+			context.waitTicks(20);
+			shown = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.DungeonRooms.shownMobs());
+			if (!shown.contains("[3/0]")) throw new AssertionError("A mini boss with a player's model on its room's tile: " + shown);
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.SlashHud.config.dungeonStyle = "simple");
 			context.waitTicks(10);
 			context.takeScreenshot("dungeon-rooms-simple");

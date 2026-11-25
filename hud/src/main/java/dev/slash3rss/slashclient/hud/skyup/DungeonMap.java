@@ -990,13 +990,15 @@ public final class DungeonMap implements HudModule {
 	/**
 	 * A server's mob with a player's model (an NPC): as the Target module tells them (not on the tab
 	 * list, or with an NPC's id), or by its name, which has a level and health in it ("20.0 ❤ |
-	 * Giermek poz. 1") where a player's has neither.
+	 * Giermek poz. 1") where a player's has neither. Some bosses (Chemonizy) look like a player on
+	 * the tab list with only their name in a mob class's colour over them: an NPC too (as their glow
+	 * already takes them), else the map drew them as a player and their room never went red.
 	 */
 	static boolean npc(Entity e) {
 		if (!(e instanceof AbstractClientPlayer p) || e == Minecraft.getInstance().player) return false;
 		if (dev.slash3rss.slashclient.hud.modules.MoreModules.Target.npc(p)) return true;
 		Component tag = dev.slash3rss.slashclient.hud.modules.MoreModules.Target.tagAbove(p);
-		return mobName(p.getDisplayName().getString()) || tag != null && mobName(tag.getString());
+		return mobName(p.getDisplayName().getString()) || tag != null && (mobName(tag.getString()) || kind(tag) != 0);
 	}
 
 	private static final Pattern MOB_NAME = Pattern.compile("❤|\\bpoz\\.\\s*\\d+", Pattern.CASE_INSENSITIVE);
