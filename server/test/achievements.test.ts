@@ -8,6 +8,16 @@ import WebSocket from 'ws';
 import { createApp, offlineUuid } from '../src/app.ts';
 import { DAY_CAP_SECONDS, dayOf, serverKey, streaks } from '../src/achievements.ts';
 
+/**
+ * Where a test's ticks start: now, or an hour back when (UTC) midnight is under an hour away, so all
+ * of a test's minutes fall on one day (play time is counted per day; run near midnight the day's
+ * count started over half way and the test failed).
+ */
+const playStart = () => {
+  const now = Date.now();
+  return dayOf(now + 3_600_000) === dayOf(now) ? now : now - 3_600_000;
+};
+
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-achievements-'));
 let base = '';
 let app: ReturnType<typeof createApp>;
@@ -101,7 +111,7 @@ describe('achievements', () => {
     await call('POST', `/v1/friends/requests/${ala.user.id}/accept`, watcher.token);
     const watching = await connect(watcher.token);
     const seen = (kind: string | undefined) => watching.waitFor((e) => e.type === 'presence' && e.id === ala.user.id && (kind ? e.presence?.activity?.kind === kind : e.presence?.status === 'offline'));
-    const t0 = Date.now();
+    const t0 = playStart();
     // the launcher connected, but no game reported: nothing
     app.achievements.tick(t0);
     app.achievements.tick(t0 + 60_000);
@@ -143,7 +153,7 @@ describe('achievements', () => {
     } finally {
       app.settings.set({ 'feature.offlineSkins': null }, 'test');
     }
-    const t0 = Date.now();
+    const t0 = playStart();
     app.achievements.tick(t0);
     app.achievements.tick(t0 + 60_000);
     const s = app.achievements.store.stats(eli.user.id, t0 + 60_000);

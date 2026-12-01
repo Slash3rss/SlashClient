@@ -553,9 +553,11 @@ describe('the revenue limit of an unregistered business', () => {
 
     // a new quarter starts from nothing
     assert.equal((await set({ 'support.quarterLimitPln': 1, 'support.limitStopPercent': 100 })).status, 200);
-    clock += 100 * DAY;
+    // (200 days on: that quarter begins more than 108 days from now, after the renewals earlier tests
+    // paid a month or so ahead; 100 days could land in the quarter they were paid in, near a quarter's end)
+    clock += 200 * DAY;
     assert.equal((await call('GET', '/v1/support')).body.paused, false);
-    clock -= 100 * DAY;
+    clock -= 200 * DAY;
 
     // no limit: as before
     assert.equal((await set({ 'support.quarterLimitPln': 0 })).status, 200);
