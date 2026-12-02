@@ -234,11 +234,20 @@ public final class SkyFish {
 
 		@Override
 		public boolean visible(Minecraft mc) {
-			return SkyTasks.onSkyUp(mc) && lifetime().count > 0;
+			return visibleAt(mc, System.currentTimeMillis());
+		}
+
+		/**
+		 * On SkyUp with fish counted; set to show only while fishing (as by default), from a catch in
+		 * this game until the pause that ends the trip, so it does not sit on screen after joining.
+		 */
+		public static boolean visibleAt(Minecraft mc, long now) {
+			if (!SkyTasks.onSkyUp(mc) || lifetime().count == 0) return false;
+			return !SlashHud.config.skyFishOnlyFishing || trip.count > 0 && now - lastCatch <= SlashHud.config.skyFishPause * 60_000L;
 		}
 
 		private List<Row> rowsOrPreview(Minecraft mc) {
-			if (visible(mc)) return rows(trip, session, lifetime());
+			if (lifetime().count > 0) return rows(trip, session, lifetime());
 			// the editor, before the first fish: some made up
 			Tally t = new Tally(), s = new Tally(), l = new Tally();
 			String[][] sample = { { "niewielki", "Krąp", "niezjadliwy" }, { "przeciętny", "Tuńczyk pospolity", "niestrawny" }, { "ogromny", "Sum", "smaczny" } };
@@ -288,6 +297,17 @@ public final class SkyFish {
 		session = new Tally();
 		lifetime = new Tally();
 		lastCatch = 0;
+	}
+
+	/** Whether the counter shows at the last catch, after a pause longer than the trip's, and then when shown all the time. */
+	public static String shownForTest() {
+		Minecraft mc = Minecraft.getInstance();
+		long later = lastCatch + (SlashHud.config.skyFishPause + 1) * 60_000L;
+		String out = Module.visibleAt(mc, lastCatch) + " " + Module.visibleAt(mc, later);
+		SlashHud.config.skyFishOnlyFishing = false;
+		out += " " + Module.visibleAt(mc, later);
+		SlashHud.config.skyFishOnlyFishing = true;
+		return out;
 	}
 
 	/** A pause longer than the player's, then one more fish: a new trip, the same game. */

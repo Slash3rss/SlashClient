@@ -1557,6 +1557,7 @@
 	"slashclient-hud.skyFish.title": "Ryby",
 	"slashclient-hud.skyFish.trip": "Łowienie",
 	"slashclient-hud.skyFish.pause": "Koniec łowienia po przerwie",
+	"slashclient-hud.skyFish.onlyFishing": "Tylko podczas łowienia",
 	"slashclient-hud.skyFish.session": "Sesja gry",
 	"slashclient-hud.skyFish.lifetime": "Łącznie",
 	"slashclient-hud.skyFish.split": "Podział na kategorie",
