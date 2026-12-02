@@ -206,6 +206,9 @@ public class GameSkyTasks implements FabricClientGameTest {
 			// a long pause, then a fish: a new fishing trip, the game's session goes on
 			fish = context.computeOnClient(mc -> TestHooks.skyFishAfterPause());
 			check(fish.startsWith("trip 1/1000g/") && fish.contains("session 2/9090g/") && fish.contains("lifetime 2/9090g/"), "fishing trip", fish);
+			// shown while fishing, hidden after the pause that ends the trip (or all the time, when set so)
+			String fishShown = context.computeOnClient(mc -> TestHooks.skyFishShown());
+			check(fishShown.equals("true false true"), "fish counter while fishing", fishShown);
 			// on another server neither shows
 			String elsewhere = context.computeOnClient(mc -> TestHooks.skyElsewhere(true));
 			check(elsewhere.equals("tasks false fish false"), "off SkyUp", elsewhere);

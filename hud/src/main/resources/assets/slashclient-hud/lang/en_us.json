@@ -1557,6 +1557,7 @@
 	"slashclient-hud.skyFish.title": "Fish",
 	"slashclient-hud.skyFish.trip": "This trip",
 	"slashclient-hud.skyFish.pause": "Trip ends after a pause of",
+	"slashclient-hud.skyFish.onlyFishing": "Only while fishing",
 	"slashclient-hud.skyFish.session": "This game",
 	"slashclient-hud.skyFish.lifetime": "All time",
 	"slashclient-hud.skyFish.split": "Split into categories",

@@ -3337,6 +3337,11 @@ public final class TestHooks {
 		return SkyFish.afterPauseForTest();
 	}
 
+	/** Whether the fish counter shows: now, after a pause longer than the trip's, and shown all the time. */
+	public static String skyFishShown() {
+		return SkyFish.shownForTest();
+	}
+
 	/** Off SkyUp (another server): the tracker and the fish counter show nothing. */
 	public static String skyElsewhere(boolean elsewhere) {
 		SkyTasks.testWorld = !elsewhere;
