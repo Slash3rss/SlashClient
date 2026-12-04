@@ -280,7 +280,8 @@ public final class HudPresets {
 			case "partner" -> {
 				// on the left the numbers and under them the dungeon map with its loot, all above the chat (the
 				// shamanism recipes in the map's place: no summons in a dungeon), the tasks beside them; on the
-				// right the plan under the toasts, the wardrobe beside the scoreboard, the counters under it
+				// right the plan under the toasts, the wardrobe left of the scoreboard (below the plan at its tallest: 3 rows
+				// and 2 later kinds, 70 high), the case's drops under the scoreboard and the fish in the corner
 				m.put("fps", at(0, 0, 2, 2));
 				m.put("ping", at(0, 0, 2, 17));
 				m.put("coords", at(0, 0, 2, 32));
@@ -291,11 +292,11 @@ public final class HudPresets {
 				m.put("skyxp", at(0.5f, 0, 0, 26));
 				m.put("effects", at(1, 0, -2, 2));
 				m.put("skyplan", at(1, 0, -2, 68));
-				// the dungeon party under the wardrobe, left of the scoreboard (shown only with someone in the party)
-				m.put("dungeonparty", at(1, 0, -104, 172));
-				m.put("skywardrobe", at(1, 0, -104, 116));
-				m.put("skycase", at(1, 0, -2, 228));
-				m.put("skyfish", at(1, 0, -135, 228));
+				// the dungeon party under the wardrobe, below the titles (shown only with someone in the party)
+				m.put("dungeonparty", at(1, 0, -133, 210));
+				m.put("skywardrobe", at(1, 0, -133, 140));
+				m.put("skycase", at(1, 0, -2, 226));
+				m.put("skyfish", at(1, 1, -2, -2));
 			}
 			case "streamer" -> {
 				// what viewers like to see: the keys and clicks, the music, the time on stream, the chats of the set channels
