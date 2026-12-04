@@ -311,22 +311,9 @@ public final class SkyPlan {
 		heard(in ? "Dungeon » Dołączono do walki z bossem!" : "Opuszczono walkę z bossem!", ZonedDateTime.now(ZONE));
 	}
 
-	/** The world's name as the test has it, in place of the one the player is in (null: the real one). */
-	private static String worldForTest;
-
-	/** For the test: as if the player were in a world of this name (null: back to the real one). */
-	public static void worldForTest(String name) {
-		worldForTest = name;
-	}
-
-	/**
-	 * In SkyUp's world for the boss fight: the server names its worlds ("dungeon_boss", the dungeons' "dungeon_zwykly")
-	 * and the game gets the name as its dimension's, so this holds even when a join or leave message was missed.
-	 */
+	/** In SkyUp's world for the boss fight (DungeonMap.world): holds even when a join or leave message was missed. */
 	private static boolean bossWorld() {
-		var level = Minecraft.getInstance().level;
-		String world = worldForTest != null ? worldForTest : level == null ? "" : String.valueOf(level.dimension());
-		return world.contains("dungeon_boss");
+		return DungeonMap.world().contains("dungeon_boss");
 	}
 
 	/** Whether the player is at the boss arena now (in its world, or see `inArena`): a fight is over in some 15 minutes whatever the chat says. */

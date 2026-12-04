@@ -151,11 +151,13 @@ public final class Assist {
 		holdOverScreen(mc, player, inGame);
 
 		// in a dungeon and at the boss arena it always rests, out of them it goes on as it was (said once each way)
+		// the dungeon's map on, or its world (the map's boss bar missed)
+		boolean inRun = dev.slash3rss.slashclient.hud.skyup.DungeonMap.active() || dev.slash3rss.slashclient.hud.skyup.DungeonMap.inDungeonWorld();
 		boolean arena = false;
 		//#if MC >= 26.3
-		arena = !dev.slash3rss.slashclient.hud.skyup.DungeonMap.active() && dev.slash3rss.slashclient.hud.skyup.SkyPlan.inBossArena();
+		arena = !inRun && dev.slash3rss.slashclient.hud.skyup.SkyPlan.inBossArena();
 		//#endif
-		boolean dungeon = dev.slash3rss.slashclient.hud.skyup.DungeonMap.active() || arena;
+		boolean dungeon = inRun || arena;
 		if (dungeon != inDungeon) {
 			inDungeon = dungeon;
 			if (cfg().autoClicker) Compat.overlay(mc, Component.translatable(!dungeon ? "slashclient-hud.assist.dungeonPause.off"

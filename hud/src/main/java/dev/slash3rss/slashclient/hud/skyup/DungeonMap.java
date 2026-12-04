@@ -216,6 +216,29 @@ public final class DungeonMap implements HudModule {
 		DungeonRun.end(Minecraft.getInstance().level != null);
 	}
 
+	/** The world's name as the test has it, in place of the one the player is in (null: the real one). */
+	private static String worldForTest;
+
+	/** For the test: as if the player were in a world of this name (null: back to the real one). */
+	public static void worldForTest(String name) {
+		worldForTest = name;
+	}
+
+	/**
+	 * The world the player is in: SkyUp names its worlds (the dungeons' "dungeon_zwykly", the boss arena's
+	 * "dungeon_boss") and the game gets the name as its dimension's ("ResourceKey[minecraft:dimension / minecraft:dungeon_zwykly]").
+	 */
+	public static String world() {
+		if (worldForTest != null) return worldForTest;
+		var level = Minecraft.getInstance().level;
+		return level == null ? "" : String.valueOf(level.dimension());
+	}
+
+	/** In SkyUp's dungeons' world, whether the map is on or not (its boss bar missed): the autoclicker rests there (Assist). */
+	public static boolean inDungeonWorld() {
+		return world().contains("dungeon_zwykly");
+	}
+
 	/** True while there is a dungeon to show. */
 	public static boolean active() {
 		return active;
