@@ -11,6 +11,9 @@ Logo, powitanie („Cześć, …!”), duże przyciski gry jednoosobowej i wielo
 
 - **Przełącz na menu Minecrafta** – wraca menu z gry (z niego jest przycisk **Menu SlashClient** z powrotem).
 - **Wygląd sezonowy** – świąteczne dodatki, np. na Halloween i 11 listopada.
+  Od 6 do 26 grudnia menu są czerwono-zielono-złote, pada w nich śnieg, logo ma czapkę Mikołaja, a w menu głównym
+  świeci złote „Wesołych Świąt!”. Od 30 grudnia do 2 stycznia menu są granatowe ze złotem i srebrem, nad nimi
+  wybuchają fajerwerki, a menu główne życzy „Szczęśliwego Nowego Roku!”.
 
 ## Menu pauzy SlashClient
 

@@ -98,9 +98,9 @@ public class SlashTitleScreen extends MenuScreen {
 		}
 		Ui.brand(g, (width - Ui.brandWidth(1.6f)) / 2, y, 1.6f);
 		y += 22;
-		// on Independence Day "POLSKA GUROM, <nick>!" on fire (Season)
+		// on Independence Day "POLSKA GUROM, <nick>!" on fire, at Christmas and the New Year a golden wish (Season)
 		Component hello = Season.greeting(minecraft.getUser().getName());
-		if (hello != null) Season.burning(g, Ui.fit(hello, width - 20).getString(), width / 2, y, System.currentTimeMillis(), minecraft.options.screenEffectScale().get() <= 0.0);
+		if (hello != null) Season.greet(g, Ui.fit(hello, width - 20).getString(), width / 2, y, System.currentTimeMillis(), minecraft.options.screenEffectScale().get() <= 0.0);
 		else {
 			hello = Ui.tr("slashclient-hud.menu.hello", minecraft.getUser().getName());
 			Ui.drawOnWorld(g, Ui.fit(hello, width - 20), (width - Math.min(Ui.width(hello), width - 20)) / 2, y, Ui.TEXT_2);

@@ -11,6 +11,9 @@ The logo, a greeting ("Hi, …!"), big singleplayer and multiplayer buttons, the
 
 - **Switch to the Minecraft menu** – brings back the game's menu (which then has a **SlashClient menu** button to return).
 - **Seasonal look** – festive touches, e.g. for Halloween and 11 November.
+  From 6 to 26 December the menus turn red, green and gold, snow falls in them, the logo wears a Santa hat and the
+  main menu shows a golden "Merry Christmas!". From 30 December to 2 January they turn night blue with gold and
+  silver, fireworks burst over them and the main menu wishes you a "Happy New Year!".
 
 ## SlashClient pause menu
 

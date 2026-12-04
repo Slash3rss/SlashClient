@@ -621,7 +621,8 @@ public final class Ui {
 		pose.scale(scale, scale);
 		Component slash = bold("Slash");
 		draw(g, slash, 0, 0, 0xFFFFFFFF);
-		draw(g, bold("Client"), width(slash), 0, Season.accentLight());
+		// (in gold for the New Year, whose light accent is silver)
+		draw(g, bold("Client"), width(slash), 0, Season.newYear() ? Season.accent() : Season.accentLight());
 		pose.popMatrix();
 	}
 
