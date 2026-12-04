@@ -1012,6 +1012,7 @@
 	"slashclient-hud.assist.containers": "Klikanie w oknach skrzyń (np. sprzedawanie na serwerach)",
 	"slashclient-hud.assist.dungeonPause.on": "Autoclicker wstrzymany w dungeonie",
 	"slashclient-hud.assist.dungeonPause.off": "Autoclicker znowu działa",
+	"slashclient-hud.assist.bossPause.on": "Autoclicker wstrzymany na Boss Arenie",
 	"slashclient-hud.assist.jump": "Skakanie (tryb Przełącznik)",
 	"slashclient-hud.assist.jumps": "Skoków na sekundę",
 	"slashclient-hud.assist.left": "Lewy przycisk",

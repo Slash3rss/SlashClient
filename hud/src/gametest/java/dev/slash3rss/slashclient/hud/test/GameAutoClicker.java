@@ -113,6 +113,16 @@ public class GameAutoClicker implements FabricClientGameTest {
 			context.waitTicks(20);
 			String outOfDungeon = context.computeOnClient(mc -> TestHooks.autoClicks());
 			if (!inDungeon.equals("0/0") || outOfDungeon.startsWith("0/")) throw new AssertionError("Dungeon rest: in " + inDungeon + ", out " + outOfDungeon);
+			// at the boss arena (from "Dołączono do walki z bossem!" till "Opuszczono walkę z bossem!") it rests too (SkyUp: 26.3 only)
+			//#if MC >= 26.3
+			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", true, false, false, 10); TestHooks.armAutoClicker(); TestHooks.bossArena(true); });
+			context.waitTicks(20);
+			String inArena = context.computeOnClient(mc -> TestHooks.autoClicks());
+			context.runOnClient(mc -> TestHooks.bossArena(false));
+			context.waitTicks(20);
+			String afterBoss = context.computeOnClient(mc -> TestHooks.autoClicks());
+			if (!inArena.equals("0/0") || afterBoss.startsWith("0/")) throw new AssertionError("Boss arena rest: in " + inArena + ", after " + afterBoss);
+			//#endif
 			// left only with a mob under the crosshair: looking away, no clicks
 			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", true, false, true, 10); TestHooks.armAutoClicker(); mc.player.setYRot(180f); mc.player.setYHeadRot(180f); });
 			context.waitTicks(20);

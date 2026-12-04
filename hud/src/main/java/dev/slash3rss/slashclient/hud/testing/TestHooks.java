@@ -3241,6 +3241,13 @@ public final class TestHooks {
 		return SkyShaman.moduleForTest();
 	}
 
+	/** As if the player joined SkyUp's boss fight at its arena (or left it). */
+	public static void bossArena(boolean in) {
+		//#if MC >= 26.3
+		dev.slash3rss.slashclient.hud.skyup.SkyPlan.bossArenaForTest(in);
+		//#endif
+	}
+
 	/** SkyUp's plan of the week checked (SkyPlan.checkForTest), with its module switched on for the screenshot. */
 	public static String skyPlan() {
 		SlashHud.config.placement("skyplan").enabled = true;

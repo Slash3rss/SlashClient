@@ -57,7 +57,7 @@ public final class Assist {
 	private static final long WINDOW_HOLD_MS = 300;
 	/** The autoclicker pressed the jump key last tick: let go of it now. */
 	private static boolean jumpPressed;
-	/** In a SkyUp dungeon the autoclicker rests (see `tick`); this was so last tick. */
+	/** In a SkyUp dungeon and at its boss arena the autoclicker rests (see `tick`); this was so last tick. */
 	private static boolean inDungeon;
 	/** Clicks made, for the tests. */
 	public static int leftClicks, rightClicks, jumps;
@@ -150,11 +150,16 @@ public final class Assist {
 		if (holdUse && inGame && cfg().holdUseFast) KeyMapping.click(net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(mc.options.keyUse));
 		holdOverScreen(mc, player, inGame);
 
-		// in a dungeon it always rests, out of it it goes on as it was (said once each way)
-		boolean dungeon = dev.slash3rss.slashclient.hud.skyup.DungeonMap.active();
+		// in a dungeon and at the boss arena it always rests, out of them it goes on as it was (said once each way)
+		boolean arena = false;
+		//#if MC >= 26.3
+		arena = !dev.slash3rss.slashclient.hud.skyup.DungeonMap.active() && dev.slash3rss.slashclient.hud.skyup.SkyPlan.inBossArena();
+		//#endif
+		boolean dungeon = dev.slash3rss.slashclient.hud.skyup.DungeonMap.active() || arena;
 		if (dungeon != inDungeon) {
 			inDungeon = dungeon;
-			if (cfg().autoClicker) Compat.overlay(mc, Component.translatable(dungeon ? "slashclient-hud.assist.dungeonPause.on" : "slashclient-hud.assist.dungeonPause.off"));
+			if (cfg().autoClicker) Compat.overlay(mc, Component.translatable(!dungeon ? "slashclient-hud.assist.dungeonPause.off"
+				: arena ? "slashclient-hud.assist.bossPause.on" : "slashclient-hud.assist.dungeonPause.on"));
 		}
 		boolean clicking = cfg().autoClicker && !dungeon && (holdMode() ? !paused : armed);
 		if (!inGame) leftUpInGame = rightUpInGame = false;
