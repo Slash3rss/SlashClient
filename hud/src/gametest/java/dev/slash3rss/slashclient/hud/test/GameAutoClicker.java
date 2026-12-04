@@ -113,6 +113,15 @@ public class GameAutoClicker implements FabricClientGameTest {
 			context.waitTicks(20);
 			String outOfDungeon = context.computeOnClient(mc -> TestHooks.autoClicks());
 			if (!inDungeon.equals("0/0") || outOfDungeon.startsWith("0/")) throw new AssertionError("Dungeon rest: in " + inDungeon + ", out " + outOfDungeon);
+			// in the dungeons' world ("dungeon_zwykly") too, with no map on (its boss bar missed)
+			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", true, false, false, 10); TestHooks.armAutoClicker();
+				TestHooks.worldName("ResourceKey[minecraft:dimension / minecraft:dungeon_zwykly]"); });
+			context.waitTicks(20);
+			String inDungeonWorld = context.computeOnClient(mc -> TestHooks.autoClicks());
+			context.runOnClient(mc -> TestHooks.worldName(null));
+			context.waitTicks(20);
+			String outOfDungeonWorld = context.computeOnClient(mc -> TestHooks.autoClicks());
+			if (!inDungeonWorld.equals("0/0") || outOfDungeonWorld.startsWith("0/")) throw new AssertionError("Dungeon world rest: in " + inDungeonWorld + ", out " + outOfDungeonWorld);
 			// at the boss arena (from "Dołączono do walki z bossem!" till "Opuszczono walkę z bossem!") it rests too (SkyUp: 26.3 only)
 			//#if MC >= 26.3
 			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", true, false, false, 10); TestHooks.armAutoClicker(); TestHooks.bossArena(true); });

@@ -222,6 +222,10 @@ public final class TestHooks {
 	public static void armAutoClicker() {
 		Assist.arm(true);
 	}
+	/** As if the player were in a world of this name ("dungeon_zwykly", "dungeon_boss"; null: the real one). */
+	public static void worldName(String name) {
+		dev.slash3rss.slashclient.hud.skyup.DungeonMap.worldForTest(name);
+	}
 
 	/** "Hold the right button" on a key ("key.keyboard.h"; null: none), for the test that lets go of it over a window. */
 	public static void bindHoldUse(String key) {
@@ -3243,17 +3247,9 @@ public final class TestHooks {
 
 	/** As if the player joined SkyUp's boss fight at its arena (or left it). */
 	public static void bossArena(boolean in) {
-		//#if MC >= 26.3
 		dev.slash3rss.slashclient.hud.skyup.SkyPlan.bossArenaForTest(in);
-		//#endif
 	}
 
-	/** As if the player were in a world of this name ("dungeon_boss"; null: the real one). */
-	public static void worldName(String name) {
-		//#if MC >= 26.3
-		dev.slash3rss.slashclient.hud.skyup.SkyPlan.worldForTest(name);
-		//#endif
-	}
 
 	/** SkyUp's plan of the week checked (SkyPlan.checkForTest), with its module switched on for the screenshot. */
 	public static String skyPlan() {
