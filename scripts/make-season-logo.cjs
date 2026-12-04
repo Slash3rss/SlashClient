@@ -1,6 +1,6 @@
 // Makes SlashClient HUD's seasonal logos (the menus' and the loading screen's, ui/Season) as the launcher draws them
 // (src/renderer/season.ts): the mod's icon.png with the blue turned orange and a carved pumpkin in its corner for
-// Halloween, for Independence Day turned red with the letter's upper part white, for Christmas the usual logo with
+// Halloween, for Independence Day turned red with the letter's upper part white, for Christmas turned green with
 // a Santa hat on its top-left corner and for the New Year the usual logo with gold sparkles on its top-right corner.
 // Run with: npx electron scripts/make-season-logo.cjs
 const { app, BrowserWindow } = require('electron');
@@ -76,6 +76,13 @@ const draw = (season) => `${extras}
   // the usual logo first: where it is light is the letter
   x.drawImage(img, 0, 0, size, size);
   const plain = x.getImageData(0, 0, size, size);
+  if (${season === 'christmas'}) {
+    // the tile turned green under the hat, as the launcher's (season.ts makeLogo)
+    x.clearRect(0, 0, size, size);
+    x.filter = 'hue-rotate(-95deg) saturate(1.2)';
+    x.drawImage(img, 0, 0, size, size);
+    x.filter = 'none';
+  }
   if (${season === 'christmas' || season === 'newyear'}) return extra(x, size, '${season}');
   x.clearRect(0, 0, size, size);
   x.filter = ${season === 'halloween' ? "'hue-rotate(170deg) saturate(1.25)'" : "'hue-rotate(145deg) saturate(3) brightness(1.15)'"};
