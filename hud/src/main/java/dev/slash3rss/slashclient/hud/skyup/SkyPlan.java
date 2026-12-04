@@ -290,6 +290,13 @@ public final class SkyPlan {
 	private static final java.util.regex.Pattern PICKED = java.util.regex.Pattern.compile("^Event » Eventy rozpoczną się za .*Fortuna wybrała (.+)!$");
 	private static final java.util.regex.Pattern EVENT_STARTED = java.util.regex.Pattern.compile("^Event » (.+) rozpoczął się!$");
 	private static final java.util.regex.Pattern EVENT_ENDED = java.util.regex.Pattern.compile("^Event » (.+) został zakończony!$");
+	/**
+	 * When the player joined the boss fight ("Dołączono do walki z bossem!", after /dng boss), or null: the
+	 * autoclicker rests at the arena as in a dungeon (Assist), until they leave it ("Opuszczono walkę z bossem!"),
+	 * the fight is over or they are sent elsewhere.
+	 */
+	private static ZonedDateTime inArena;
+
 	/** The fight over either way: the boss beaten, or the time up with the boss left standing ("Czas minął! Boss wygrał!"). */
 	private static final java.util.regex.Pattern BOSS_OVER = java.util.regex.Pattern.compile("^Dungeon » (?:Boss został .*pokonany|.*Boss wygrał.*)!?$");
 
@@ -297,6 +304,19 @@ public final class SkyPlan {
 	public static void onChat(String line) {
 		if (SlashHud.config == null || !SkyTasks.onSkyUp(Minecraft.getInstance())) return;
 		heard(line, ZonedDateTime.now(ZONE));
+	}
+
+	/** For the test: the player joined the boss fight, or left it (said by the server). */
+	public static void bossArenaForTest(boolean in) {
+		heard(in ? "Dungeon » Dołączono do walki z bossem!" : "Opuszczono walkę z bossem!", ZonedDateTime.now(ZONE));
+	}
+
+	/** Whether the player is at the boss arena now (see `inArena`): a fight is over in some 15 minutes whatever the chat says. */
+	public static boolean inBossArena() {
+		if (inArena == null) return false;
+		if (ZonedDateTime.now(ZONE).isBefore(inArena.plus(Kind.BOSS.longest()))) return true;
+		inArena = null;
+		return false;
 	}
 
 	/** Compiled once: every chat line on SkyUp goes through it. */
@@ -309,6 +329,10 @@ public final class SkyPlan {
 			else if (line.contains("zakończyły się!")) ended(Kind.FISHING, now);
 			return;
 		}
+		// joining and leaving the boss fight (with SkyUp's "Dungeon »" in front or not), or sent away: to the island, the spawn
+		if (line.contains("Dołączono do walki z bossem")) inArena = now;
+		else if (line.contains("Opuszczono walkę z bossem") || line.startsWith("Teleporty »") && line.contains("Przenos")
+			|| line.startsWith("Wyspy » Teleportowanie")) inArena = null;
 		if (line.startsWith("Dungeon »")) {
 			Heard h = heard.get(Kind.BOSS);
 			boolean on = h != null && h.started != null && h.ended == null && now.isBefore(h.started.plus(Kind.BOSS.longest()));
@@ -356,6 +380,7 @@ public final class SkyPlan {
 		Heard h = heard.get(kind);
 		if (h == null || h.ended != null) heard.put(kind, h = new Heard());
 		h.ended = now;
+		if (kind == Kind.BOSS) inArena = null;
 		if (kind == Kind.EVENTS) {
 			picked = List.of();
 			event = null;
