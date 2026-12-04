@@ -1,6 +1,6 @@
 {
   "name": "slashclient",
-  "version": "0.9.80",
+  "version": "0.9.81",
   "description": "SlashClient – launcher Minecrafta",
   "main": "dist/main.js",
   "private": true,
