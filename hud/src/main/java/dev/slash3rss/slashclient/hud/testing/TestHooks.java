@@ -3248,6 +3248,13 @@ public final class TestHooks {
 		//#endif
 	}
 
+	/** As if the player were in a world of this name ("dungeon_boss"; null: the real one). */
+	public static void worldName(String name) {
+		//#if MC >= 26.3
+		dev.slash3rss.slashclient.hud.skyup.SkyPlan.worldForTest(name);
+		//#endif
+	}
+
 	/** SkyUp's plan of the week checked (SkyPlan.checkForTest), with its module switched on for the screenshot. */
 	public static String skyPlan() {
 		SlashHud.config.placement("skyplan").enabled = true;

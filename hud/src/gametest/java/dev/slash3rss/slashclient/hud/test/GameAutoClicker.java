@@ -122,6 +122,15 @@ public class GameAutoClicker implements FabricClientGameTest {
 			context.waitTicks(20);
 			String afterBoss = context.computeOnClient(mc -> TestHooks.autoClicks());
 			if (!inArena.equals("0/0") || afterBoss.startsWith("0/")) throw new AssertionError("Boss arena rest: in " + inArena + ", after " + afterBoss);
+			// in the arena's world ("dungeon_boss") too, with no join message seen
+			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", true, false, false, 10); TestHooks.armAutoClicker();
+				TestHooks.worldName("ResourceKey[minecraft:dimension / minecraft:dungeon_boss]"); });
+			context.waitTicks(20);
+			String inBossWorld = context.computeOnClient(mc -> TestHooks.autoClicks());
+			context.runOnClient(mc -> TestHooks.worldName(null));
+			context.waitTicks(20);
+			String outOfBossWorld = context.computeOnClient(mc -> TestHooks.autoClicks());
+			if (!inBossWorld.equals("0/0") || outOfBossWorld.startsWith("0/")) throw new AssertionError("Boss world rest: in " + inBossWorld + ", out " + outOfBossWorld);
 			//#endif
 			// left only with a mob under the crosshair: looking away, no clicks
 			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", true, false, true, 10); TestHooks.armAutoClicker(); mc.player.setYRot(180f); mc.player.setYHeadRot(180f); });
