@@ -17,7 +17,7 @@ The **Settings** tab gathers the settings of the whole launcher. The cards sit s
 | **Hide the launcher while playing** | the launcher goes away while you play and comes back when the game closes |
 | **Show a session summary after the game closes** | the [Session summary](/wiki/launcher-statystyki) window |
 | **Fewer animations (for slower computers)** | no transitions, a still background and still 3D figures |
-| **Seasonal look (Halloween, 11 November)** | a Halloween look at the end of October and white and red for Poland's Independence Day |
+| **Seasonal look (Halloween, 11 November, Christmas, New Year)** | a Halloween look at the end of October, white and red for Poland's Independence Day, a Christmas one with snow and a tree from Saint Nicholas' Day to Boxing Day (6–26 December) and a New Year's Eve one with fireworks from 30 December to 2 January |
 | **Show on Discord what you are playing** | your Discord status: on which server, singleplayer or in the menu |
 | **System notifications while the launcher is in the background** | messages, invites, achievements and finished downloads as system notifications |
 | **Sound for system notifications** | a sound with those notifications |

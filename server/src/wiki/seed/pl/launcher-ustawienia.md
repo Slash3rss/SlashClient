@@ -17,7 +17,7 @@ Zakładka **Ustawienia** zbiera ustawienia całego launchera. Karty są obok sie
 | **Chowaj launcher podczas gry** | launcher znika na czas gry i wraca po jej zamknięciu |
 | **Pokazuj podsumowanie sesji po zamknięciu gry** | okno [Podsumowanie sesji](/wiki/launcher-statystyki) |
 | **Ogranicz animacje (dla słabszych komputerów)** | bez przejść, nieruchome tło i postacie 3D |
-| **Wygląd sezonowy (Halloween, 11 listopada)** | halloweenowy wygląd pod koniec października i biało-czerwony na Święto Niepodległości |
+| **Wygląd sezonowy (Halloween, 11 listopada, święta, Nowy Rok)** | halloweenowy wygląd pod koniec października, biało-czerwony na Święto Niepodległości, świąteczny ze śniegiem i choinką od Mikołajek do drugiego dnia świąt (6–26 grudnia) i sylwestrowy z fajerwerkami od 30 grudnia do 2 stycznia |
 | **Pokazuj na Discordzie, w co grasz** | status na Discordzie: na jakim serwerze, w grze jednoosobowej albo w menu |
 | **Powiadomienia systemowe, gdy launcher jest w tle** | wiadomości, zaproszenia, osiągnięcia i zakończone pobierania jako powiadomienia systemu |
 | **Dźwięk powiadomień systemowych** | dźwięk przy tych powiadomieniach |

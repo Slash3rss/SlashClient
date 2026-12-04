@@ -200,6 +200,55 @@ code {
 .season-independence .brand-logo { filter: drop-shadow(0 6px 18px rgba(220, 38, 38, .3)); }
 .season-independence .splash-bar div { background: linear-gradient(90deg, #f8fafc, #dc2626); }
 
+/* Christmas (season.ts): red, green and gold, snow, coloured lights across the top, a tree over "Wesołych Świąt!" */
+:root.season-christmas {
+  --accent: #dc2626;
+  --accent-light: #f87171;
+  --accent-dark: #991b1b;
+  --accent-glow: rgba(220, 38, 38, .4);
+  --accent-gradient: linear-gradient(135deg, #c81e1e, #166534);
+  --glass-border-focus: rgba(220, 38, 38, .45);
+  --accent-rgb: 220, 38, 38;
+  --accent-light-rgb: 248, 113, 113;
+  --accent-dark-rgb: 153, 27, 27;
+  --accent-pale: #fecaca;
+}
+.season-christmas .orb-1 { background: radial-gradient(circle, #dc2626 0%, transparent 70%); }
+.season-christmas .orb-2 { background: radial-gradient(circle, #15803d 0%, transparent 70%); opacity: .26; }
+.season-christmas .orb-3 { background: radial-gradient(circle, #eab308 0%, transparent 70%); opacity: .18; }
+.season-lights { height: 40px; opacity: 1; }
+.season-bulb ellipse { animation: season-twinkle 2.4s ease-in-out infinite; animation-delay: inherit; filter: drop-shadow(0 0 3px var(--c)); }
+@keyframes season-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .season-bulb ellipse { animation: none; } }
+.season-christmas .splash { background: radial-gradient(circle at 30% 20%, rgba(220, 38, 38, .2), transparent 55%), radial-gradient(circle at 75% 85%, rgba(21, 128, 61, .24), transparent 55%), var(--bg-primary); }
+.season-christmas .splash-logo { filter: drop-shadow(0 0 22px rgba(34, 197, 94, .4)); }
+.season-christmas .brand-name span, .season-christmas .splash-name span { background-image: linear-gradient(135deg, #f87171 0%, #dc2626 40%, #22c55e 100%); }
+.season-christmas .brand-logo { filter: drop-shadow(0 6px 18px rgba(34, 197, 94, .3)); }
+.season-christmas .splash-bar div { background: linear-gradient(90deg, #15803d, #dc2626, #facc15); }
+
+/* New Year's Eve (season.ts): night blue and gold, fireworks over the sky, the coming year in the side bar */
+:root.season-newyear {
+  --accent: #eab308;
+  --accent-light: #fde047;
+  --accent-dark: #a16207;
+  --accent-glow: rgba(234, 179, 8, .4);
+  /* a deep gold: white button text still at WCAG AA */
+  --accent-gradient: linear-gradient(135deg, #a16207, #854d0e);
+  --glass-border-focus: rgba(234, 179, 8, .45);
+  --accent-rgb: 234, 179, 8;
+  --accent-light-rgb: 253, 224, 71;
+  --accent-dark-rgb: 161, 98, 7;
+  --accent-pale: #fef08a;
+}
+.season-newyear .orb-1 { background: radial-gradient(circle, #1e3a8a 0%, transparent 70%); opacity: .5; }
+.season-newyear .orb-2 { background: radial-gradient(circle, #eab308 0%, transparent 70%); opacity: .16; }
+.season-newyear .orb-3 { background: radial-gradient(circle, #6d28d9 0%, transparent 70%); opacity: .22; }
+.season-newyear .splash { background: radial-gradient(circle at 30% 20%, rgba(30, 58, 138, .35), transparent 55%), radial-gradient(circle at 75% 85%, rgba(234, 179, 8, .16), transparent 55%), var(--bg-primary); }
+.season-newyear .splash-logo { filter: drop-shadow(0 0 22px rgba(250, 204, 21, .4)); }
+.season-newyear .brand-name span, .season-newyear .splash-name span { background-image: linear-gradient(135deg, #fef9c3 0%, #facc15 45%, #ca8a04 100%); }
+.season-newyear .brand-logo { filter: drop-shadow(0 6px 18px rgba(250, 204, 21, .3)); }
+.season-newyear .splash-bar div { background: linear-gradient(90deg, #1e3a8a, #facc15); }
+
 .glass-panel {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
