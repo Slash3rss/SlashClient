@@ -108,7 +108,30 @@ public class GameLoadingScreens implements FabricClientGameTest {
 		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
 		context.waitTicks(4);
 		context.takeScreenshot("menu-independence");
+		// Christmas: red, green and gold, snow, the logo in a Santa hat and a golden "Wesołych Świąt!" in the menu
+		// (a bigger window, so the logos show)
+		size(context, 1280, 720, 2);
+		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Season.forTest = dev.slash3rss.slashclient.hud.ui.Season.CHRISTMAS);
+		context.setScreen(GameLoadingScreens::levelLoading);
+		context.waitTicks(2);
+		if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Ui.ACCENT) != 0xFFDC2626) throw new AssertionError("Christmas' red is not the accent");
+		context.takeScreenshot("loading-christmas");
+		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
+		context.waitTicks(4);
+		context.takeScreenshot("menu-christmas");
+		// the New Year: night blue with gold and silver, fireworks, gold sparkles on the logo and the wish with the year
+		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Season.forTest = dev.slash3rss.slashclient.hud.ui.Season.NEW_YEAR);
+		context.setScreen(GameLoadingScreens::levelLoading);
+		context.waitTicks(2);
+		if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Ui.ACCENT) != 0xFFFACC15) throw new AssertionError("The New Year's gold is not the accent");
+		context.takeScreenshot("loading-newyear");
+		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
+		context.waitTicks(4);
+		String wish = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Season.greeting("Gracz").getString());
+		if (!wish.matches(".*\\d{4}!")) throw new AssertionError("The New Year's wish has no year: " + wish);
+		context.takeScreenshot("menu-newyear");
 		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Season.forTest = "");
+		size(context, 854, 480, 2);
 		// the player's own accent (HUD look settings): violet buttons and frames instead of the blue
 		context.runOnClient(mc -> SlashHud.config.accentColor = 0xFFA855F7);
 		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
