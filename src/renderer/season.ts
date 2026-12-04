@@ -3,13 +3,19 @@
  * bats fly over the sky, pumpkins glow at the bottom of the side bar and cobwebs hang at the top. Around
  * Poland's Independence Day (8 – 12 November) it turns white and red: bunting hangs across the top,
  * white and red confetti drifts down the sky and a flag waves at the bottom of the side bar over
- * "POLSKA GUROM!". On by itself in that time; a player switches it off in Settings ("Wygląd sezonowy"),
- * an admin for everyone in the panel (Funkcje → "Wygląd sezonowy"). With fewer animations nothing moves.
+ * "POLSKA GUROM!". From Saint Nicholas' Day to Boxing Day (6 – 26 December) it is Christmas: red, green
+ * and gold, snow falls, a string of coloured lights twinkles across the top, a decorated tree with presents
+ * stands at the bottom of the side bar over "Wesołych Świąt!" and the logo wears a Santa hat. Over New
+ * Year's Eve (30 December – 2 January) it turns night blue and gold, fireworks burst over the sky and the
+ * coming year shines at the bottom of the side bar. On by itself in that time; a player switches it off
+ * in Settings ("Wygląd sezonowy"), an admin for everyone in the panel (Funkcje → "Wygląd sezonowy").
+ * With fewer animations nothing moves.
  */
 
 import { t as tr } from '../shared/i18n';
 
-export type SeasonId = 'halloween' | 'independence';
+export type SeasonId = 'halloween' | 'independence' | 'christmas' | 'newyear';
+const SEASONS: SeasonId[] = ['halloween', 'independence', 'christmas', 'newyear'];
 
 /** The season of the day (the player's own calendar), or null outside them. */
 export function seasonOf(d = new Date()): SeasonId | null {
@@ -17,7 +23,14 @@ export function seasonOf(d = new Date()): SeasonId | null {
   const day = d.getDate();
   if ((month === 9 && day >= 25) || (month === 10 && day <= 2)) return 'halloween';
   if (month === 10 && day >= 8 && day <= 12) return 'independence';
+  if (month === 11 && day >= 6 && day <= 26) return 'christmas';
+  if ((month === 11 && day >= 30) || (month === 0 && day <= 2)) return 'newyear';
   return null;
+}
+
+/** The year New Year's Eve looks forward to: the next one on 30 – 31 December, this one from 1 January. */
+export function newYearOf(d = new Date()): number {
+  return d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear();
 }
 
 /** Whether the day is in the Halloween season. */
@@ -28,6 +41,9 @@ export function halloweenSeason(d = new Date()): boolean {
 interface Bat { x: number; y: number; vx: number; vy: number; size: number; phase: number; speed: number }
 /** A scrap of confetti: white or red, turning as it falls. */
 interface Scrap { x: number; y: number; vy: number; drift: number; size: number; phase: number; spin: number; red: boolean }
+
+/** A firework: where it burst, how long ago (s), how long it shines, and its sparks' speeds (px/s). */
+interface Burst { x: number; y: number; age: number; life: number; sparks: { vx: number; vy: number; color: string }[] }
 
 interface SeasonDeps {
   /** The player's setting (on unless switched off). */
@@ -72,6 +88,29 @@ function bunting(): string {
 </svg>`;
 }
 
+/** Christmas lights: a dark cord sagging across the top in three swags, coloured bulbs hanging from it, twinkling one after another (style.css). */
+function lights(): string {
+  const colors = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#f97316', '#e879f9'];
+  // three swags, each the curve from one hook (y 4) through its control point (y 48) to the next: its height at x
+  const swag = (x: number) => {
+    const s = (x % 320) / 320;
+    return 4 + 88 * s * (1 - s);
+  };
+  const bulbs: string[] = [];
+  for (let i = 0; i < 30; i++) {
+    const x = 16 + i * 32;
+    const y = swag(x);
+    const c = colors[i % colors.length];
+    bulbs.push(`<g class="season-bulb" style="--c:${c};animation-delay:${((i * 0.37) % 2.4).toFixed(2)}s">`
+      + `<rect x="${x - 2}" y="${(y - 1).toFixed(1)}" width="4" height="4" rx="1" fill="#1f2937"/>`
+      + `<ellipse cx="${x}" cy="${(y + 8).toFixed(1)}" rx="4" ry="6" fill="${c}"/></g>`);
+  }
+  const cord = [0, 320, 640].map((x0) => `M${x0} 4 Q${x0 + 160} 48 ${x0 + 320} 4`).join(' ');
+  return `<svg viewBox="0 0 960 40" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="${cord}" fill="none" stroke="rgba(15, 23, 42, .9)" stroke-width="2"/>${bulbs.join('')}
+</svg>`;
+}
+
 /** Whether the look was allowed last time (the player's setting and the admin's switch), for the splash before either is known. */
 const REMEMBER = 'slashclient.season';
 function remembered(): boolean {
@@ -112,12 +151,23 @@ export function initSeason(deps: SeasonDeps) {
     const left = actions ? actions.getBoundingClientRect().left : innerWidth;
     garland.style.right = `${Math.max(0, Math.round(innerWidth - left + 10))}px`;
   };
+  const string = document.createElement('div');
+  string.className = 'season-bunting season-lights';
+  string.setAttribute('aria-hidden', 'true');
+  string.innerHTML = lights();
+  const fitTop = () => {
+    fitBunting();
+    string.style.right = garland.style.right;
+  };
   const actions = document.querySelector('.top-actions');
-  if (actions && 'ResizeObserver' in window) new ResizeObserver(fitBunting).observe(actions);
+  if (actions && 'ResizeObserver' in window) new ResizeObserver(fitTop).observe(actions);
   const ctx = canvas.getContext('2d');
   const pctx = patch.getContext('2d');
   let bats: Bat[] = [];
   let scraps: Scrap[] = [];
+  let flakes: Scrap[] = [];
+  let bursts: Burst[] = [];
+  let nextBurst = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let on: SeasonId | null = null;
   let last = performance.now();
@@ -136,7 +186,7 @@ export function initSeason(deps: SeasonDeps) {
     pctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
     fitPatch();
     // after the top buttons found their place on this resize (app.ts, placeTopSparks)
-    requestAnimationFrame(fitBunting);
+    requestAnimationFrame(fitTop);
     const count = Math.max(4, Math.min(9, Math.round(innerWidth / 180)));
     bats = Array.from({ length: count }, () => ({
       x: Math.random() * innerWidth,
@@ -157,7 +207,35 @@ export function initSeason(deps: SeasonDeps) {
       spin: 1.5 + Math.random() * 3,
       red: i % 2 === 1,
     }));
+    flakes = Array.from({ length: Math.max(24, Math.min(70, Math.round(innerWidth / 22))) }, () => ({
+      x: Math.random() * innerWidth,
+      y: Math.random() * innerHeight,
+      vy: 10 + Math.random() * 18,
+      drift: 8 + Math.random() * 14,
+      size: 1 + Math.random() * 2.4,
+      phase: Math.random() * Math.PI * 2,
+      spin: 0,
+      red: false,
+    }));
+    // with fewer animations a few bursts stay on the sky, as if caught at their brightest
+    bursts = [];
+    if (deps.reduced()) for (let i = 0; i < 3; i++) bursts.push(burst(innerWidth * (0.2 + 0.3 * i), innerHeight * (0.2 + 0.12 * (i % 2)), 0.35));
   };
+
+  /** A firework bursting at (x, y): sparks flying out in a ring, in one or two colours; `age` in seconds already gone. */
+  const FIREWORK = ['#facc15', '#fde68a', '#e2e8f0', '#60a5fa', '#f472b6', '#4ade80'];
+  function burst(x: number, y: number, age = 0): Burst {
+    const color = FIREWORK[Math.floor(Math.random() * FIREWORK.length)];
+    const second = Math.random() < 0.4 ? FIREWORK[Math.floor(Math.random() * FIREWORK.length)] : color;
+    const n = 36 + Math.floor(Math.random() * 20);
+    const power = 90 + Math.random() * 70;
+    const sparks = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.1;
+      const v = power * (0.75 + Math.random() * 0.25);
+      return { vx: Math.cos(a) * v, vy: Math.sin(a) * v, color: i % 2 ? second : color };
+    });
+    return { x, y, age, life: 1.6 + Math.random() * 0.6, sparks };
+  }
 
   /** The logo in the season's colours with its sign in the corner (made once per season, from logo.png). */
   const logos = new Map<SeasonId, Promise<string | undefined>>();
@@ -176,6 +254,17 @@ export function initSeason(deps: SeasonDeps) {
       x.drawImage(img, 0, 0, size, size);
       x.filter = 'none';
       pumpkin(x, size * 0.8, size * 0.8, size * 0.14, 0, false);
+    } else if (season === 'christmas') {
+      // Christmas: the tile turned green, a Santa hat on its top corner
+      x.filter = 'hue-rotate(-95deg) saturate(1.2)';
+      x.drawImage(img, 0, 0, size, size);
+      x.filter = 'none';
+      santaHat(x, size * 0.32, size * 0.26, size * 0.36);
+    } else if (season === 'newyear') {
+      // New Year: the usual night-blue logo with a golden sparkle in its corner
+      x.drawImage(img, 0, 0, size, size);
+      sparkle(x, size * 0.8, size * 0.2, size * 0.16, '#facc15');
+      sparkle(x, size * 0.66, size * 0.1, size * 0.06, '#fef9c3');
     } else {
       x.drawImage(img, 0, 0, size, size);
       const plain = x.getImageData(0, 0, size, size);
@@ -226,6 +315,175 @@ export function initSeason(deps: SeasonDeps) {
       img.src = url ?? usual;
     }
     deps.setWindowIcon?.(url ?? null);
+  }
+
+  /** A Santa hat `w` wide, its brim's middle at (cx, cy), tilted to the left with its pompom hanging there. */
+  function santaHat(x: CanvasRenderingContext2D, cx: number, cy: number, w: number) {
+    x.save();
+    x.translate(cx, cy);
+    x.rotate(-0.35);
+    // the red cap, its tip falling over to the left
+    const red = x.createLinearGradient(0, -w * 0.7, 0, 0);
+    red.addColorStop(0, '#ef4444');
+    red.addColorStop(1, '#b91c1c');
+    x.fillStyle = red;
+    x.beginPath();
+    x.moveTo(-w * 0.45, 0);
+    x.quadraticCurveTo(-w * 0.3, -w * 0.75, w * 0.1, -w * 0.72);
+    x.quadraticCurveTo(-w * 0.35, -w * 0.62, -w * 0.62, -w * 0.38);
+    x.quadraticCurveTo(-w * 0.1, -w * 0.5, w * 0.45, 0);
+    x.closePath();
+    x.fill();
+    // the white fur brim and the pompom
+    x.fillStyle = '#f8fafc';
+    x.beginPath();
+    x.roundRect(-w * 0.52, -w * 0.08, w * 1.04, w * 0.2, w * 0.1);
+    x.fill();
+    x.beginPath();
+    x.arc(-w * 0.62, -w * 0.36, w * 0.11, 0, Math.PI * 2);
+    x.fill();
+    x.restore();
+  }
+
+  /** A four-pointed sparkle `r` from its middle to a point. */
+  function sparkle(x: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string) {
+    x.save();
+    x.fillStyle = color;
+    x.shadowColor = color;
+    x.shadowBlur = r * 0.6;
+    x.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+      const d = i % 2 ? r * 0.28 : r;
+      x.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+    }
+    x.closePath();
+    x.fill();
+    x.restore();
+  }
+
+  /** A little Christmas tree `h` tall standing on (x, y): three green tiers, a gold star, baubles twinkling (`t` in ms). */
+  function tree(ctx: CanvasRenderingContext2D, x: number, y: number, h: number, t: number, still: boolean) {
+    // the trunk
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(x - h * 0.06, y - h * 0.12, h * 0.12, h * 0.12);
+    // the tiers, widest at the bottom
+    const tiers = [[0.12, 0.62, 0.4], [0.36, 0.84, 0.32], [0.58, 1, 0.24]] as const;
+    for (const [bottom, top, half] of tiers) {
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.moveTo(x - h * half, y - h * bottom);
+      ctx.lineTo(x, y - h * top);
+      ctx.lineTo(x + h * half, y - h * bottom);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#166534';
+      ctx.fillRect(x - h * half, y - h * bottom - 1, h * half * 2, 1.5);
+    }
+    // the baubles, each lit in turn
+    const baubles = [[-0.22, 0.2, '#ef4444'], [0.18, 0.24, '#facc15'], [-0.08, 0.42, '#3b82f6'], [0.14, 0.5, '#ef4444'], [-0.12, 0.66, '#facc15'], [0.06, 0.78, '#e879f9']] as const;
+    baubles.forEach(([dx, dy, c], i) => {
+      const lit = still ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t / 260 + i * 1.7));
+      ctx.globalAlpha = lit;
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(x + dx * h, y - dy * h, h * 0.045, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    // the star on top
+    sparkle(ctx, x, y - h * 1.02, h * 0.11, '#facc15');
+  }
+
+  /** A present `s` big standing on (x, y): a box in `color` with a ribbon and a bow. */
+  function present(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, ribbon: string) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x - s / 2, y - s, s, s);
+    ctx.fillStyle = ribbon;
+    ctx.fillRect(x - s * 0.08, y - s, s * 0.16, s);
+    ctx.fillRect(x - s / 2, y - s * 0.6, s, s * 0.14);
+    ctx.beginPath();
+    ctx.ellipse(x - s * 0.17, y - s - 2, s * 0.17, s * 0.1, -0.4, 0, Math.PI * 2);
+    ctx.ellipse(x + s * 0.17, y - s - 2, s * 0.17, s * 0.1, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** A line in gold, softly glowing, shrunk to fit `maxW` (`size` the largest font size it may have). */
+  function golden(ctx: CanvasRenderingContext2D, text: string, cx: number, baseline: number, size: number, maxW: number, t: number, still: boolean) {
+    ctx.save();
+    let px = size;
+    ctx.font = `800 ${px}px Inter, system-ui, sans-serif`;
+    while (px > 8 && ctx.measureText(text).width > maxW) ctx.font = `800 ${--px}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    const gold = ctx.createLinearGradient(0, baseline - px, 0, baseline + 2);
+    gold.addColorStop(0, '#fef9c3');
+    gold.addColorStop(0.5, '#facc15');
+    gold.addColorStop(1, '#ca8a04');
+    const glow = still ? 1 : 0.7 + 0.3 * Math.sin(t / 400);
+    ctx.shadowColor = `rgba(250, 204, 21, ${(0.7 * glow).toFixed(2)})`;
+    ctx.shadowBlur = 6;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(66, 32, 6, .9)';
+    ctx.strokeText(text, cx, baseline);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = gold;
+    ctx.fillText(text, cx, baseline);
+    ctx.restore();
+  }
+
+  /** Snow falling (or caught still) over the sky. */
+  function snow(t: number, dt: number, still: boolean) {
+    if (!ctx) return;
+    for (const f of flakes) {
+      if (!still) {
+        f.y += f.vy * dt;
+        f.x += Math.sin(t / 1300 + f.phase) * f.drift * dt;
+        if (f.y > innerHeight + 6) {
+          f.y = -6;
+          f.x = Math.random() * innerWidth;
+        }
+      }
+      ctx.fillStyle = `rgba(248, 250, 252, ${(0.35 + f.size * 0.15).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Fireworks: a new one now and then high over the page, its sparks slowing, falling and fading. */
+  function fireworks(t: number, dt: number, still: boolean) {
+    if (!ctx) return;
+    if (!still) {
+      if (t >= nextBurst) {
+        bursts.push(burst(innerWidth * (0.12 + Math.random() * 0.76), innerHeight * (0.12 + Math.random() * 0.35)));
+        nextBurst = t + 700 + Math.random() * 1500;
+      }
+      for (const b of bursts) b.age += dt;
+      bursts = bursts.filter((b) => b.age < b.life);
+    }
+    for (const b of bursts) {
+      const k = b.age / b.life;
+      // flying out fast and slowing (air), falling a little more as time goes (gravity)
+      const reach = (1 - Math.exp(-b.age * 2.4)) / 2.4;
+      const drop = 26 * b.age * b.age;
+      ctx.globalAlpha = Math.max(0, 1 - k) * 0.85;
+      for (const s of b.sparks) {
+        const sx = b.x + s.vx * reach, sy = b.y + s.vy * reach + drop;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.6 * (1 - k * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+        // a short tail back toward the middle
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(b.x + s.vx * reach * 0.86, b.y + s.vy * reach * 0.86 + drop * 0.9);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** The pumpkins or the flag only where the side bar has room under its menu: they never cover a button. */
@@ -406,6 +664,10 @@ export function initSeason(deps: SeasonDeps) {
         }
         bat(b, still ? 0.3 : Math.sin(t / 1000 * b.speed + b.phase));
       }
+    } else if (on === 'christmas') {
+      snow(t, dt, still);
+    } else if (on === 'newyear') {
+      fireworks(t, dt, still);
     } else {
       for (const s of scraps) {
         if (!still) {
@@ -432,6 +694,19 @@ export function initSeason(deps: SeasonDeps) {
       if (on === 'halloween') {
         pumpkin(pctx, PATCH_W / 2 - 22, 50, 15, t);
         pumpkin(pctx, PATCH_W / 2 + 18, 55, 10, t + 400);
+      } else if (on === 'christmas') {
+        tree(pctx, PATCH_W / 2, 50, 44, t, still);
+        present(pctx, PATCH_W / 2 - 30, 50, 13, '#dc2626', '#facc15');
+        present(pctx, PATCH_W / 2 + 28, 50, 11, '#2563eb', '#f8fafc');
+        present(pctx, PATCH_W / 2 + 41, 50, 8, '#16a34a', '#fecaca');
+        golden(pctx, tr('Wesołych Świąt!'), PATCH_W / 2, 66, 12, PATCH_W - 8, t, still);
+      } else if (on === 'newyear') {
+        golden(pctx, String(newYearOf()), PATCH_W / 2, 38, 30, PATCH_W - 20, t, still);
+        const twinkle = (i: number) => (still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin(t / 500 + i * 2.1)));
+        sparkle(pctx, PATCH_W / 2 - 46, 14, 6 * twinkle(0), '#fde68a');
+        sparkle(pctx, PATCH_W / 2 + 47, 20, 5 * twinkle(1), '#e2e8f0');
+        sparkle(pctx, PATCH_W / 2 + 34, 6, 3.5 * twinkle(2), '#facc15');
+        golden(pctx, tr('Szczęśliwego Nowego Roku!'), PATCH_W / 2, 62, 11, PATCH_W - 6, t, still);
       } else {
         flag(pctx, PATCH_W / 2 - 18, 4, 40, t, still);
         burning(pctx, tr('POLSKA GUROM!'), PATCH_W / 2, 66, t, still);
@@ -458,8 +733,7 @@ export function initSeason(deps: SeasonDeps) {
       }
     }
     const next = allowed ? seasonOf() : null;
-    root.classList.toggle('season-halloween', next === 'halloween');
-    root.classList.toggle('season-independence', next === 'independence');
+    for (const s of SEASONS) root.classList.toggle(`season-${s}`, next === s);
     clearTimeout(timer);
     timer = undefined;
     if (next !== logoShown) void logo(next);
@@ -468,8 +742,12 @@ export function initSeason(deps: SeasonDeps) {
       patch.remove();
       for (const w of webs) w.remove();
       garland.remove();
+      string.remove();
       if (next) {
-        document.body.append(canvas, ...(next === 'halloween' ? webs : [garland]));
+        // the top: cobwebs at Halloween, bunting on 11 November, lights at Christmas, nothing over New Year (the fireworks are enough)
+        const top = { halloween: webs, independence: [garland], christmas: [string], newyear: [] as HTMLElement[] }[next];
+        document.body.append(canvas, ...top);
+        nextBurst = 0;
         document.querySelector('.sidebar')?.append(patch);
         fitPatch();
         resize();

@@ -30,7 +30,7 @@ export const FEATURES = [
   { id: 'wiki', label: 'Wiki SlashClient', labelEn: 'SlashClient wiki', description: 'Strony /wiki i /en/wiki, ich obrazki i zakładka „SlashClient” w widoku Wiki launchera. Edytor w panelu admina działa zawsze.' },
   { id: 'offlineSkins', label: 'Skiny i kosmetyki kont offline', labelEn: 'Offline accounts\' skins and cosmetics', description: 'Gracz z kontem offline wgrywa w launcherze skin dla swojego nicku, a gracze SlashClient na tym samym serwerze widzą go razem z kosmetykami jego konta. Wyłączone: nowych skinów nie da się wgrać, a gra ich nie dostaje (wgrane zostają, gracz może je usunąć).' },
   { id: 'serverIcons', label: 'Ikony serwerów Minecraft', labelEn: 'Minecraft server icons', description: 'Ikona serwera (ta z listy serwerów w grze) na stronie „Dołącz do gry” i w statusie Discorda graczy na serwerach bez własnego obrazka w regułach statusu. Serwer odczytuje ją sam, pingując serwer Minecraft. Wyłączone: zamiast niej logo SlashClient.' },
-  { id: 'seasonal', label: 'Wygląd sezonowy', labelEn: 'Seasonal look', description: 'Halloweenowy wygląd launchera i moda od 25 października do 2 listopada, biało-czerwony na Święto Niepodległości od 8 do 12 listopada (gracze mogą go też wyłączyć sami w Ustawieniach).' },
+  { id: 'seasonal', label: 'Wygląd sezonowy', labelEn: 'Seasonal look', description: 'Halloweenowy wygląd launchera i moda od 25 października do 2 listopada, biało-czerwony na Święto Niepodległości od 8 do 12 listopada, świąteczny od 6 do 26 grudnia i sylwestrowy od 30 grudnia do 2 stycznia (gracze mogą go też wyłączyć sami w Ustawieniach).' },
 ] as const;
 export type FeatureId = (typeof FEATURES)[number]['id'];
 export const FEATURE_IDS: FeatureId[] = FEATURES.map((f) => f.id);

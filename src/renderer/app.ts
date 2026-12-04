@@ -5792,9 +5792,10 @@ function startStars() {
 
   const draw = (t: number) => {
     ctx.clearRect(0, 0, innerWidth, innerHeight);
-    // a warm sky in the Halloween season, white and red stars on Independence Day (season.ts)
+    // a warm sky in the Halloween season, white and red stars on Independence Day, white at Christmas, gold over New Year (season.ts)
     const cls = document.documentElement.classList;
-    const tint = cls.contains('season-halloween') ? '253, 186, 116' : cls.contains('season-independence') ? '254, 202, 202' : currentTheme.stars;
+    const tint = cls.contains('season-halloween') ? '253, 186, 116' : cls.contains('season-independence') ? '254, 202, 202'
+      : cls.contains('season-christmas') ? '241, 245, 249' : cls.contains('season-newyear') ? '254, 240, 138' : currentTheme.stars;
     for (const s of stars) {
       const alpha = still ? 0.5 : 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(s.phase + (t / 1000) * s.speed));
       ctx.fillStyle = `rgba(${tint}, ${alpha.toFixed(3)})`;
