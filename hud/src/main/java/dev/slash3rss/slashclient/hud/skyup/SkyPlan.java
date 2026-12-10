@@ -225,7 +225,9 @@ public final class SkyPlan {
 
 	private static String cellText(JsonObject cell) {
 		StringBuilder s = new StringBuilder();
-		if (cell.has("spans")) for (JsonElement span : cell.getAsJsonArray("spans")) s.append(str(span.getAsJsonObject(), "t"));
+		// the cell's lines with a space between ("Eventy", "od 22.12", "do 06.01")
+		if (cell.has("spans")) for (JsonElement span : cell.getAsJsonArray("spans"))
+			s.append(span.getAsJsonObject().has("br") ? " " : str(span.getAsJsonObject(), "t"));
 		return s.toString().replace(' ', ' ').trim();
 	}
 
@@ -402,8 +404,21 @@ public final class SkyPlan {
 	/** What a row says: its name, or the event going on now ("Labirynt") while the events are. */
 	static Component label(Next n, ZonedDateTime now) {
 		if (event != null && !n.at().isAfter(now) && Kind.of(n.slot().name()) == Kind.EVENTS) return Component.literal(event);
-		return Component.literal(SkyLang.tr(n.slot().name()));
+		java.util.regex.Matcher m = WHILE.matcher(n.slot().name());
+		if (!m.matches()) return Component.literal(SkyLang.tr(n.slot().name()));
+		// only for a while ("Eventy od 22.12 do 06.01"): the name, then the days dimmed
+		return Component.literal(SkyLang.tr(m.group(1)) + " ")
+			.append(Component.translatable("slashclient-hud.skyPlan.while", m.group(2), m.group(3)).withColor(0x9CA3AF));
 	}
+
+	/** A slot's name without its while ("Eventy" of "Eventy od 22.12 do 06.01"), as the reminders say it. */
+	private static String bare(String name) {
+		java.util.regex.Matcher m = WHILE.matcher(name);
+		return m.matches() ? m.group(1) : name;
+	}
+
+	/** A slot only for a while, as the wiki has it: its name, then "od 22.12 do 06.01" (or glued, as saved before). */
+	private static final java.util.regex.Pattern WHILE = java.util.regex.Pattern.compile("(?iu)^(.*?\\S)\\s*od\\s*(\\d{1,2}\\.\\d{1,2})\\.?\\s*do\\s*(\\d{1,2}\\.\\d{1,2})\\.?$");
 
 	/** When a row is: as when(), and while the events go on which of them it is ("trwa 2/3"). */
 	static Component whenOf(Next n, ZonedDateTime now) {
@@ -429,7 +444,7 @@ public final class SkyPlan {
 			if (minutes < 0 || minutes >= c.skyPlanRemind) continue;
 			Kind kind = Kind.of(n.slot().name());
 			if (!kind.reminded(c) || !reminded.add(n.at().toLocalDateTime() + " " + n.slot().name())) continue;
-			SkyReminder.show(kind.look, SkyLang.tr(n.slot().name()),
+			SkyReminder.show(kind.look, SkyLang.tr(bare(n.slot().name())),
 				Component.translatable("slashclient-hud.skyPlan.starts", Math.max(1, minutes + 1), hour(n.at())).getString(), kind.icon());
 			mc.execute(() -> ChatTabs.playSound(mc, sound(), c.skyPlanVolume));
 			return n;
@@ -557,12 +572,36 @@ public final class SkyPlan {
 	 * For the test, on Wednesday 28 October 2026 at 18:56: a wiki table read, the built-in plan's next three and how
 	 * long until the first, then the reminders with the fishing contests switched off and on (and once more: said once).
 	 */
+	/**
+	 * For the test and its screenshot, the plan as the wiki had it in December 2026: the holidays' extra hours at noon
+	 * on weekdays, each cell "Eventy", "od 22.12", "do 06.01" in lines. The coming ones' rows, "<name>=<when>;".
+	 */
+	public static String whileForTest() {
+		String cell = "[{\"t\":\"%s\"},{\"br\":1},{\"t\":\"od 22.12\"},{\"br\":1},{\"t\":\"do 06.01\"}]";
+		StringBuilder rows = new StringBuilder("[[{\"spans\":[{\"t\":\"Godzina\"}]}");
+		for (String day : List.of("Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota", "Niedziela")) rows.append(",{\"spans\":[{\"t\":\"").append(day).append("\"}]}");
+		for (String hour : List.of("12:00", "14:00")) {
+			rows.append("],[{\"spans\":[{\"t\":\"").append(hour).append("\"}]}");
+			for (int d = 1; d <= 7; d++) {
+				String name = (d + (hour.equals("12:00") ? 0 : 1)) % 2 == 1 ? "Eventy" : "Zawody wędkarskie";
+				rows.append(",{\"spans\":").append(d <= 5 ? cell.formatted(name) : "[{\"t\":\"" + name + "\"}]").append('}');
+			}
+		}
+		rows.append("]]");
+		plan = parse(com.google.gson.JsonParser.parseString("[{\"k\":\"table\",\"rows\":" + rows + "}]").getAsJsonArray());
+		SkyReminder.hideForTest();
+		ZonedDateTime now = ZonedDateTime.of(2026, 12, 10, 11, 0, 0, 0, ZONE);
+		StringBuilder out = new StringBuilder();
+		for (Next n : coming(now, 3)) out.append(label(n, now).getString()).append('=').append(whenOf(n, now).getString()).append(';');
+		return out.toString();
+	}
+
 	public static String checkForTest() {
 		JsonArray blocks = com.google.gson.JsonParser.parseString("""
 			[{"k":"h","text":"Plan tygodnia"},{"k":"table","rows":[
 			 [{"spans":[{"t":"Godzina"}]},{"spans":[{"t":"Poniedziałek"}]},{"spans":[{"t":"Wtorek"}]}],
 			 [{"spans":[{"t":"19:00"}]},{"spans":[{"t":"Eventy"}]},{"spans":[]}],
-			 [{"spans":[{"t":"21:00"}]},{"spans":[]},{"spans":[{"t":"Boss arena*"}]}]]}]""").getAsJsonArray();
+			 [{"spans":[{"t":"21:00"}]},{"spans":[]},{"spans":[{"t":"Boss arena*"},{"br":1},{"t":"od 22.12"},{"br":1},{"t":"do 06.01"}]}]]}]""").getAsJsonArray();
 		StringBuilder out = new StringBuilder();
 		for (Slot s : parse(blocks)) out.append(s.day()).append(' ').append(s.at()).append(' ').append(s.name()).append(';');
 		resetForTest();
