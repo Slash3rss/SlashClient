@@ -3257,6 +3257,11 @@ public final class TestHooks {
 		return dev.slash3rss.slashclient.hud.skyup.SkyPlan.checkForTest();
 	}
 
+	/** The plan's holiday hours with their days dimmed (SkyPlan.whileForTest), for the screenshot too. */
+	public static String skyPlanWhile() {
+		return dev.slash3rss.slashclient.hud.skyup.SkyPlan.whileForTest();
+	}
+
 	/** SkyUp's dungeon party checked (DungeonParty.checkForTest), with its module switched on for the screenshot. */
 	public static String dungeonParty() {
 		return dev.slash3rss.slashclient.hud.skyup.DungeonParty.checkForTest();

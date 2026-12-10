@@ -527,7 +527,7 @@ public class GameSkyTasks implements FabricClientGameTest {
 			// the plan of the week: read from the wiki's table, the next three, and a banner for the fishing contest only when wanted
 			String plan = context.computeOnClient(mc -> TestHooks.skyPlan());
 			System.out.println("SlashClient plan of the week: " + plan);
-			check(plan.startsWith("MONDAY 19:00 Eventy;TUESDAY 21:00 Boss arena;|WEDNESDAY 19:00 Zawody wędkarskie;WEDNESDAY 20:00 Boss arena;WEDNESDAY 21:00 Eventy;|")
+			check(plan.startsWith("MONDAY 19:00 Eventy;TUESDAY 21:00 Boss arena od 22.12 do 06.01;|WEDNESDAY 19:00 Zawody wędkarskie;WEDNESDAY 20:00 Boss arena;WEDNESDAY 21:00 Eventy;|")
 				&& plan.contains(",in 1 h 5 min,") && plan.contains(",20:00,in 1 h 5 min (20:00)|")
 				&& plan.contains("|-,Zawody wędkarskie,-|"), "the plan of the week", plan);
 			// the chat saying when things end: the contest over early, the events going on past 15 minutes, over with the last
@@ -540,6 +540,11 @@ public class GameSkyTasks implements FabricClientGameTest {
 				+ "|0,WEDNESDAY 20:00 Boss arena"), "the plan's end from the chat", plan);
 			context.waitTicks(15);
 			context.takeScreenshot("skyup-plan");
+			// the holidays' extra hours: the wiki cell's lines with spaces, the days a dimmed note after the name
+			String holidays = context.computeOnClient(mc -> TestHooks.skyPlanWhile());
+			check(holidays.startsWith("Fishing contest from 22.12 to 06.01=") && holidays.contains(";Events from 22.12 to 06.01="), "the plan's holiday hours", holidays);
+			context.waitTicks(15);
+			context.takeScreenshot("skyup-plan-holidays");
 			// the dungeon party: a real party's chat through the parser, then a party of three and one invited on screen
 			context.runOnClient(mc -> {
 				dev.slash3rss.slashclient.hud.SlashHud.config.placement("skyplan").enabled = false;

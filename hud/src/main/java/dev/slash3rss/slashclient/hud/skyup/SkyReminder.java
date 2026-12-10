@@ -68,6 +68,11 @@ public final class SkyReminder {
 		return until > 0 ? Math.max(500, until - shown - IN) : SHOW;
 	}
 
+	/** The banner gone at once (for the tests' screenshots of what is under it). */
+	public static void hideForTest() {
+		shown = -1;
+	}
+
 	/** Whether a banner is on screen (for the tests). */
 	public static boolean showing() {
 		return shown >= 0 && System.currentTimeMillis() - shown < IN + showFor() + OUT;
