@@ -101,6 +101,9 @@ describe('community pictures', () => {
     // cleaning again changes nothing
     assert.deepEqual(cleanJpeg(clean.jpeg)!.jpeg, clean.jpeg);
     assert.equal(cleanJpeg(PROGRESSIVE_JPEG)!.width, 4);
+    // any other segment goes too (a JPG extension marker carrying text)
+    const extra = Buffer.concat([clean.jpeg.subarray(0, 2), Buffer.from([0xff, 0xf0, 0x00, 0x08]), Buffer.from('hidden'), clean.jpeg.subarray(2)]);
+    assert.deepEqual(cleanJpeg(extra)!.jpeg, clean.jpeg);
     // bytes after the end go too
     assert.deepEqual(cleanJpeg(Buffer.concat([clean.jpeg, Buffer.from('<script>')]))!.jpeg, clean.jpeg);
     // not pictures, cut short, a PNG, or too big a side
@@ -190,6 +193,27 @@ describe('community pictures', () => {
     assert.equal((await call('DELETE', `/v1/communities/${c.id}`, c.owner.token)).status, 200);
     await new Promise((r) => setTimeout(r, 50));
     assert.ok(!existsSync(path.join(imagesDir, `${kept.body.id}.jpg`)));
+  });
+
+  it('goes at once with a deleted channel and with its author\'s deleted account, and stops counting', async () => {
+    const c = await community('Gone');
+    const usage = async () => (await call('GET', `/v1/communities/${c.id}/channels/${c.general}/media`, c.mod.token)).body.usage.count;
+    const made = await call('POST', `/v1/communities/${c.id}/channels`, c.owner.token, { name: 'zdjecia' });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const ch = made.body.community.channels.find((x: any) => x.name === 'zdjecia').id as string;
+    const inChannel = await upload(images(c, ch), c.member.token, EXIF_JPEG);
+    await call('POST', msgs(c, ch), c.member.token, { image: inChannel.body.id });
+    const byAuthor = await upload(images(c), c.second.token, EXIF_JPEG);
+    await call('POST', msgs(c), c.second.token, { image: byAuthor.body.id });
+    assert.equal(await usage(), 2);
+    assert.equal((await call('DELETE', `/v1/communities/${c.id}/channels/${ch}`, c.owner.token)).status, 200);
+    assert.ok(!existsSync(path.join(imagesDir, `${inChannel.body.id}.jpg`)));
+    assert.equal(await usage(), 1);
+    const admin = await login('Szef');
+    assert.equal((await call('DELETE', `/v1/admin/users/${c.second.user.id}`, admin.token)).status, 200);
+    assert.ok(!existsSync(path.join(imagesDir, `${byAuthor.body.id}.jpg`)));
+    assert.equal(await usage(), 0);
+    assert.equal((await download(`/v1/communities/${c.id}/images/${byAuthor.body.id}`, c.member.token)).status, 404);
   });
 
   it('drops uploads no message took, and old pictures leave the message saying so', async () => {

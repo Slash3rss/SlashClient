@@ -134,6 +134,7 @@ export function createCommunities(deps: Deps) {
       const m = store.message(id, mid);
       return m && messageView(m, new Map(), store.reactionsOf([m.id], me).get(m.id) ?? [], me);
     },
+    messages: (id, mids, me) => messageViews(mids.flatMap((mid) => store.message(id, mid) ?? []), me),
     moderates: (member) => allowed(actorOf((member as MemberRow & { community: string }).community, member as MemberRow), 'pin'),
     // a poll's votes only to those who read its channel
     toMembers: (id, event) => toReaders(id, String((event as { channel?: string }).channel ?? ''), event),
@@ -347,22 +348,24 @@ export function createCommunities(deps: Deps) {
    * hand), deleted ones empty; the quote it answers, its reactions (`me` only for the reader of a
    * page) and whether it is pinned.
    */
-  function messageView(m: MessageRow, authors: Authors = new Map(), reactions?: ReactionCount[], me?: string) {
+  function messageView(m: MessageRow, authors: Authors = new Map(), reactions?: ReactionCount[], me?: string, extras?: ReturnType<typeof media.extras>) {
     const author = authorOf(m.community, m.from, authors);
     const base = { id: m.id, community: m.community, channel: m.channel, from: m.from, author, text: m.text, at: m.at, ...quoteOf(m, authors) };
     if (m.deletedAt) return { ...base, text: '', deleted: true as const, ...(m.deletedBy && m.deletedBy !== m.from ? { moderated: true } : {}) };
     const r = reactions ?? store.reactionsOf([m.id]).get(m.id);
     return {
       ...base, ...(m.editedAt ? { editedAt: m.editedAt } : {}), ...(m.mentions.length ? { mentions: m.mentions } : {}),
-      ...(r?.length ? { reactions: r } : {}), ...(m.pinnedAt ? { pinned: true } : {}), ...media.extras(m.id, me),
+      ...(r?.length ? { reactions: r } : {}), ...(m.pinnedAt ? { pinned: true } : {}), ...(extras ?? media.extras(m.id, me)),
     };
   }
 
-  /** A page of messages as `me` sees them (their own reactions marked), the reactions in one query. */
+  /** A page of messages as `me` sees them (their own reactions and votes marked), the reactions, pictures and polls in a few queries. */
   function messageViews(list: MessageRow[], me: string) {
     const authors: Authors = new Map();
-    const reactions = store.reactionsOf(list.filter((m) => !m.deletedAt).map((m) => m.id), me);
-    return list.map((m) => messageView(m, authors, reactions.get(m.id) ?? [], me));
+    const ids = list.filter((m) => !m.deletedAt).map((m) => m.id);
+    const reactions = store.reactionsOf(ids, me);
+    const extras = media.extrasOf(ids, me);
+    return list.map((m) => messageView(m, authors, reactions.get(m.id) ?? [], me, extras.get(m.id) ?? {}));
   }
 
   /** Every connected member hears it. */
@@ -1131,7 +1134,7 @@ export function createCommunities(deps: Deps) {
   // own channels, custom roles (0.9.30): communityManage.ts
   routes.push(...communityManageRoutes({
     db, authed, body, fail, push, store, roles, limits: L, membership, actorOf, listChanged, limitChanges: deps.limitChanges,
-    memberView: (c, m, me) => memberView(c, m, me), toReaders,
+    memberView: (c, m, me) => memberView(c, m, me), toReaders, dropImages: () => media.dropDetached(),
   }));
 
   return {

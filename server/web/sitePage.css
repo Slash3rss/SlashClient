@@ -13,4 +13,5 @@
 .sp-card.ok .sp-icon { color: #4ade80; background: rgba(74, 222, 128, .12); border-color: rgba(74, 222, 128, .3); }
 .sp-code { font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: .02em; }
 .sp-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+.sp-actions form { display: contents; }
 .sp-note { color: var(--muted); font-size: 13px; }

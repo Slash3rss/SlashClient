@@ -129,10 +129,10 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(grou
     return this.sql.prepare('SELECT uuid, joined_at AS joinedAt FROM chat_group_members WHERE group_id = ? ORDER BY joined_at, rowid').all(id) as never;
   }
 
-  /** The groups a player is in (clan chats too), the newest conversation first. */
+  /** The groups a player is in (clan chats too), the newest conversation first (the last message by id: ids grow with time, and the index finds it at once). */
   groupsOf(uuid: string): string[] {
     return (this.sql.prepare(`SELECT g.id FROM chat_group_members m JOIN chat_groups g ON g.id = m.group_id WHERE m.uuid = ?
-      ORDER BY COALESCE((SELECT MAX(created_at) FROM chat_group_messages x WHERE x.group_id = g.id), g.created_at) DESC`).all(uuid) as { id: string }[]).map((r) => r.id);
+      ORDER BY COALESCE((SELECT created_at FROM chat_group_messages x WHERE x.group_id = g.id ORDER BY id DESC LIMIT 1), g.created_at) DESC`).all(uuid) as { id: string }[]).map((r) => r.id);
   }
 
   /** Plain groups a player is in (not clan chats), for the limit. */
@@ -192,7 +192,7 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(grou
   }
 
   lastMessageAt(group: string): number {
-    return (this.sql.prepare('SELECT COALESCE(MAX(created_at), 0) AS n FROM chat_group_messages WHERE group_id = ?').get(group) as { n: number }).n;
+    return (this.sql.prepare('SELECT created_at AS n FROM chat_group_messages WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(group) as { n: number } | undefined)?.n ?? 0;
   }
 }
 
