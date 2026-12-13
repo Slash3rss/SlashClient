@@ -2,6 +2,7 @@ package dev.slash3rss.slashclient.hud.replay;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.level.Level;
 
 import javax.imageio.ImageIO;
@@ -13,6 +14,8 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -70,24 +73,45 @@ public final class ShotCaption {
 		return "";
 	}
 
-	/** Draws `lines` into the newest screenshot of <game dir>/screenshots, once the game says it saved one. */
+	/** Draws `lines` into the screenshot just saved in <game dir>/screenshots, once the game says it saved one. */
 	public static void apply(File gameDir, List<String> lines, Component message) {
 		if (lines == null || lines.isEmpty()) return;
 		// "Couldn't save screenshot" leaves no new file: the last one keeps its caption as it is
-		if (!(message.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t) || !"screenshot.success".equals(t.getKey())) return;
-		File[] files = new File(gameDir, "screenshots").listFiles((d, n) -> n.endsWith(".png"));
-		if (files == null || files.length == 0) return;
-		File newest = Arrays.stream(files).max(Comparator.comparingLong(File::lastModified)).get();
-		if (System.currentTimeMillis() - newest.lastModified() > 15_000) return;
+		if (!(message.getContents() instanceof TranslatableContents t) || !"screenshot.success".equals(t.getKey())) return;
+		File shot = saved(gameDir, message);
+		if (shot == null) return;
+		File tmp = new File(shot.getParentFile(), shot.getName() + ".tmp");
 		try {
-			BufferedImage img = ImageIO.read(newest);
+			BufferedImage img = ImageIO.read(shot);
 			if (img == null) return;
 			draw(img, lines, SlashHud.config == null ? CORNERS[0] : SlashHud.config.screenshotCaptionCorner);
-			ImageIO.write(img, "png", newest);
+			// written aside and moved over in one step: a failed write (a full disk) leaves the screenshot as the game saved it
+			if (!ImageIO.write(img, "png", tmp)) return;
+			Files.move(tmp.toPath(), shot.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 			lastDrawn = String.join("\n", lines);
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: screenshot caption: {}", e.toString());
+		} finally {
+			tmp.delete();
 		}
+	}
+
+	/**
+	 * The file the game just saved: the one its "screenshot.success" message names, or (no name in it) the
+	 * newest of <game dir>/screenshots from the last 15 seconds; null when there is none.
+	 */
+	public static File saved(File gameDir, Component message) {
+		File dir = new File(gameDir, "screenshots");
+		if (message != null && message.getContents() instanceof TranslatableContents t && "screenshot.success".equals(t.getKey()) && t.getArgs().length > 0) {
+			String name = t.getArgs()[0] instanceof Component c ? c.getString() : String.valueOf(t.getArgs()[0]);
+			File named = new File(dir, name);
+			// a plain file name only, never a path out of the folder
+			if (new File(name).getName().equals(name) && named.isFile()) return named;
+		}
+		File[] files = dir.listFiles((d, n) -> n.endsWith(".png"));
+		if (files == null || files.length == 0) return null;
+		File newest = Arrays.stream(files).max(Comparator.comparingLong(File::lastModified)).get();
+		return System.currentTimeMillis() - newest.lastModified() > 15_000 ? null : newest;
 	}
 
 	static void draw(BufferedImage img, List<String> lines, String corner) {

@@ -76,6 +76,11 @@ public class GameAutoClicker implements FabricClientGameTest {
 			context.waitTicks(20);
 			String armed = context.computeOnClient(mc -> TestHooks.autoClicks());
 			if (armed.startsWith("0/")) throw new AssertionError("Did not click once its key was pressed: " + armed);
+			// as many clicks as set: 15 a second makes 30 in 40 ticks (one per tick rounded up made only 20)
+			context.runOnClient(mc -> { TestHooks.autoClicker(true, "toggle", false, true, false, 15); TestHooks.armAutoClicker(); });
+			context.waitTicks(40);
+			int rate = Integer.parseInt(context.computeOnClient(mc -> TestHooks.autoClicks()).split("/")[1]);
+			if (rate < 28 || rate > 32) throw new AssertionError("Clicks in 40 ticks at 15 a second: " + rate);
 
 			// jumps too: on the ground it goes up
 			int jumpsBefore = context.computeOnClient(mc -> TestHooks.autoClickJumps(4));

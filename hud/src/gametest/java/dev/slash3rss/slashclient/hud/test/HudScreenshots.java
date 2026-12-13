@@ -397,6 +397,13 @@ public class HudScreenshots implements FabricClientGameTest {
 			context.waitTicks(10);
 			hand = context.computeOnClient(mc -> TestHooks.handItem());
 			if (!hand.equals("minecraft:cobblestone x25")) throw new AssertionError("hand refill from the hotbar: " + hand);
+			// a whole stack gone at once (thrown away, taken by the server): the hand stays empty
+			world.getServer().runCommand("item replace entity @p inventory.10 with minecraft:cobblestone 40");
+			context.waitTicks(5);
+			world.getServer().runCommand("item replace entity @p weapon.mainhand with minecraft:air");
+			context.waitTicks(10);
+			hand = context.computeOnClient(mc -> TestHooks.handItem());
+			if (!hand.equals("minecraft:air x0")) throw new AssertionError("hand refill after a whole stack went: " + hand);
 			context.runOnClient(mc -> TestHooks.assist(false));
 
 			// mouse tweaks: the wheel over a hotbar stack sends one to the backpack, and brings it back

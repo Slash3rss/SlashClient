@@ -15,8 +15,6 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.util.Arrays;
-import java.util.Comparator;
 import dev.slash3rss.slashclient.hud.modules.SessionStats;
 import dev.slash3rss.slashclient.hud.SlashHud;
 
@@ -39,12 +37,10 @@ public final class Shots {
 	private static volatile long latestAt;
 	private static final long RECENT_MS = 3 * 60_000;
 
-	/** Called when the game has saved a screenshot into <game dir>/screenshots. */
-	public static void taken(File gameDir) {
-		File[] files = new File(gameDir, "screenshots").listFiles((d, n) -> n.endsWith(".png"));
-		if (files == null || files.length == 0) return;
-		File newest = Arrays.stream(files).max(Comparator.comparingLong(File::lastModified)).get();
-		if (System.currentTimeMillis() - newest.lastModified() > 15_000) return;
+	/** Called when the game has saved a screenshot into <game dir>/screenshots (`message`: what it said). */
+	public static void taken(File gameDir, net.minecraft.network.chat.Component message) {
+		File newest = ShotCaption.saved(gameDir, message);
+		if (newest == null) return;
 		SessionStats.screenshot();
 		latest = newest;
 		latestAt = System.currentTimeMillis();

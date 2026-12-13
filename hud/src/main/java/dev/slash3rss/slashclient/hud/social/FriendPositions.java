@@ -50,6 +50,8 @@ public final class FriendPositions {
 	private static final Map<String, Pos> positions = new ConcurrentHashMap<>();
 	/** Our own choice as the server keeps it: "off", "all" or "some" (null: not asked yet). */
 	private static volatile String mode;
+	/** Counts the player's clicks on the switch: an answer to an older click or ask does not undo a newer click. */
+	private static final java.util.concurrent.atomic.AtomicInteger clicks = new java.util.concurrent.atomic.AtomicInteger();
 	/** Friends picked in the launcher: switched on here, it is "some" again. */
 	private static volatile boolean picked;
 	/** The launcher or server is older and has none of this. */
@@ -145,10 +147,11 @@ public final class FriendPositions {
 	/** Asks the server for our choice (when the game starts, and after the launcher reconnects). */
 	static void refresh() {
 		if (!Social.bridged() || unsupported) return;
+		int click = clicks.get();
 		Thread.ofVirtual().start(() -> {
 			try {
 				JsonObject res = Social.api("GET", "/v1/me/position-sharing", null);
-				mode = Social.str(res, "mode");
+				if (click == clicks.get()) mode = Social.str(res, "mode");
 				picked = res.has("friends") && res.get("friends").isJsonArray() && !res.getAsJsonArray("friends").isEmpty();
 			} catch (Exception e) {
 				// an older launcher (its bridge refuses the path) or server (it does not know it): nothing of this for this run
@@ -164,15 +167,16 @@ public final class FriendPositions {
 		String next = !on ? "off" : picked ? "some" : "all";
 		String before = mode;
 		mode = next;
+		int click = clicks.incrementAndGet();
 		if (!Social.bridged()) return;
 		JsonObject body = new JsonObject();
 		body.addProperty("mode", next);
 		Thread.ofVirtual().start(() -> {
 			try {
 				JsonObject res = Social.api("POST", "/v1/me/position-sharing", body);
-				mode = Social.str(res, "mode");
+				if (click == clicks.get()) mode = Social.str(res, "mode");
 			} catch (Exception e) {
-				mode = before;
+				if (click == clicks.get()) mode = before;
 				Social.toast(net.minecraft.network.chat.Component.translatable("slashclient-hud.friendMap.failed").getString(), Social.errorText(e), "info");
 			}
 		});

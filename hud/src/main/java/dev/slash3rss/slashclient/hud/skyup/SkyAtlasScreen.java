@@ -315,13 +315,6 @@ public class SkyAtlasScreen extends Screen {
 		return 1 - u * u * u;
 	}
 
-	/** Out a touch past its size and back, as a card put down. */
-	private static float backOut(float t) {
-		if (t <= 0) return 0;
-		float c = 1.6f, u = t - 1;
-		return 1 + (c + 1) * u * u * u + c * u * u;
-	}
-
 	/** A card: the fish (dark with "?" when not caught), its name, how many, a star for a great record; `lift` 0–1 under the mouse. */
 	private void card(GuiGraphicsExtractor g, SkyAtlas.Fish f, int x, int y, int w, int h, boolean over, int scale, float lift) {
 		boolean has = f.caught > 0, star = has && f.maxGrams > 0 && f.recordGrams >= f.maxGrams * STAR;

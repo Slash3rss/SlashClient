@@ -239,6 +239,14 @@ public final class NowPlaying {
 			SlashHud.LOG.debug("SlashClient: Spotify cover {}: {}", coverId, e.toString());
 			synchronized (NowPlaying.class) {
 				covers.put(coverId, new Cover(null, true));
+				// failed ones stay (not asked again every frame), the last few only: a long session of them does not pile up
+				long failed = covers.values().stream().filter(Cover::failed).count();
+				for (var it = covers.values().iterator(); failed > KEEP && it.hasNext(); ) {
+					if (it.next().failed()) {
+						it.remove();
+						failed--;
+					}
+				}
 			}
 		}
 	}

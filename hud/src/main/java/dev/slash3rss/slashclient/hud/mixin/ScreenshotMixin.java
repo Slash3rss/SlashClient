@@ -29,7 +29,7 @@ abstract class ScreenshotMixin {
 		return message -> {
 			ShotCaption.apply(Minecraft.getInstance().gameDirectory, caption, message);
 			done.accept(message);
-			Shots.taken(Minecraft.getInstance().gameDirectory);
+			Shots.taken(Minecraft.getInstance().gameDirectory, message);
 		};
 	}
 }

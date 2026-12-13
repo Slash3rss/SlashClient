@@ -34,6 +34,8 @@ public final class PartnerServers {
 	private static final HttpClient HTTP = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
 	private static final Gson GSON = new Gson();
 	private static final long REFRESH_MS = 5 * 60_000;
+	/** A picture bigger than this is not read (the server takes up to 3 MB): a broken answer cannot fill the memory. */
+	private static final int MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 	/** Normalized address → the picture's address on the server (with its version). */
 	private static volatile Map<String, String> backgrounds = Map.of();
 	/** Every partner's normalized address, with a picture or without. */
@@ -136,6 +138,15 @@ public final class PartnerServers {
 			PartnerIcons.set(icons);
 			if (saysPinned) PinnedServer.set(pins);
 			next.values().forEach(PartnerServers::load);
+			// a partner's new picture (its address has a new version) or a partner gone: the old texture is freed
+			java.util.Set<String> kept = java.util.Set.copyOf(next.values());
+			Minecraft.getInstance().execute(() -> {
+				for (String url : java.util.List.copyOf(pictures.keySet())) {
+					if (kept.contains(url) || url.startsWith("test:")) continue;
+					Picture old = pictures.remove(url);
+					if (old != null) Minecraft.getInstance().getTextureManager().release(old.id());
+				}
+			});
 		}).exceptionally(err -> {
 			SlashHud.LOG.debug("SlashClient: partner servers: {}", err.toString());
 			retrySoon();
@@ -150,10 +161,25 @@ public final class PartnerServers {
 
 	private static void load(String url) {
 		if (pictures.containsKey(url) || loading.putIfAbsent(url, true) != null) return;
-		HTTP.sendAsync(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofByteArray())
+		// read and decoded on the network's threads, so a big picture does not stall the frame; only the texture waits for the render thread
+		HTTP.sendAsync(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofInputStream())
 			.thenAccept(res -> {
-				if (res.statusCode() == 200) Minecraft.getInstance().execute(() -> register(url, res.body()));
-				else loading.remove(url);
+				try (var in = res.body()) {
+					if (res.statusCode() != 200) {
+						loading.remove(url);
+						return;
+					}
+					byte[] data = in.readNBytes(MAX_PICTURE_BYTES + 1);
+					if (data.length > MAX_PICTURE_BYTES) throw new IllegalStateException("too big");
+					NativeImage image = NativeImage.read(data);
+					Minecraft.getInstance().execute(() -> {
+						register(url, image);
+						loading.remove(url);
+					});
+				} catch (Exception e) {
+					SlashHud.LOG.warn("SlashClient: partner server picture {}: {}", url, e.toString());
+					loading.remove(url);
+				}
 			})
 			.exceptionally(err -> {
 				loading.remove(url);
@@ -161,23 +187,12 @@ public final class PartnerServers {
 			});
 	}
 
-	/** On the render thread: the picture becomes a texture of its own. */
-	private static void register(String key, byte[] data) {
-		try {
-			NativeImage image = NativeImage.read(data);
-			register(key, image);
-		} catch (Exception e) {
-			SlashHud.LOG.warn("SlashClient: partner server picture {}: {}", key, e.toString());
-		} finally {
-			loading.remove(key);
-		}
-	}
-
 	private static void register(String key, NativeImage image) {
 		Identifier id = Identifier.fromNamespaceAndPath(SlashHud.ID, "partner/" + counter++);
 		int w = image.getWidth(), h = image.getHeight();
 		Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "SlashClient partner server", image));
-		pictures.put(key, new Picture(id, w, h));
+		Picture before = pictures.put(key, new Picture(id, w, h));
+		if (before != null) Minecraft.getInstance().getTextureManager().release(before.id());
 	}
 
 	/** Draws the partner's picture over the row (cut to fill it), dimmed so the game's text stays readable. */

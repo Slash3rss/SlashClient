@@ -38,6 +38,8 @@ final class ReplayDecoder implements AutoCloseable {
 	/** Decoded pictures by frame index; written by the workers under the lock, freed by the render thread. */
 	private final Map<Integer, NativeImage> ready = new HashMap<>();
 	private final Set<Integer> pending = ConcurrentHashMap.newKeySet();
+	/** Frames that would not decode (a damaged JPEG): not tried again every frame, the last good picture stays. */
+	private final Set<Integer> broken = ConcurrentHashMap.newKeySet();
 	private volatile int center, stride = 1;
 	private volatile boolean closed;
 	/** For the test and the cost: frames decoded so far, and the time it took. */
@@ -87,7 +89,7 @@ final class ReplayDecoder implements AutoCloseable {
 		synchronized (ready) {
 			if (ready.containsKey(j)) return;
 		}
-		if (!pending.add(j)) return;
+		if (broken.contains(j) || !pending.add(j)) return;
 		pool.execute(() -> {
 			try {
 				// scrubbed away while it waited: not needed any more
@@ -102,6 +104,7 @@ final class ReplayDecoder implements AutoCloseable {
 				}
 			} catch (Exception e) {
 				SlashHud.LOG.debug("SlashClient replay: {}", e.toString());
+				broken.add(j);
 			} finally {
 				pending.remove(j);
 			}
