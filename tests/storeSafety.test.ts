@@ -57,6 +57,9 @@ describe('the list of profiles is never lost', () => {
     const onDisk = JSON.parse(await fs.readFile(file, 'utf8')).accounts[0];
     assert.notEqual(onDisk.accessToken, msa.accessToken);
     assert.match(onDisk.accessToken, /^(enc|b64):/);
+    // an older launcher, which takes that text for the token, sees it expired and renews it with the refresh token
+    assert.equal(onDisk.expiresAt, 0);
+    assert.equal(onDisk.refreshToken, msa.refreshToken);
     // in memory it stays usable, and comes back from disk as it was
     assert.equal(data.accounts[0].type === 'msa' && data.accounts[0].accessToken, msa.accessToken);
     assert.deepEqual((await store.loadStore()).accounts, [msa]);

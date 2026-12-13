@@ -281,6 +281,7 @@ CREATE TABLE IF NOT EXISTS chat_wraps (seq INTEGER PRIMARY KEY AUTOINCREMENT, uu
   kind TEXT NOT NULL, msg INTEGER NOT NULL, field TEXT NOT NULL, wrap TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (uuid, device, kind, msg, field));
 CREATE INDEX IF NOT EXISTS chat_wraps_msg ON chat_wraps(kind, msg);
 CREATE TABLE IF NOT EXISTS chat_backups (uuid TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE, device TEXT NOT NULL, blob TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS device_keys_past (uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, pub TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (uuid, pub));
 `);
     // a partner's animated icon (partnerIcons.ts): the sprite sheet's file, a frame's side and each frame's delay (JSON);
     // added after partners existed, so every file (a new one too, the table above has none of them) gets the columns here
@@ -524,7 +525,10 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
       ON CONFLICT (uuid, device) DO UPDATE SET pub = excluded.pub, at = excluded.at, name = excluded.name, created_at = excluded.created_at, handover = excluded.handover`)
       .run(uuid, device, pub, now, name, now, others ? 'pending' : 'none');
     // what was wrapped for the old key cannot be opened by the new one
-    if (old) this.stmt('DELETE FROM chat_wraps WHERE uuid = ? AND device = ?').run(uuid, device);
+    if (old) {
+      this.stmt('DELETE FROM chat_wraps WHERE uuid = ? AND device = ?').run(uuid, device);
+      this.rememberPastKey(uuid, old.pub);
+    }
     const gone = this.stmt(`SELECT device FROM device_keys WHERE uuid = ? AND kind = '' AND device NOT IN
       (SELECT device FROM device_keys WHERE uuid = ? AND kind = '' ORDER BY at DESC LIMIT ?)`).all(uuid, uuid, max) as { device: string }[];
     for (const g of gone) this.dropDevice(uuid, g.device);
@@ -533,8 +537,25 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
 
   /** A device's key and what was wrapped for it, gone (pushed out, removed by the player, or a replaced backup). */
   dropDevice(uuid: string, device: string) {
+    const old = this.stmt('SELECT pub FROM device_keys WHERE uuid = ? AND device = ?').get(uuid, device) as { pub: string } | undefined;
+    if (old) this.rememberPastKey(uuid, old.pub);
     this.stmt('DELETE FROM device_keys WHERE uuid = ? AND device = ?').run(uuid, device);
     this.stmt('DELETE FROM chat_wraps WHERE uuid = ? AND device = ?').run(uuid, device);
+  }
+
+  /**
+   * A removed or replaced key, kept so messages it sent earlier still show as the player's in friends'
+   * launchers (and history handed over from that device verifies). Only for checking who sent a message:
+   * nothing is ever encrypted for it. The newest 50 per account are kept.
+   */
+  private rememberPastKey(uuid: string, pub: string) {
+    this.stmt('INSERT OR REPLACE INTO device_keys_past (uuid, pub, at) VALUES (?, ?, ?)').run(uuid, pub, Date.now());
+    this.stmt('DELETE FROM device_keys_past WHERE uuid = ? AND pub NOT IN (SELECT pub FROM device_keys_past WHERE uuid = ? ORDER BY at DESC LIMIT 50)').run(uuid, uuid);
+  }
+
+  /** The public keys an account's devices had before (removed or replaced), newest first; see rememberPastKey. */
+  pastDeviceKeys(uuid: string): string[] {
+    return (this.stmt('SELECT pub FROM device_keys_past WHERE uuid = ? ORDER BY at DESC').all(uuid) as { pub: string }[]).map((r) => r.pub);
   }
 
   /** The keys to encrypt for: the password backup's first (when there is one), then the launchers, most recent first. */

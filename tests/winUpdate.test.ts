@@ -162,13 +162,17 @@ describe('Windows updates in place', () => {
     await fs.rm(root, { recursive: true });
   });
 
-  it('takes a new version only when it is signed by the same certificate as the running launcher', async () => {
-    const ours = { status: 'Valid', thumbprint: 'AB12' };
-    assert.equal(signatureProblem(ours, { status: 'Valid', thumbprint: 'ab12' }), undefined);
+  it('takes a new version only when it is signed by the same signer as the running launcher', async () => {
+    const SUBJECT = 'CN=Open Source Developer Jan Kowalski, O=Open Source Developer, L=Kraków, C=PL';
+    const ours = { status: 'Valid', subject: SUBJECT };
+    // the yearly renewed certificate (another thumbprint, a changed city): the same signer
+    assert.equal(signatureProblem(ours, { status: 'Valid', subject: 'CN=Open Source Developer Jan Kowalski, O=Open Source Developer, L=Warszawa, C=PL' }), undefined);
     assert.match(signatureProblem(ours, { status: 'NotSigned' })!, /podpisu/);
-    assert.match(signatureProblem(ours, { status: 'HashMismatch', thumbprint: 'AB12' })!, /podpisu/);
+    assert.match(signatureProblem(ours, { status: 'HashMismatch', subject: SUBJECT })!, /podpisu/);
     assert.match(signatureProblem(ours, undefined)!, /podpisu/);
-    assert.match(signatureProblem(ours, { status: 'Valid', thumbprint: 'FF00' })!, /certyfikatem/);
+    assert.match(signatureProblem(ours, { status: 'Valid', subject: 'CN=Someone Else, O=Open Source Developer, C=PL' })!, /certyfikatem/);
+    assert.match(signatureProblem(ours, { status: 'Valid', subject: 'CN=Open Source Developer Jan Kowalski, O="Evil, Inc.", C=PL' })!, /certyfikatem/);
+    assert.match(signatureProblem(ours, { status: 'Valid' })!, /certyfikatem/);
     // a development build is not signed itself: nothing to compare with
     assert.equal(signatureProblem({ status: 'NotSigned' }, { status: 'NotSigned' }), undefined);
     assert.equal(signatureProblem(undefined, undefined), undefined);
@@ -179,9 +183,9 @@ describe('Windows updates in place', () => {
     full.addFile('SlashClient.exe', Buffer.from('exe 2'));
     full.addFile('resources/app.asar', Buffer.from('asar 2'));
     full.writeZip(path.join(root, 'full.zip'));
-    const signedBy = (thumbprint: string) => async (file: string) => ({ status: 'Valid', thumbprint: file === install.exe ? 'AB12' : thumbprint });
-    await assert.rejects(stageWinUpdate(install, path.join(root, 'full.zip'), false, signedBy('FF00')), /certyfikatem/);
-    assert.equal(await stageWinUpdate(install, path.join(root, 'full.zip'), false, signedBy('AB12')), `${install.dir}.new`);
+    const signedBy = (subject: string) => async (file: string) => ({ status: 'Valid', subject: file === install.exe ? SUBJECT : subject });
+    await assert.rejects(stageWinUpdate(install, path.join(root, 'full.zip'), false, signedBy('CN=Someone Else')), /certyfikatem/);
+    assert.equal(await stageWinUpdate(install, path.join(root, 'full.zip'), false, signedBy(SUBJECT)), `${install.dir}.new`);
     await fs.rm(root, { recursive: true });
   });
 

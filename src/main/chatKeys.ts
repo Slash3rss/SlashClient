@@ -45,6 +45,8 @@ interface ServerState {
   devices: { device: string; pub: string; name: string; createdAt?: number; lastSeen: number; handover: string }[];
   backup: { device: string; pub: string; blob: string; createdAt: number; updatedAt: number } | null;
   limits: { wrapsPerRequest: number; historyPerRequest: number; handoverDays: number };
+  /** keys of this account's removed or replaced devices (servers 0.9.84+): only to check who sent a message */
+  past?: string[];
 }
 interface HistoryItem { kind: Kind; id: number; from: string; to?: string; group?: string; text?: string; image?: string }
 
@@ -56,6 +58,8 @@ export interface ChatKeysDeps {
   retired?: () => DeviceKey[];
   /** the signed-in account */
   me: () => string | undefined;
+  /** a friend's device keys, current and past, to check who sent a message before handing it over; throws when they cannot be fetched now */
+  senders: (user: string) => Promise<ReadonlySet<string>>;
   shares: () => ShareTarget[];
   saveShares: (list: ShareTarget[]) => void;
   /** to the page and the game: 'chat-keys-state', 'chat-device-new', 'chat-history', 'chat-share-done' */
@@ -133,7 +137,7 @@ export class ChatKeys {
       if (!key) continue;
       const plain = openWithKey(text, key, aad);
       if (plain === undefined) return undefined;
-      const own = new Set([...ring.map((r) => r.publicKey), ...(this.server?.devices ?? []).map((d) => d.pub), ...(this.server?.backup ? [this.server.backup.pub] : [])]);
+      const own = new Set([...ring.map((r) => r.publicKey), ...(this.server?.devices ?? []).map((d) => d.pub), ...(this.server?.backup ? [this.server.backup.pub] : []), ...(this.server?.past ?? [])]);
       const sender = senderKey(text) ?? '';
       const fromSender = senders.has(sender) || (from === this.deps.me() && own.has(sender));
       return { text: plain, verified: fromSender && (!!direct || own.has(extra!.pub)) };
@@ -304,6 +308,8 @@ export class ChatKeys {
           const env = item[field];
           if (!env || envelopeDevices(env).includes(t.device)) continue;
           const ref = { kind: item.kind, id: item.id, field };
+          // a message that is not surely its sender's is not passed on as theirs (group messages are not checked anywhere yet)
+          if (item.kind === 'm' && !this.openVerified(env, aad, item.from, await this.deps.senders(item.from), ref)?.verified) continue;
           const key = this.key(env, aad, ref);
           if (key) wraps.push({ ...ref, ...rewrap(key, own, { device: t.device, pub: t.pub }, aad) });
         }
