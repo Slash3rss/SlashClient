@@ -1961,7 +1961,8 @@ export function createApp(cfg: Config) {
     ['GET', /^\/v1\/keys\/([\w-]+)$/, (req, [other]) => {
       const me = authed(req);
       if (other !== me) friendOrThrow(me, other);
-      return { keys: db.deviceKeys(other) };
+      // `past` (0.9.84+): keys of removed or replaced devices, only to check who sent older messages, never to encrypt for
+      return { keys: db.deviceKeys(other), past: db.pastDeviceKeys(other) };
     }],
 
     // -- messages --

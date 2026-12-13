@@ -197,6 +197,8 @@ export function chatKeyRoutes(ctx: Context) {
     return {
       devices,
       backup: b ? { device: b.device, pub: b.pub, blob: b.blob, createdAt: b.createdAt, updatedAt: b.updatedAt } : null,
+      // keys of this account's removed or replaced devices: history they sent or handed over still verifies (never encrypted for)
+      past: db.pastDeviceKeys(me),
       limits: { wrapsPerRequest: ctx.num('chatKeys.wrapsPerRequest'), historyPerRequest: ctx.num('chatKeys.historyPerRequest'), handoverDays: ctx.num('chatKeys.handoverDays') },
     };
   }
