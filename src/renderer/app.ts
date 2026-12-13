@@ -1689,6 +1689,7 @@ api.on('link:join', joinFromLink);
 // question closes by itself as a no when the game stops waiting
 const accountQuestions = new Map<string, () => void>();
 api.on('account:ask', ({ id, name, type, seconds }: { id: string; name: string; type: string; seconds: number }) => {
+  if (accountQuestions.has(id)) return;
   let answered = false;
   const reply = (yes: boolean) => {
     if (answered) return;
@@ -1714,7 +1715,8 @@ api.on('account:ask', ({ id, name, type, seconds }: { id: string; name: string; 
     left,
   ], [cancel, ok], () => reply(false), 'confirm-box');
   accountQuestions.set(id, () => { answered = true; clearInterval(tick); close(); });
-  ok.focus();
+  // the window takes the keyboard from the game: a Space or Enter meant for it must not hand the account over
+  cancel.focus();
 });
 api.on('account:askClose', (id: string) => { accountQuestions.get(id)?.(); accountQuestions.delete(id); });
 

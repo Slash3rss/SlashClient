@@ -7,7 +7,7 @@ import { compareVersion, pauseMarker, pausedUntil } from '../../server/src/relea
 import { pauseHolds, pauseOver } from '../shared/launcherReleases';
 import { bundleState, downloadMacUpdate, installMacUpdate, pickMacZip, type BundleProblem, type MacFile } from './macUpdate';
 import { netFetch } from './download';
-import { appendUpdateLog, cleanupWinUpdate, downloadWinUpdate, manifestName, parseManifest, startSwap, winInstall, type WinInstall } from './winUpdate';
+import { appendUpdateLog, cleanupWinUpdate, downloadWinUpdate, manifestName, parseManifest, readSignature, signatureProblem, startSwap, winInstall, type WinInstall } from './winUpdate';
 
 /** What the update bar and Settings show. */
 export interface UpdateStatus {
@@ -63,6 +63,8 @@ let winInstalled: WinInstall | undefined;
 let winReady: { next: string; version: string } | undefined;
 let winDownloading = false;
 let winSwapped = false;
+/** Windows: the installer downloaded is not signed like this launcher, so it is not run. */
+let installerBlocked = false;
 let status: UpdateStatus = { state: app.isPackaged ? 'idle' : 'dev' };
 let send: (status: UpdateStatus) => void = () => {};
 let pause: PauseStore | undefined;
@@ -168,7 +170,7 @@ export function startUpdateChecks({ serverUrl, send: sendStatus, onLog, pause: p
     if (!autoUpdater.autoDownload) void autoUpdater.downloadUpdate().catch(() => {});
   });
   autoUpdater.on('download-progress', (p) => set({ ...status, state: 'downloading', percent: Math.round(p.percent) }));
-  autoUpdater.on('update-downloaded', (info) => set({ state: 'ready', version: info.version }));
+  autoUpdater.on('update-downloaded', (info) => void installerChecked(info.version, info.downloadedFile, onLog));
   autoUpdater.on('error', (err) => {
     onLog?.(`Aktualizacja: ${err.message}`);
     // the beta channel on a server that has none yet: the stable channel, checked again
@@ -186,6 +188,23 @@ export function startUpdateChecks({ serverUrl, send: sendStatus, onLog, pause: p
     await checkForUpdates();
   })();
   setInterval(() => void checkForUpdates(), 6 * 60 * 60 * 1000);
+}
+
+/**
+ * Windows: the downloaded installer is signed like this launcher, else it is not run. electron-updater checks
+ * the signature only with a publisher name in the build, which a signed release does not get from our own
+ * signing script, so without this a feed that hides the in-place update's manifest would skip the check.
+ */
+async function installerChecked(version: string, file: string, onLog?: (message: string) => void) {
+  const problem = process.platform === 'win32' ? signatureProblem(await readSignature(process.execPath), await readSignature(file)) : undefined;
+  if (!problem) {
+    installerBlocked = false;
+    return set({ state: 'ready', version });
+  }
+  installerBlocked = true;
+  autoUpdater.autoInstallOnAppQuit = false;
+  winLog(`instalator ${version}: ${problem}`, onLog);
+  set({ state: 'error', error: problem });
 }
 
 const updateLog = () => path.join(app.getPath('logs'), 'update.log');
@@ -373,5 +392,6 @@ export function installUpdate(): void {
     app.quit();
     return;
   }
+  if (installerBlocked) return;
   autoUpdater.quitAndInstall();
 }

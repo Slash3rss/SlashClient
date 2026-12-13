@@ -241,7 +241,7 @@ export const validCloudId = (raw: unknown): raw is string => typeof raw === 'str
 
 /**
  * Makes the profile what the pack says: mods and configs are replaced as a whole (a file deleted
- * on the other computer goes here too; both are in the snapshot taken before), resource packs,
+ * on the other computer goes here too; all of them are in the snapshot taken before), resource packs,
  * shaders and game settings are written over, and the launcher's settings of the profile follow.
  */
 export async function installInto(profile: Profile, gameDir: string, file: string, onStage?: Stage): Promise<void> {

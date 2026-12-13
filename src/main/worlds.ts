@@ -90,7 +90,21 @@ export async function backupWorld(gameDir: string, folder: string): Promise<Back
     const name = path.join(dir, `${world}_${stamp}.zip`);
     await fs.writeFile(name, '', { flag: 'wx' }).then(() => (file = name), (e) => { if (e.code !== 'EEXIST') throw e; });
   }
-  // Written under a name the backup list ignores and renamed only when complete, so a failed backup never looks valid.
+  try {
+    await zipWorld(src, world, file);
+  } catch (e) {
+    await fs.rm(file, { force: true });
+    throw e;
+  }
+  const { size } = await fs.stat(file);
+  return { file, world, createdAt: Date.now(), sizeBytes: size };
+}
+
+/**
+ * Zips a world folder with the folder named `world` at the zip's root (session.lock left out) into `file`.
+ * Written under a name the backup list ignores and renamed only when complete, so a failed zip never looks valid.
+ */
+export async function zipWorld(src: string, world: string, file: string): Promise<void> {
   const part = `${file}.part`;
   // Streamed file by file (yazl switches to ZIP64 by itself), so worlds over 4 GB work without loading them into memory.
   const zip = new yazl.ZipFile();
@@ -124,11 +138,8 @@ export async function backupWorld(gameDir: string, folder: string): Promise<Back
     out.destroy();
     await written.catch(() => {});
     await fs.rm(part, { force: true });
-    await fs.rm(file, { force: true });
     throw e;
   }
-  const { size } = await fs.stat(file);
-  return { file, world, createdAt: Date.now(), sizeBytes: size };
 }
 
 export async function listBackups(gameDir: string): Promise<Backup[]> {
@@ -138,6 +149,7 @@ export async function listBackups(gameDir: string): Promise<Backup[]> {
     if (!name.endsWith('.zip')) continue;
     const file = path.join(dir, name);
     const st = await fs.stat(file);
+    if (!st.size) continue;
     out.push({ file, world: name.replace(/_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.zip$/, ''), createdAt: st.mtimeMs, sizeBytes: st.size });
   }
   return out.sort((a, b) => b.createdAt - a.createdAt);

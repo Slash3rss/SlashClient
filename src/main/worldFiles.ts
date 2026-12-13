@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadAll, type ProgressFn } from './download';
 import { readNbt } from './nbt';
+import { zipWorld } from './worlds';
 import { t } from '../shared/i18n';
 
 /**
@@ -31,10 +32,8 @@ const exists = (p: string) => fs.access(p).then(() => true, () => false);
 export async function exportWorld(gameDir: string, folder: string, out: string): Promise<number> {
   const src = path.join(gameDir, 'saves', plainName(folder));
   if (!(await exists(path.join(src, 'level.dat')))) throw new Error(t('To nie jest świat Minecrafta (brak level.dat).'));
-  const zip = new AdmZip();
-  // session.lock is held open by a running game and means nothing on another computer
-  await zip.addLocalFolderPromise(src, { zipPath: folder, filter: (p) => !/(^|[\\/])session\.lock$/.test(p) });
-  await zip.writeZipPromise(out);
+  // streamed like a backup: adm-zip would hold the whole world in memory
+  await zipWorld(src, folder, out);
   return (await fs.stat(out)).size;
 }
 

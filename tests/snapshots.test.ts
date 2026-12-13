@@ -64,6 +64,27 @@ describe('profile snapshots', () => {
     assert.deepEqual((await fs.readdir(path.join(game, '.slashclient'))).filter((n) => n.startsWith('restore-')), []);
   });
 
+  it('brings back kubejs scripts, and an old snapshot without them leaves them alone', async () => {
+    const { game, dir, profile } = await setup();
+    await write(game, 'kubejs/server_scripts/mine.js', 'v1');
+    const snap = await createSnapshot({ dir, gameDir: game, profile, reason: 'update' });
+    // the account's copy replaced the folder
+    await fs.rm(path.join(game, 'kubejs'), { recursive: true });
+    await write(game, 'kubejs/server_scripts/theirs.js', 'other');
+    await restoreSnapshot(dir, snap.id, game);
+    assert.deepEqual(await fs.readdir(path.join(game, 'kubejs/server_scripts')), ['mine.js']);
+
+    // a snapshot taken before these folders were kept: its snapshot.json has no folders
+    const meta = path.join(dir, snap.id, 'snapshot.json');
+    const info = JSON.parse(await fs.readFile(meta, 'utf8'));
+    delete info.folders;
+    await fs.writeFile(meta, JSON.stringify(info));
+    await fs.rm(path.join(dir, snap.id, 'files', 'kubejs'), { recursive: true });
+    await write(game, 'kubejs/server_scripts/mine.js', 'v2');
+    await restoreSnapshot(dir, snap.id, game);
+    assert.equal(await read(game, 'kubejs/server_scripts/mine.js'), 'v2');
+  });
+
   it('keeps only the newest snapshots and deletes on request', async () => {
     const { game, dir, profile } = await setup();
     const ids: string[] = [];
