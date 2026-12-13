@@ -170,8 +170,13 @@ public final class Assist {
 				: arena ? "slashclient-hud.assist.bossPause.on" : "slashclient-hud.assist.dungeonPause.on"));
 		}
 		boolean clicking = cfg().autoClicker && !dungeon && (holdMode() ? !paused : armed);
-		if (!inGame) leftUpInGame = rightUpInGame = false;
-		else {
+		if (!inGame) {
+			leftUpInGame = rightUpInGame = false;
+			// clicks queued just before a window opened (the one that opened a chest) would otherwise be used the
+			// moment it closes and open the chest straight back
+			while (mc.options.keyUse.consumeClick()) { }
+			while (mc.options.keyAttack.consumeClick()) { }
+		} else {
 			if (!mc.options.keyAttack.isDown()) leftUpInGame = true;
 			if (!mc.options.keyUse.isDown()) rightUpInGame = true;
 		}
@@ -335,11 +340,11 @@ public final class Assist {
 		return !"toggle".equals(cfg().autoClickMode);
 	}
 
-	/** A tick's share of the clicks and jumps a second added, at most one owed, so a pause never makes a burst after it. */
+	/** A tick's share of the clicks and jumps a second added to at most one left owed, so a pause never makes a burst after it. */
 	private static void charge() {
-		leftCredit = Math.min(1, leftCredit + Math.max(1, Math.min(20, cfg().autoClickCps)) / 20.0);
-		rightCredit = Math.min(1, rightCredit + Math.max(1, Math.min(20, cfg().autoClickRightCps)) / 20.0);
-		jumpCredit = Math.min(1, jumpCredit + Math.max(1, Math.min(10, cfg().autoClickJumps)) / 20.0);
+		leftCredit = Math.min(1, leftCredit) + (Math.max(1, Math.min(20, cfg().autoClickCps)) / 20.0);
+		rightCredit = Math.min(1, rightCredit) + (Math.max(1, Math.min(20, cfg().autoClickRightCps)) / 20.0);
+		jumpCredit = Math.min(1, jumpCredit) + (Math.max(1, Math.min(10, cfg().autoClickJumps)) / 20.0);
 	}
 
 	/** Whether a whole left click is owed (then it is taken). */
