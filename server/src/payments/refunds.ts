@@ -206,6 +206,22 @@ export function refundRoutes(d: RefundDeps) {
     return String(res.id ?? '');
   }
 
+  /**
+   * A refunded month must not renew: its Stripe subscription is cancelled at once (PayPal is never used for
+   * subscriptions here). The refund stands either way; what went wrong is returned for the admin, '' when nothing.
+   */
+  async function cancelSubscription(p: Payment): Promise<string> {
+    if (p.provider !== 'stripe' || p.kind !== 'monthly' || !p.subscription || d.store.subscription(p.subscription)?.status === 'canceled') return '';
+    try {
+      const client = d.stripe(p.mode);
+      if (!client) return 'provider_not_configured';
+      await client.call('DELETE', `/v1/subscriptions/${encodeURIComponent(p.subscription)}`);
+      return '';
+    } catch (err) {
+      return scrub((err as Error).message);
+    }
+  }
+
   const routes: [string, RegExp, Handler][] = [
     // the player's own requests
     ['GET', /^\/v1\/me\/support\/refunds$/, (req) => {
@@ -284,8 +300,13 @@ export function refundRoutes(d: RefundDeps) {
       refunds.update(id, ['pending'], { status: 'approved', decidedBy: me, providerRef: ref });
       const now = refunds.get(id)!;
       d.audit(me, 'support_refund', d.handleOf(r.user), `${r.id}: ${p.provider} ${p.id}, ${p.amount / 100} ${p.currency}${ref ? `, ${ref}` : ''}`);
+      const cancelError = await cancelSubscription(p);
+      if (cancelError) {
+        console.error(`wsparcie: zwrot ${r.id}: subskrypcja ${p.subscription} nie anulowana: ${cancelError}`);
+        d.audit(me, 'support_refund_cancel_error', d.handleOf(r.user), `${r.id} (${p.subscription}): ${cancelError.slice(0, 200)}`);
+      }
       tell(now);
-      return { refund: adminView(now) };
+      return { refund: adminView(now), ...(cancelError ? { subscriptionError: cancelError } : {}) };
     }],
     ['POST', /^\/v1\/admin\/support\/refunds\/(r_[\w-]{6,20})\/reject$/, async (req, [id]) => {
       const me = d.admin(req);

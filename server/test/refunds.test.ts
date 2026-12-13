@@ -34,6 +34,7 @@ const stripeCalls: { method: string; path: string; params: URLSearchParams; idem
 let sessions = 0;
 let refundsMade = 0;
 let stripeDown = false;
+let cancelDown = false;
 const fakeStripe = http.createServer(async (req, res) => {
   let raw = '';
   for await (const c of req) raw += c;
@@ -50,6 +51,11 @@ const fakeStripe = http.createServer(async (req, res) => {
     if (stripeDown) return send(402, { error: { message: `charge already refunded (${SK})` } });
     return send(200, { id: `re_${++refundsMade}`, status: 'succeeded', amount: Number(params.get('amount')) });
   }
+  // since API 2025-03-31 an invoice's payment intent is only in its invoice payments
+  if (url.pathname === '/v1/invoice_payments') return send(200, { data: [{ payment: { type: 'payment_intent', payment_intent: `pi_${params.get('invoice')}` } }] });
+  if (req.method === 'DELETE' && /^\/v1\/subscriptions\/sub_\w+$/.test(url.pathname)) {
+    return cancelDown ? send(500, { error: { message: 'try again later' } }) : send(200, { id: url.pathname.split('/').pop(), status: 'canceled' });
+  }
   const pi = /^\/v1\/payment_intents\/(pi_\w+)$/.exec(url.pathname);
   if (pi) return send(200, { id: pi[1], latest_charge: { id: 'ch_x', receipt_url: `https://pay.stripe.test/receipts/${pi[1]}`, payment_method_details: { type: 'blik' } } });
   send(404, { error: { message: 'no such route' } });
@@ -58,6 +64,7 @@ const fakeStripe = http.createServer(async (req, res) => {
 // ---------- fake PayPal ----------
 
 const paypalCalls: { path: string; body: string; requestId: string }[] = [];
+let orders = 0;
 const paypalSig = (id: string, time: string, hook: string, event: string) => createHash('sha256').update(`${PP_SIGNING}|${id}|${time}|${hook}|${event}`).digest('hex');
 const fakePayPal = http.createServer(async (req, res) => {
   let raw = '';
@@ -67,7 +74,10 @@ const fakePayPal = http.createServer(async (req, res) => {
   const send = (status: number, body: unknown) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   if (url.pathname === '/v1/oauth2/token') return send(200, { access_token: 'A21-token', expires_in: 3600 });
   if (req.headers.authorization !== 'Bearer A21-token') return send(401, { name: 'AUTHENTICATION_FAILURE' });
-  if (url.pathname === '/v2/checkout/orders') return send(201, { id: 'ORDER9', links: [{ rel: 'payer-action', href: 'https://www.paypal.test/checkoutnow?token=ORDER9' }] });
+  if (url.pathname === '/v2/checkout/orders') {
+    const id = orders++ ? `ORDER9N${orders}` : 'ORDER9';
+    return send(201, { id, links: [{ rel: 'payer-action', href: `https://www.paypal.test/checkoutnow?token=${id}` }] });
+  }
   if (/^\/v2\/payments\/captures\/\w+\/refund$/.test(url.pathname)) return send(201, { id: 'PPREF1', status: 'COMPLETED' });
   if (url.pathname === '/v1/notifications/verify-webhook-signature') {
     const b = JSON.parse(raw);
@@ -308,6 +318,44 @@ describe('the admin\'s queue', () => {
     ws.close();
   });
 
+  it('finds a renewal\'s payment intent on a new API invoice and cancels the subscription when the month is refunded', async () => {
+    const mo = await login('Monthly');
+    const monthly = async (sub: string) => {
+      const res = await call('POST', '/v1/support/checkout', mo.token, { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true });
+      assert.equal(res.status, 200, res.text);
+      const payment = res.body.payment;
+      await sendStripe(stripeEvent('checkout.session.completed', { id: `cs_live_${sessions}`, object: 'checkout.session', mode: 'subscription', client_reference_id: payment, metadata: { payment }, subscription: sub, customer: 'cus_mo', payment_status: 'paid', amount_total: 2500, currency: 'pln' }));
+      // the invoice as API 2025-03-31 sends it: no payment_intent, the subscription under parent
+      const end = Math.floor((clock + 30 * DAY) / 1000);
+      await sendStripe(stripeEvent('invoice.paid', { id: `in_${sub}`, object: 'invoice', amount_paid: 2500, currency: 'pln', customer: 'cus_mo', parent: { subscription_details: { subscription: sub, metadata: { payment } } }, lines: { data: [{ period: { end } }] } }));
+      const paid = (await mine(mo.token)).payments.find((p: any) => p.kind === 'monthly' && p.status === 'paid');
+      assert.ok(paid, 'renewal recorded');
+      return paid.id as string;
+    };
+    const first = await monthly('sub_r1');
+    assert.equal((await mine(mo.token)).supporter.tier, 'supporter_plus');
+    const r = (await ask(mo.token, first)).body.refund;
+    assert.ok(r, 'refundable with the intent found');
+    const done = await call('POST', `/v1/admin/support/refunds/${r.id}/refund`, admin.token);
+    assert.equal(done.status, 200, done.text);
+    assert.equal(done.body.subscriptionError, undefined);
+    assert.equal(stripeCalls.filter((c) => c.path === '/v1/refunds').at(-1)!.params.get('payment_intent'), 'pi_in_sub_r1');
+    assert.ok(stripeCalls.some((c) => c.method === 'DELETE' && c.path === '/v1/subscriptions/sub_r1'));
+    await sendStripe(refunded('pi_in_sub_r1', { amount_refunded: 2500 }));
+    await sendStripe(stripeEvent('customer.subscription.deleted', { id: 'sub_r1', object: 'subscription', status: 'canceled', cancel_at_period_end: false }));
+    assert.equal((await mine(mo.token)).supporter, null);
+
+    // the cancel fails: the refund stands, the admin is told
+    const second = await monthly('sub_r2');
+    const r2 = (await ask(mo.token, second)).body.refund;
+    cancelDown = true;
+    const res = await call('POST', `/v1/admin/support/refunds/${r2.id}/refund`, admin.token);
+    cancelDown = false;
+    assert.equal(res.body.refund.status, 'approved');
+    assert.match(res.body.subscriptionError, /try again later/);
+    assert.ok((await log()).some((e) => e.action === 'support_refund_cancel_error' && e.target === 'Monthly' && e.detail.includes('sub_r2')));
+  });
+
   it('refunds through PayPal on the capture with the request as PayPal-Request-Id', async () => {
     const finn = await login('Finn');
     const res = await call('POST', '/v1/support/checkout', finn.token, { tier: 'supporter', kind: 'one_time', provider: 'paypal', terms: true, consent: true });
@@ -324,6 +372,26 @@ describe('the admin\'s queue', () => {
     const s = await mine(finn.token);
     assert.equal(s.refunds[0].status, 'refunded');
     assert.equal(s.supporter, null);
+  });
+
+  it('keeps the perks after a partial refund and takes them back once all of it is refunded', async () => {
+    const pia = await login('Partial');
+    const { intent } = await paidStripe(pia.token);
+    await sendStripe(refunded(intent, { refunded: false, amount_refunded: 500 }));
+    assert.equal((await mine(pia.token)).supporter.tier, 'supporter');
+    await sendStripe(refunded(intent, { amount_refunded: 1500 }));
+    assert.equal((await mine(pia.token)).supporter, null);
+
+    // PayPal: each refund names its own part
+    const res = await call('POST', '/v1/support/checkout', pia.token, { tier: 'supporter', kind: 'one_time', provider: 'paypal', terms: true, consent: true });
+    const payment = res.body.payment;
+    await sendPayPal({ id: 'WH-PP1', event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAPPART1', custom_id: payment, amount: { currency_code: 'PLN', value: '15.00' }} });
+    assert.equal((await mine(pia.token)).supporter.tier, 'supporter');
+    const part = (id: string, value: string) => sendPayPal({ id, event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { id: `R${id}`, amount: { value, currency_code: 'PLN' }, links: [{ rel: 'up', href: 'https://api.paypal.com/v2/payments/captures/CAPPART1' }] } });
+    await part('WH-PP2', '5.00');
+    assert.equal((await mine(pia.token)).supporter.tier, 'supporter');
+    await part('WH-PP3', '10.00');
+    assert.equal((await mine(pia.token)).supporter, null);
   });
 
   it('keeps a request waiting when the provider refuses, and says so in the log without keys', async () => {
