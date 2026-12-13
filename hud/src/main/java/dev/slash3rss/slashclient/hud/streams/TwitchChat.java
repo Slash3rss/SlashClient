@@ -167,6 +167,8 @@ public final class TwitchChat extends StreamChat {
 				i = sp + 1;
 			}
 			int trail = raw.indexOf(" :", i - 1);
+			// the space found is the prefix's own (":a :b"): no trailing, rather than a cut that throws and loses the frame
+			if (trail >= 0 && trail < i) trail = -1;
 			String middle = trail >= 0 ? raw.substring(i, trail) : raw.substring(i);
 			if (trail >= 0) m.trailing = raw.substring(trail + 2);
 			String[] parts = middle.trim().split(" +");

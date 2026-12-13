@@ -63,6 +63,14 @@ public final class StreamChatTestHooks {
 		expect(bad, ping.command + "|" + ping.trailing, "PING|tmi.twitch.tv");
 		var clear = TwitchChat.Irc.parse("@ban-duration=600;room-id=1;target-user-id=3;tmi-sent-ts=1 :tmi.twitch.tv CLEARCHAT #slash3rss :spammer");
 		expect(bad, clear.command + "|" + clear.params + "|" + clear.trailing, "CLEARCHAT|[#slash3rss]|spammer");
+		// odd lines do not throw (that lost the rest of their frame)
+		for (String odd : new String[] { ":a :b", "@t=1 :p :x", ":a", "" }) {
+			try {
+				TwitchChat.Irc.parse(odd);
+			} catch (RuntimeException e) {
+				bad.add("Irc.parse(\"" + odd + "\"): " + e);
+			}
+		}
 
 		// Twitch: the whole way, frames of several lines; deleted messages and a banned user's go away
 		TwitchChat tw = TwitchChat.INSTANCE;

@@ -186,11 +186,6 @@ public final class PotionEnd {
 		return 1f - u * u * u;
 	}
 
-	/** For the test: the player finished drinking a potion now. */
-	public static void drankForTest() {
-		drankAt = ticks;
-	}
-
 	/** For the test: how many notifications were shown, and whether the banner is on screen. */
 	public static int shownForTest() {
 		return shownCount;

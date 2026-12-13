@@ -2,7 +2,6 @@ package dev.slash3rss.slashclient.hud;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
-import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -114,15 +113,6 @@ public final class Compat {
 		return mc.gui.toastManager();
 		//#else
 		//$ return mc.getToastManager();
-		//#endif
-	}
-
-	/** The toast kind for friends' messages. */
-	public static SystemToast.SystemToastId friendToast() {
-		//#if MC >= 26.2
-		return SystemToast.SystemToastId.FRIEND_SYSTEM_NOTIFICATION;
-		//#else
-		//$ return SystemToast.SystemToastId.PERIODIC_NOTIFICATION;
 		//#endif
 	}
 

@@ -1435,13 +1435,6 @@ public final class TestHooks {
 		return at == null ? "none" : at[0] + " " + at[1] + " " + at[2] + " " + at[3] + " " + at[4];
 	}
 
-	/** The places the test scene would use in this server's world, as "key=value" words (on the server's thread). */
-	public static String benchPlan(net.minecraft.server.MinecraftServer server) {
-		BenchScene.Plan p = BenchScene.compute(server.overworld());
-		return "village=" + p.village + " centre=" + p.cx + "," + p.ground + "," + p.cz + " forest=" + p.forestHits + " water=" + p.waterHits
-			+ " bumps=" + p.penBumps + " lanterns=" + p.lanterns.size() + " mobs=" + p.mobs.size() + " seconds=" + p.length();
-	}
-
 	public static void benchSceneDone() {
 		Benchmark.timeScale = 1;
 	}
@@ -1467,13 +1460,6 @@ public final class TestHooks {
 
 	public static boolean inWorld() {
 		return net.minecraft.client.Minecraft.getInstance().level != null;
-	}
-
-	/** Out of the world and on a menu that is not a loading or saving screen. */
-	public static boolean onMenu() {
-		var mc = net.minecraft.client.Minecraft.getInstance();
-		var s = screen();
-		return mc.level == null && (s instanceof net.minecraft.client.gui.screens.TitleScreen || s instanceof dev.slash3rss.slashclient.hud.ui.SlashTitleScreen);
 	}
 
 	public static int renderDistance() {
@@ -2168,11 +2154,6 @@ public final class TestHooks {
 			.append(net.minecraft.network.chat.Component.literal("☺ Żniwiarz ").withStyle(net.minecraft.ChatFormatting.GOLD))
 			.append(net.minecraft.network.chat.Component.literal("poz. 100").withStyle(net.minecraft.ChatFormatting.GRAY));
 		return MoreModules.Target.withoutHealth(name).getString() + "|" + MoreModules.Target.withoutHealth(net.minecraft.network.chat.Component.literal("Steve")).getString();
-	}
-
-	/** What the dungeon map knows of a column: 0 nothing, 1 wall, 2 floor. */
-	public static int dungeonCell(int x, int z) {
-		return DungeonMap.cellAt(x, z);
 	}
 
 	/** The dungeon map over the whole screen, or closed. */
@@ -3517,11 +3498,6 @@ public final class TestHooks {
 		c.potionEndPlace = place;
 		c.potionEndWarn = warn;
 		c.potionEndSound = "none";
-	}
-
-	/** As if the player just finished drinking a potion (its effects come from the server in the moments after). */
-	public static void drankPotion() {
-		dev.slash3rss.slashclient.hud.gamehud.PotionEnd.drankForTest();
 	}
 
 	public static int potionNotifications() {

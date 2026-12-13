@@ -86,9 +86,10 @@ final class AviWriter {
 
 			ByteBuffer idx = ByteBuffer.allocate(8 + 16 * n).order(ByteOrder.LITTLE_ENDIAN);
 			fourcc(idx, "idx1").putInt(16 * n);
-			int offset = 4; // from the "movi" name
+			// long: past 2 GB an int would turn negative; written as its low 32 bits, read back unsigned (the file is under 4 GB)
+			long offset = 4; // from the "movi" name
 			for (byte[] f : frames) {
-				fourcc(idx, "00dc").putInt(0x10).putInt(offset).putInt(f.length);
+				fourcc(idx, "00dc").putInt(0x10).putInt((int) offset).putInt(f.length);
 				offset += 8 + f.length + (f.length & 1);
 			}
 			out.write(idx.array());

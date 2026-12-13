@@ -12,6 +12,7 @@
 		"ConnectInfoMixin",
 		"LoadingScreenMixin",
 		"PackReloadOverlayMixin",
+		"ResourceReloadMixin",
 		"LoadingScreensAccessor",
 		"ProgressScreenAccessor",
 		"LevelLoadingScreenAccessor",

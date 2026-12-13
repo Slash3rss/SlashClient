@@ -22,13 +22,10 @@ import java.util.Map;
 public final class Ui {
 	private Ui() {}
 
-	public static final int BG = 0xF00A0D14;
 	public static final int PANEL = 0xFF111622;
 	/** Cards and rows inside a panel: a step lighter than the panel, fully opaque so nothing shows through. */
 	public static final int CARD = 0xFF161C2A;
 	public static final int CARD_HOVER = 0xFF1C2435;
-	public static final int GLASS = 0x0DFFFFFF;
-	public static final int GLASS_HOVER = 0x1AFFFFFF;
 	public static final int BORDER = 0x1CFFFFFF;
 	/** The accent: the launcher's blue, orange for Halloween, red on Independence Day (Season sets them each tick). */
 	public static int ACCENT = 0xFF3B82F6;

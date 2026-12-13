@@ -523,22 +523,43 @@ public final class Communities {
 	/** Opens a channel: its newest messages once (later ones come as events), and it is read. */
 	public static void open(String communityId, String channelId) {
 		viewing = channelId;
+		// the chat is there (empty) before its history comes, so a message arriving meanwhile is kept, not lost
+		List<Message> chat = new CopyOnWriteArrayList<>();
+		boolean first = chats.putIfAbsent(channelId, chat) == null;
 		Thread.ofVirtual().start(() -> {
 			try {
-				if (!chats.containsKey(channelId)) {
+				if (first) {
 					JsonObject res = Social.api("GET", "/v1/communities/" + communityId + "/channels/" + channelId + "/messages?limit=50", null);
-					List<Message> l = new CopyOnWriteArrayList<>();
-					for (JsonElement el : res.getAsJsonArray("messages")) l.add(messageFrom(el.getAsJsonObject()));
+					List<Message> older = new ArrayList<>();
+					for (JsonElement el : res.getAsJsonArray("messages")) {
+						Message m = messageFrom(el.getAsJsonObject());
+						if (chat.stream().noneMatch(x -> x.id() == m.id())) older.add(m);
+					}
 					editWindows.put(channelId, Social.longOf(res, "editWindowMs"));
 					moderators.put(channelId, Social.bool(res, "moderator"));
 					if (Social.longOf(res, "nextPostAt") > 0) nextPostAt.put(channelId, Social.longOf(res, "nextPostAt"));
-					chats.put(channelId, l);
+					chat.addAll(0, older);
 				}
 				markRead(communityId, channelId);
 			} catch (Exception e) {
+				// asked again the next time it opens
+				if (first) chats.remove(channelId, chat);
 				SlashHud.LOG.warn("SlashClient: community messages: {}", e.toString());
 			}
 		});
+	}
+
+	/** The kept chats dropped (the launcher came back); the channel on screen is fetched again. */
+	static void forgetChats() {
+		chats.clear();
+		String v = viewing;
+		if (v == null) return;
+		for (Community c : list) {
+			if (c.channel(v) != null) {
+				open(c.id(), v);
+				return;
+			}
+		}
 	}
 
 	private static void markRead(String communityId, String channelId) {

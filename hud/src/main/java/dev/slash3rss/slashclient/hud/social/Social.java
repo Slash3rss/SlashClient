@@ -263,6 +263,10 @@ public final class Social {
 					if (signedIn) Communities.refresh();
 					// whether we share our position with friends (an older launcher or server: nothing happens)
 					if (signedIn) FriendPositions.refresh();
+					// messages the launcher took while it was away are not in the chats kept here: fetched again when shown
+					forgetChats();
+					Groups.forgetChats();
+					Communities.forgetChats();
 					reachable = true;
 					// the launcher may have restarted: it learns again which game is in use and what it shows
 					sentFocused = null;
@@ -816,11 +820,6 @@ public final class Social {
 		}
 	}
 
-	/** A clan's logo as PNG bytes (the launcher fetches and keeps it by version); blocks. */
-	static byte[] clanLogoBytes(String clanId, long version) {
-		return logoBytes("clan", clanId, version);
-	}
-
 	/** A clan's ("clan") or a community's ("community") logo as PNG bytes; blocks. */
 	static byte[] logoBytes(String kind, String id, long version) {
 		if (!bridged() || !id.matches("[\\w-]{1,32}")) throw new IllegalStateException("no launcher");
@@ -904,21 +903,36 @@ public final class Social {
 	/** Loads the newest messages with a friend once; later ones come as events. */
 	public static void open(String friendId) {
 		viewing = friendId;
+		// the chat is there (empty) before its history comes, so a message arriving meanwhile is kept, not lost
+		List<Message> chat = new CopyOnWriteArrayList<>();
+		boolean first = chats.putIfAbsent(friendId, chat) == null;
 		Thread.ofVirtual().start(() -> {
 			try {
-				if (!chats.containsKey(friendId)) {
+				if (first) {
 					JsonObject res = request("GET", "/v1/messages/" + friendId + "?limit=50", null, 8);
-					List<Message> list = new CopyOnWriteArrayList<>();
-					for (JsonElement el : res.getAsJsonArray("messages")) list.add(messageFrom(el.getAsJsonObject()));
+					List<Message> older = new ArrayList<>();
+					for (JsonElement el : res.getAsJsonArray("messages")) {
+						Message m = messageFrom(el.getAsJsonObject());
+						if (chat.stream().noneMatch(x -> x.id() == m.id())) older.add(m);
+					}
 					// how long our messages may be edited (servers before 0.9.23 say nothing: no editing or deleting)
 					editWindowMs = longOf(res, "editWindowMs");
-					chats.put(friendId, list);
+					chat.addAll(0, older);
 				}
 				markRead(friendId);
 			} catch (Exception e) {
+				// asked again the next time it opens
+				if (first) chats.remove(friendId, chat);
 				SlashHud.LOG.warn("SlashClient: messages: {}", e.toString());
 			}
 		});
+	}
+
+	/** The kept chats dropped (the launcher came back); the one on screen is fetched again. */
+	private static void forgetChats() {
+		chats.clear();
+		String v = viewing;
+		if (v != null) open(v);
 	}
 
 	private static void markRead(String friendId) {

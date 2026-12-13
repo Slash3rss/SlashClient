@@ -41,9 +41,11 @@ public final class ServerFriends {
 	private static final Map<String, String> avatars = new ConcurrentHashMap<>();
 	private record Face(Identifier id, int width, int height) {}
 
-	/** Avatar address → its texture once loaded; a failed one stays missing (the initial is drawn instead). */
+	/** Avatar address → its texture once loaded; a failed one stays missing (the initial is drawn instead) until asked again. */
 	private static final Map<String, Face> faces = new ConcurrentHashMap<>();
-	private static final Map<String, Boolean> asked = new ConcurrentHashMap<>();
+	/** Avatar address → when (ms) it was last asked for: a failed one is asked again a minute later, not every frame. */
+	private static final Map<String, Long> asked = new ConcurrentHashMap<>();
+	private static final long RETRY_MS = 60_000;
 	private static int counter;
 
 	/** The friend's avatar, as the friends list gives it (Social.friendFrom). */
@@ -172,16 +174,26 @@ public final class ServerFriends {
 		return true;
 	}
 
-	/** The friend's face as a texture, asked for once (SlashClient's server cuts it from the skin, 8×8 scaled up). */
+	/** The friend's face as a texture, asked for once it is needed (SlashClient's server cuts it from the skin, 8×8 scaled up). */
 	private static Face texture(String friendId) {
 		String avatar = avatars.get(friendId);
 		if (avatar == null) return null;
 		Face id = faces.get(avatar);
-		if (id != null || asked.putIfAbsent(avatar, true) != null) return id;
+		long now = System.currentTimeMillis();
+		if (id != null || now - asked.getOrDefault(avatar, Long.MIN_VALUE / 2) < RETRY_MS) return id;
+		asked.put(avatar, now);
 		// only a Minecraft face from SlashClient's own server; a picture from a sign-in provider stays the initial
 		String server = Badges.server;
 		if (server == null || !avatar.startsWith("/v1/head/")) return null;
-		HTTP.sendAsync(HttpRequest.newBuilder(URI.create(server + avatar)).timeout(Duration.ofSeconds(10)).GET().build(), HttpResponse.BodyHandlers.ofByteArray())
+		HttpRequest request;
+		try {
+			request = HttpRequest.newBuilder(URI.create(server + avatar)).timeout(Duration.ofSeconds(10)).GET().build();
+		} catch (IllegalArgumentException e) {
+			// an address that makes no link: the initial shows, and the toast goes on drawing
+			SlashHud.LOG.debug("SlashClient: friend's face {}: {}", avatar, e.toString());
+			return null;
+		}
+		HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
 			.thenAccept(res -> {
 				if (res.statusCode() != 200) return;
 				try {
@@ -223,7 +235,7 @@ public final class ServerFriends {
 		}
 		String key = "test:" + friendId;
 		avatars.put(friendId, key);
-		asked.put(key, true);
+		asked.put(key, Long.MAX_VALUE);
 		register(key, image);
 	}
 }
