@@ -2665,10 +2665,12 @@ const playingAccounts = () => new Set([...games.values()].flatMap((g) => [...g.a
  * in 25 seconds counts as no (the game gives up waiting at 30).
  */
 async function confirmAccountSwitch(name: string): Promise<boolean> {
+  // on macOS the launcher may run with its window closed: it opens again instead of a silent no
+  focusWindow();
   if (!win) return false;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  // a full-screen game keeps Windows from giving the launcher focus: it comes on top and blinks in the taskbar
+  win.moveTop();
+  win.flashFrame(true);
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
     buttons: [t('Przełącz'), t('Anuluj')],
@@ -2677,8 +2679,9 @@ async function confirmAccountSwitch(name: string): Promise<boolean> {
     title: t('Zmiana konta w grze'),
     message: t('Gra prosi o przełączenie na konto {0}.', name),
     detail: t('Launcher przekaże grze sesję tego konta. Zgódź się tylko wtedy, gdy to Ty wybrałeś je w menu kont w grze.'),
+    // closed as "Anuluj" after this, so a late click cannot hand over the account after the game stopped waiting
     signal: AbortSignal.timeout(25_000),
-  });
+  }).finally(() => { if (win && !win.isDestroyed()) win.flashFrame(false); });
   return response === 0;
 }
 
@@ -3487,9 +3490,14 @@ if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? APP_USE
 // to the front and passes on what was clicked
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', (_event, argv) => {
-  if (!windowOpened) return;
   const target = jumpTarget(argv);
   const link = joinLinkIn(argv);
+  // clicked while the launcher is still starting: the page asks for it once it is ready
+  if (!windowOpened) {
+    if (target) pendingJump = target;
+    else if (link) pendingLink = link;
+    return;
+  }
   if (target) playFromJump(target);
   else if (link) joinFromLink(link);
   else focusWindow();
