@@ -555,7 +555,9 @@ describe('admin tools, profile and limits', () => {
     await call('POST', '/v1/me/profile-privacy', gina.token, { visibility: 'public' });
     await call('POST', '/v1/me/support/prefs', gina.token, { profile: false });
     assert.equal((await call('GET', '/v1/profiles/Gina')).body.profile.supporter, undefined);
-    // the wall: only who chose it
+    // the wall: only who chose it, and only who supported
+    const nobody = await login('Nobody');
+    assert.equal((await call('POST', '/v1/me/support/prefs', nobody.token, { wall: true })).body.prefs.wall, false);
     assert.ok(!(await call('GET', '/v1/support/wall')).body.supporters.some((s: any) => s.handle === 'Gina'));
     await call('POST', '/v1/me/support/prefs', gina.token, { wall: true });
     const wall = (await call('GET', '/v1/support/wall')).body.supporters;
