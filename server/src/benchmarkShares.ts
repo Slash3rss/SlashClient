@@ -89,6 +89,8 @@ export interface BenchmarkShareContext {
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   /** Throw (429) when this caller did it too often lately. */
   limitShares: (key: string) => void;
+  /** Results shared an hour by everyone together (the admin panel's benchmarks.perHour), read when used. */
+  perHour?: () => number;
   limitViews: (key: string) => void;
   versioned: (html: string) => string;
   fail: (status: number, code: string) => never;
@@ -109,6 +111,7 @@ export function benchmarkShareRoutes(ctx: BenchmarkShareContext) {
   ctx.sql.exec(`
 CREATE TABLE IF NOT EXISTS benchmark_shares (id TEXT PRIMARY KEY, data TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS benchmark_shares_expires ON benchmark_shares(expires_at);
+CREATE INDEX IF NOT EXISTS benchmark_shares_created ON benchmark_shares(created_at);
 `);
   const get = (id: string): { run: SharedBenchmark; createdAt: number; expiresAt: number } | undefined => {
     if (!BENCH_ID.test(id)) return undefined;
@@ -121,6 +124,9 @@ CREATE INDEX IF NOT EXISTS benchmark_shares_expires ON benchmark_shares(expires_
     // without an account: the result says nothing about who sent it
     ['POST', /^\/v1\/benchmarks$/, async (req) => {
       ctx.limitShares(`bench:${ctx.clientIp(req)}`);
+      // no account is needed, so many addresses together could still fill the database
+      const lastHour = (ctx.sql.prepare('SELECT COUNT(*) AS n FROM benchmark_shares WHERE created_at > ?').get(Date.now() - 3_600_000) as { n: number }).n;
+      if (ctx.perHour && lastHour >= ctx.perHour()) ctx.fail(429, 'rate_limited');
       const run = cleanBenchmark(await ctx.body(req));
       if (!run) ctx.fail(400, 'bad_request');
       let id: string;

@@ -39,8 +39,8 @@ export interface SitePage {
   tone?: 'error' | 'warning' | 'ok' | 'info';
   title: string;
   text: string;
-  /** Buttons: [label, address, primary?]. */
-  actions?: [string, string, boolean?][];
+  /** Buttons: [label, address, primary?, post?] (post: a form, for answers a link alone must not give). */
+  actions?: [string, string, boolean?, boolean?][];
   /** Small grey line under the buttons. */
   note?: string;
   /** A script of the site's own (the sign-in confirmation's). */
@@ -49,7 +49,9 @@ export interface SitePage {
 
 export function sitePage(p: SitePage): string {
   const home = p.lang === 'en' ? '/en' : '/';
-  const actions = (p.actions ?? []).map(([label, href, primary]) => `<a class="btn${primary ? ' primary' : ''}" href="${esc(href)}">${esc(label)}</a>`).join('\n        ');
+  const actions = (p.actions ?? []).map(([label, href, primary, post]) => (post
+    ? `<form method="post" action="${esc(href)}"><button class="btn${primary ? ' primary' : ''}" type="submit">${esc(label)}</button></form>`
+    : `<a class="btn${primary ? ' primary' : ''}" href="${esc(href)}">${esc(label)}</a>`)).join('\n        ');
   return `<!doctype html>
 <html lang="${p.lang}">
 <head>
