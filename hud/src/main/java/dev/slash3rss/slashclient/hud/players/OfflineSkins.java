@@ -217,11 +217,4 @@ public final class OfflineSkins {
 		askedAt.remove(hash);
 		return hash;
 	}
-
-	/** Forgets a picture (loaded and on disk), so it is fetched again. */
-	public static void forgetForTest(String hash) throws Exception {
-		loaded.remove(hash);
-		askedAt.remove(hash);
-		Files.deleteIfExists(DIR.resolve(hash + ".png"));
-	}
 }

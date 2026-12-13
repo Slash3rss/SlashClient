@@ -41,8 +41,13 @@ public final class PartnerIcons {
 	private static final Map<String, Loaded> loaded = new ConcurrentHashMap<>();
 	private static final Map<String, Boolean> loading = new ConcurrentHashMap<>();
 	private static final Map<String, Long> drawn = new ConcurrentHashMap<>();
-	/** Strips the graphics card turned down (taller than it takes, e.g. 4224 px on a Raspberry Pi): not fetched again. */
-	private static final java.util.Set<String> failed = ConcurrentHashMap.newKeySet();
+	/**
+	 * Strips that could not be shown → until when (ms) they are not fetched again: a few minutes after a failed
+	 * download or a broken picture (not again every frame), for good when the graphics card turned it down
+	 * (taller than it takes, e.g. 4224 px on a Raspberry Pi).
+	 */
+	private static final Map<String, Long> failed = new ConcurrentHashMap<>();
+	private static final long RETRY_MS = 5 * 60_000;
 	private static final long START = System.currentTimeMillis();
 	private static int counter;
 	private static long sweptAt;
@@ -88,7 +93,7 @@ public final class PartnerIcons {
 
 	/** Fetches and decodes a strip on the network's threads; only making the texture waits for the render thread. */
 	private static void load(Anim a) {
-		if (failed.contains(a.url()) || loading.putIfAbsent(a.url(), true) != null) return;
+		if (failed.getOrDefault(a.url(), 0L) > System.currentTimeMillis() || loading.putIfAbsent(a.url(), true) != null) return;
 		HttpRequest request;
 		try {
 			request = HttpRequest.newBuilder(URI.create(a.url())).timeout(Duration.ofSeconds(15)).GET().build();
@@ -99,7 +104,7 @@ public final class PartnerIcons {
 		}
 		HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).thenAccept(res -> {
 			if (res.statusCode() != 200) {
-				loading.remove(a.url());
+				fail(a.url(), RETRY_MS);
 				return;
 			}
 			NativeImage image;
@@ -107,14 +112,20 @@ public final class PartnerIcons {
 				image = NativeImage.read(res.body());
 			} catch (Exception e) {
 				SlashHud.LOG.debug("SlashClient: partner icon {}: {}", a.url(), e.toString());
-				loading.remove(a.url());
+				fail(a.url(), RETRY_MS);
 				return;
 			}
 			Minecraft.getInstance().execute(() -> register(a.url(), image));
 		}).exceptionally(err -> {
-			loading.remove(a.url());
+			fail(a.url(), RETRY_MS);
 			return null;
 		});
+	}
+
+	/** A strip not fetched again for `ms` (the server's own icon shows meanwhile). */
+	private static void fail(String url, long ms) {
+		failed.put(url, System.currentTimeMillis() + ms);
+		loading.remove(url);
 	}
 
 	/** On the render thread: a strip as a texture of its own (one square column of frames). */
@@ -123,6 +134,7 @@ public final class PartnerIcons {
 			int side = image.getWidth(), frames = side <= 0 ? 0 : image.getHeight() / side;
 			if (frames < 1 || image.getHeight() % side != 0) {
 				image.close();
+				failed.put(url, System.currentTimeMillis() + RETRY_MS);
 				return;
 			}
 			Identifier id = Identifier.fromNamespaceAndPath(SlashHud.ID, "partner_icon/" + counter++);
@@ -133,7 +145,7 @@ public final class PartnerIcons {
 				// a strip taller than the card takes: the server's own icon shows, and no fetching it again every frame
 				SlashHud.LOG.info("SlashClient: partner icon {} ({}x{}) does not fit the graphics card: {}", url, image.getWidth(), image.getHeight(), e.toString());
 				image.close();
-				failed.add(url);
+				failed.put(url, Long.MAX_VALUE);
 				return;
 			}
 			Minecraft.getInstance().getTextureManager().register(id, texture);
@@ -163,10 +175,6 @@ public final class PartnerIcons {
 		String key = server == null ? null : PartnerServers.partnerKey(server.ip);
 		Anim a = key == null ? null : anims.get(key);
 		return a != null && loaded.containsKey(a.url());
-	}
-
-	public static int loadedCountForTest() {
-		return loaded.size();
 	}
 
 	/**

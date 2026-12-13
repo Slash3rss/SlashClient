@@ -64,8 +64,6 @@ public final class SkyFish {
 		}
 	}
 
-	public static final String[] SPLITS = { "none", "size", "species", "quality" };
-
 	static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("slashclient-skyup").resolve("ryby.json");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static Tally lifetime;
