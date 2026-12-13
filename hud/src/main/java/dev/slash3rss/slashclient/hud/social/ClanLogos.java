@@ -22,7 +22,8 @@ public final class ClanLogos {
 
 	private static final ChatImages.Texture LOADING = new ChatImages.Texture(null, 0, 0, false);
 	private static final ChatImages.Texture FAILED = new ChatImages.Texture(null, 0, 0, true);
-	private static final int KEEP = 8;
+	/** More than the friends list shows at once (groups and communities): fewer, and the logos on screen pushed each other out and loaded again every frame. */
+	private static final int KEEP = 32;
 	/** By "clan:version", newest last. */
 	private static final Map<String, ChatImages.Texture> textures = new LinkedHashMap<>(8, 0.75f, true);
 	private static int next;
@@ -77,6 +78,15 @@ public final class ClanLogos {
 			SlashHud.LOG.debug("SlashClient: clan logo {}: {}", key, e.toString());
 			synchronized (ClanLogos.class) {
 				textures.put(key, FAILED);
+			}
+			// asked for again in a while (not every frame): a hiccup of the launcher or the network is not for good
+			try {
+				Thread.sleep(30_000);
+			} catch (InterruptedException ignored) {
+				// asked again right away then
+			}
+			synchronized (ClanLogos.class) {
+				textures.remove(key, FAILED);
 			}
 		}
 	}

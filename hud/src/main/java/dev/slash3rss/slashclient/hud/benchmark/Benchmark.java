@@ -399,12 +399,14 @@ public final class Benchmark {
 		return n;
 	}
 
+	private static boolean keptAside;
+
 	static List<Result> load() {
 		List<Result> out = new ArrayList<>();
 		try {
 			if (!Files.exists(FILE)) return out;
 			JsonElement data = JsonParser.parseString(Files.readString(FILE));
-			if (!data.isJsonArray()) return out;
+			if (!data.isJsonArray()) throw new IllegalStateException("not a list");
 			for (JsonElement e : data.getAsJsonArray()) {
 				try {
 					Result r = GSON.fromJson(e, Result.class);
@@ -415,6 +417,11 @@ public final class Benchmark {
 			}
 		} catch (Exception e) {
 			SlashHud.LOG.warn("Could not read benchmark results", e);
+			// copied aside once, before the next result is saved over it
+			if (!keptAside) {
+				keptAside = true;
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
+			}
 		}
 		return out;
 	}
@@ -448,7 +455,7 @@ public final class Benchmark {
 		for (Result x : all) arr.add(GSON.toJsonTree(x));
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(arr));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(arr));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("Could not save the benchmark result", e);
 		}
