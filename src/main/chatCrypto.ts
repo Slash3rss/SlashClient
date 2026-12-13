@@ -87,6 +87,15 @@ function parse(text: string): Envelope | undefined {
   }
 }
 
+/**
+ * The public key the envelope says its sender's device has. It opens the message only together with that
+ * device's private key, so a message whose key is one of the sender's devices really comes from them.
+ */
+export function senderKey(text: string): string | undefined {
+  const e = parse(text);
+  return typeof e?.pub === 'string' ? e.pub : undefined;
+}
+
 /** The devices the envelope itself was sealed for. */
 export function envelopeDevices(text: string): string[] {
   const e = parse(text);

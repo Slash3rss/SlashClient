@@ -59,6 +59,21 @@ describe('secrets in shared files', () => {
     assert.deepEqual(await scanSecrets(game, ['mods']), []);
   });
 
+  it('marks files too big to search, and searches the JVM arguments the settings file carries', async () => {
+    const game = await gameFolder();
+    await fs.writeFile(path.join(game, 'config', 'huge.json'), `{"password": "hunter22", "pad": "${'x'.repeat(1024 * 1024)}"}`);
+    const hits = await scanSecrets(game, ['config', 'settings'], '-Xmx4G -Dapi.token=s3cretvalue');
+    assert.deepEqual(hits.find((h) => h.rel === 'config/huge.json'), { rel: 'config/huge.json', part: 'config', keys: [], unchecked: true });
+    assert.deepEqual(hits.find((h) => h.rel === 'slashclient.profile.json')?.keys, ['-Dapi.token']);
+    // left out by the player: the settings still go, without the arguments
+    const out = path.join(game, '..', `${path.basename(game)}-args.mrpack`);
+    const settings = { name: 'P', versionId: '1.21.1', loader: 'fabric' as const, loaderVersion: '', icon: '', hud: true, syncOptions: false, memoryMb: 4096, jvmArgs: '-Dapi.token=s3cretvalue', jvmPreset: 'default' as const, width: 854, height: 480 };
+    await writeProfilePack({
+      gameDir: game, out, name: 'P', gameVersion: '1.21.1', loader: 'fabric', loaderVersion: '0.16.5', parts: ['settings'], settings, resolve: noLinks, skip: ['slashclient.profile.json'],
+    });
+    assert.equal(readPackSummary(out).settings?.jvmArgs, '');
+  });
+
   it('leaves files the player unticked out of the pack', async () => {
     const game = await gameFolder();
     const out = path.join(game, '..', `${path.basename(game)}.mrpack`);

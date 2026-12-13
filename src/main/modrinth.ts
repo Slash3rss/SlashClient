@@ -377,13 +377,13 @@ export async function installProject(
     const file = version.files.find((f) => f.primary) ?? version.files[0];
     const dest = contentFile(gameDir, type, path.basename(file.filename));
 
-    // drop the previous file of this project, if any (a disabled mod stays disabled after an update)
+    // the previous file of this project, if any (a disabled mod stays disabled after an update)
     let keepDisabled = false;
-    for (const old of manifest.filter((m) => m.projectId === id && m.filename !== file.filename)) {
-      keepDisabled ||= await fs.access(`${contentFile(gameDir, old.type, old.filename)}.disabled`).then(() => true, () => false);
-      await removeContent(gameDir, old.type, old.filename).catch(() => {});
-    }
+    const previous = manifest.filter((m) => m.projectId === id && m.filename !== file.filename);
+    for (const old of previous) keepDisabled ||= await fs.access(`${contentFile(gameDir, old.type, old.filename)}.disabled`).then(() => true, () => false);
     await downloadAll([{ url: file.url, dest, sha1: file.hashes.sha1, size: file.size }], onProgress, { verifyHash: true });
+    // dropped only now: a failed download leaves the player the version they had
+    for (const old of previous) await removeContent(gameDir, old.type, old.filename).catch(() => {});
     // a dependency the profile already has (another version, from a modpack or the other site): not twice
     if (type === 'mod' && id !== projectId && await present.duplicateOf(path.basename(dest))) {
       await fs.rm(dest, { force: true });

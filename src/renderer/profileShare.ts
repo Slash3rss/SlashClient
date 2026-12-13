@@ -7,7 +7,7 @@ import { locale, t } from '../shared/i18n';
  */
 
 type PackPart = 'mods' | 'resourcepacks' | 'shaderpacks' | 'config' | 'options' | 'servers' | 'worlds' | 'settings';
-interface SecretHit { rel: string; part: PackPart; keys: string[] }
+interface SecretHit { rel: string; part: PackPart; keys: string[]; unchecked?: boolean }
 interface SharedProfile { code: string; name: string; gameVersion: string; loader: string; size: number; downloads: number; createdAt: number; expiresAt: number; ownerHandle?: string | null }
 
 export interface ShareDeps {
@@ -90,7 +90,7 @@ export function initProfileSharing(d: ShareDeps) {
         else included.delete(s.rel);
         row.classList.toggle('selected', box.checked);
       });
-      row.append(box, el('i', { className: 'fa-solid fa-key pack-part-icon' }), el('div', { className: 'grow' }, s.rel, el('small', { textContent: t('Ustawienia: {0}', s.keys.join(', ')) })));
+      row.append(box, el('i', { className: 'fa-solid fa-key pack-part-icon' }), el('div', { className: 'grow' }, s.rel, el('small', { textContent: s.unchecked ? t('Za duży, żeby go sprawdzić: wyślij go tylko, gdy wiesz, że nie ma w nim haseł.') : t('Ustawienia: {0}', s.keys.join(', ')) })));
       return row;
     }));
   }

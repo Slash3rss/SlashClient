@@ -287,3 +287,20 @@ describe('Java texts in English', () => {
     assert.deepEqual(missing, []);
   });
 });
+
+describe('Java installs at the same time', () => {
+  it('two launches share one install of the same folder, a later one starts its own', async () => {
+    const { oneInstallAt } = await import('../src/main/java.js');
+    let runs = 0;
+    let finish: (v: string) => void = () => {};
+    const install = () => (runs++, new Promise<string>((r) => (finish = r)));
+    const first = oneInstallAt(path.join(os.tmpdir(), 'java-x'), install);
+    const second = oneInstallAt(path.join(os.tmpdir(), 'java-x', '.'), install);
+    finish('java');
+    assert.deepEqual(await Promise.all([first, second]), ['java', 'java']);
+    assert.equal(runs, 1);
+    oneInstallAt(path.join(os.tmpdir(), 'java-x'), install);
+    finish('again');
+    assert.equal(runs, 2);
+  });
+});

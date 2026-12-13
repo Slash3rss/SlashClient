@@ -29,10 +29,6 @@ export function gifConfig(api: Api): Promise<GifConfig> {
   }
   return known.value;
 }
-/** Asked again next time (the account or the server changed). */
-export const forgetGifConfig = () => {
-  known = undefined;
-};
 
 /** The address the page shows a CDN file by. */
 export const gifSrc = (url: string) => `slash-gif://m/?u=${encodeURIComponent(url)}`;
@@ -108,9 +104,6 @@ export interface GifPickerOptions {
 }
 
 let openPicker: { close: () => void } | undefined;
-
-/** Closes the picker, if it is open (the chat changed). */
-export const closeGifPicker = () => openPicker?.close();
 
 /** The picker: tabs, a search box, a grid of results in columns, more on scrolling down; a click sends. */
 export async function toggleGifPicker(opts: GifPickerOptions): Promise<void> {
