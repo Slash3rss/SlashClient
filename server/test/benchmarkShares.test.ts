@@ -87,4 +87,13 @@ describe('shared benchmark results', () => {
     assert.equal((await call('GET', `/v1/benchmarks/${id}`)).status, 200);
     assert.equal((await call('POST', '/v1/admin/settings', boss, { values: { 'feature.benchmarks': true } })).status, 200);
   });
+
+  it('takes no more results an hour than the admin allows, from everyone together', async () => {
+    const boss = (await call('POST', '/v1/auth/dev', undefined, { name: 'Szef' })).body.token;
+    assert.equal((await call('POST', '/v1/admin/settings', boss, { values: { 'benchmarks.perHour': 1 } })).status, 200);
+    const refused = await call('POST', '/v1/benchmarks', undefined, run);
+    assert.equal(refused.status, 429);
+    assert.equal((await call('POST', '/v1/admin/settings', boss, { values: { 'benchmarks.perHour': 500 } })).status, 200);
+    assert.equal((await call('POST', '/v1/benchmarks', undefined, run)).status, 200);
+  });
 });

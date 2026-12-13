@@ -106,6 +106,8 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
   if (!columns.includes('removed_at')) sql.exec('ALTER TABLE chat_images ADD COLUMN removed_at INTEGER');
   if (!columns.includes('removed_by')) sql.exec('ALTER TABLE chat_images ADD COLUMN removed_by TEXT');
   sql.exec('CREATE INDEX IF NOT EXISTS chat_images_recipient ON chat_images (recipient, created_at)');
+  // the hourly cleanup: pictures still kept by age, and old marks of taken-down ones
+  sql.exec('CREATE INDEX IF NOT EXISTS chat_images_removed ON chat_images (removed_at, created_at)');
   const fileOf = (id: string) => path.join(ctx.dir, `${id}.bin`);
   const row = (id: string) => sql.prepare('SELECT * FROM chat_images WHERE id = ?').get(id) as Row | undefined;
   const body = async (req: http.IncomingMessage): Promise<Record<string, unknown>> => (ctx.body ? ctx.body(req) : {});
@@ -221,7 +223,7 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
     return [...new Set(raw as number[])];
   }
 
-  /** Takes down the pictures of these direct messages that `me` sent; tells both of each. */
+  /** Takes down the pictures of these direct messages that `me` sent (only the pair's rows are looked at); tells both of each. */
   async function removeDirect(me: string, other: string, messages: number[]) {
     const rows = rowsOf(messages, (r) => (r.owner === me && r.recipient === other) || (r.owner === other && r.recipient === me));
     const mine = rows.filter((r) => r.owner === me);
@@ -289,9 +291,9 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
       return { media, more: media.length === limit };
     }],
     // one picture taken down (the sender's own), its message kept
+    // (not only between friends: after unfriending or a block the sender still takes down what the other may still download)
     ['DELETE', /^\/v1\/messages\/([\w-]+)\/(\d{1,15})\/image$/, async (req, [other, raw]) => {
       const me = ctx.authed(req);
-      friendOrThrow(me, other);
       const res = await removeDirect(me, other, [Number(raw)]);
       if (!res.removed.length) ctx.fail(res.refused.length ? 403 : 404, res.refused.length ? 'not_author' : 'not_found');
       return res;
@@ -299,7 +301,6 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
     // several at once (the panel's selection): `messages` their ids; what may not be taken down is in `refused`
     ['POST', /^\/v1\/messages\/([\w-]+)\/media\/delete$/, async (req, [other]) => {
       const me = ctx.authed(req);
-      friendOrThrow(me, other);
       return removeDirect(me, other, messageIds((await body(req)).messages));
     }],
     // a group's (or clan's) panel: its pictures, its limits, and its use for its moderators
@@ -436,9 +437,11 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
   /**
    * Pictures past their time (direct ones after `days`; a group's after its own keeping time) are
    * taken down, their messages keep the mark; uploads no message took go entirely. Those who see
-   * a group's message hear of it as of a change.
+   * a group's message hear of it as of a change. A year after, the marks go too (the message keeps
+   * its text).
    */
   async function cleanup(now = Date.now()) {
+    sql.prepare('DELETE FROM chat_images WHERE removed_at < ?').run(now - 365 * 86_400_000);
     const orphans = sql.prepare('SELECT id FROM chat_images WHERE message_id IS NULL AND created_at < ?').all(now - limits.orphanMs) as { id: string }[];
     for (const { id } of orphans) {
       await rm(fileOf(id), { force: true });

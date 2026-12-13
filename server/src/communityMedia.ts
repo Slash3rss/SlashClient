@@ -93,8 +93,8 @@ export function cleanJpeg(data: Buffer, maxSide = COMMUNITY_MEDIA_LIMITS.imageSi
       if (data[i + 4] !== 8 || (components !== 1 && components !== 3) || length !== 8 + components * 3) return undefined;
       if (!width || !height || width > maxSide || height > maxSide) return undefined;
     }
-    let keep = true;
-    if (marker === 0xfe || (marker >= 0xe1 && marker <= 0xef && marker !== 0xee)) keep = false;
+    // only what draws the picture is kept (tables, restart interval, frame, scans): any other segment may carry data
+    let keep = marker === 0xdb || marker === 0xc4 || marker === 0xdd || marker === 0xda || SOF.has(marker);
     // JFIF without a thumbnail; Adobe's marker says how the colours were stored
     if (marker === 0xe0) keep = length === 16 && segment.toString('latin1', 4, 9) === 'JFIF\0' && segment[16] === 0 && segment[17] === 0;
     if (marker === 0xee) keep = length === 14 && segment.toString('latin1', 4, 9) === 'Adobe';
@@ -214,6 +214,12 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
     return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE message_id = ?`).get(mid) as ImageRow | undefined;
   }
 
+  /** The pictures of a page of messages, in one query. */
+  imagesOf(mids: number[]): ImageRow[] {
+    if (!mids.length) return [];
+    return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE message_id IN (${mids.map(() => '?').join(',')})`).all(...mids) as unknown as ImageRow[];
+  }
+
   attachImage(id: string, mid: number) {
     this.sql.prepare('UPDATE community_images SET message_id = ? WHERE id = ?').run(mid, id);
   }
@@ -223,11 +229,14 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
     return (this.sql.prepare('SELECT COUNT(*) AS n FROM community_images WHERE owner = ? AND created_at > ?').get(owner, since) as { n: number }).n;
   }
 
-  /** The ids of pictures to drop: past their time (`old`: their files go, the row says so) and uploads no message took. */
-  stale(now: number, days: number): { old: string[]; orphans: string[] } {
-    const old = (this.sql.prepare('SELECT id FROM community_images WHERE gone = 0 AND message_id IS NOT NULL AND created_at < ?').all(now - days * 86_400_000) as { id: string }[]).map((r) => r.id);
-    const orphans = (this.sql.prepare('SELECT id FROM community_images WHERE message_id IS NULL AND created_at < ?').all(now - ORPHAN_MS) as { id: string }[]).map((r) => r.id);
-    return { old, orphans };
+  /** The ids of uploads no message took, to drop. */
+  stale(now: number): string[] {
+    return (this.sql.prepare('SELECT id FROM community_images WHERE message_id IS NULL AND created_at < ?').all(now - ORPHAN_MS) as { id: string }[]).map((r) => r.id);
+  }
+
+  /** Pictures still kept whose message is gone with its author's account or its channel (no foreign key takes them). */
+  detached(): string[] {
+    return (this.sql.prepare('SELECT id FROM community_images WHERE gone = 0 AND message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM community_messages)').all() as { id: string }[]).map((r) => r.id);
   }
 
   markGone(id: string) {
@@ -285,10 +294,18 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
       .run(mid, community, channel, p.question, JSON.stringify(p.options), p.multiple ? 1 : 0, p.endsAt);
   }
 
+  private static readonly POLL = `message_id AS messageId, community_id AS community, channel_id AS channel, question, options, multiple, ends_at AS endsAt, closed_at AS closedAt, closed_by AS closedBy`;
+
   poll(mid: number): (Omit<PollRow, 'options'> & { options: string[] }) | undefined {
-    const r = this.sql.prepare(`SELECT message_id AS messageId, community_id AS community, channel_id AS channel, question, options, multiple, ends_at AS endsAt, closed_at AS closedAt, closed_by AS closedBy
-      FROM community_polls WHERE message_id = ?`).get(mid) as PollRow | undefined;
+    const r = this.sql.prepare(`SELECT ${CommunityMediaStore.POLL} FROM community_polls WHERE message_id = ?`).get(mid) as PollRow | undefined;
     return r && { ...r, options: JSON.parse(r.options) as string[] };
+  }
+
+  /** The polls of a page of messages, in one query. */
+  pollsOf(mids: number[]): (Omit<PollRow, 'options'> & { options: string[] })[] {
+    if (!mids.length) return [];
+    return (this.sql.prepare(`SELECT ${CommunityMediaStore.POLL} FROM community_polls WHERE message_id IN (${mids.map(() => '?').join(',')})`).all(...mids) as unknown as PollRow[])
+      .map((r) => ({ ...r, options: JSON.parse(r.options) as string[] }));
   }
 
   removePoll(mid: number) {
@@ -320,6 +337,30 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
     return { votes: new Map(rows.map((r) => [r.option, r.n])), voters };
   }
 
+  /** `counts` for several polls at once. */
+  countsOf(mids: number[]): Map<number, { votes: Map<number, number>; voters: number }> {
+    const out = new Map<number, { votes: Map<number, number>; voters: number }>();
+    if (!mids.length) return out;
+    const marks = mids.map(() => '?').join(',');
+    for (const r of this.sql.prepare(`SELECT message_id AS mid, COUNT(DISTINCT uuid) AS n FROM community_poll_votes WHERE message_id IN (${marks}) GROUP BY message_id`).all(...mids) as { mid: number; n: number }[]) {
+      out.set(r.mid, { votes: new Map(), voters: r.n });
+    }
+    for (const r of this.sql.prepare(`SELECT message_id AS mid, option, COUNT(*) AS n FROM community_poll_votes WHERE message_id IN (${marks}) GROUP BY message_id, option`).all(...mids) as { mid: number; option: number; n: number }[]) {
+      out.get(r.mid)?.votes.set(r.option, r.n);
+    }
+    return out;
+  }
+
+  /** `votesOf` for several polls at once. */
+  votesIn(mids: number[], uuid: string): Map<number, number[]> {
+    const out = new Map<number, number[]>();
+    if (!mids.length) return out;
+    for (const r of this.sql.prepare(`SELECT message_id AS mid, option FROM community_poll_votes WHERE uuid = ? AND message_id IN (${mids.map(() => '?').join(',')}) ORDER BY option`).all(uuid, ...mids) as { mid: number; option: number }[]) {
+      out.set(r.mid, [...(out.get(r.mid) ?? []), r.option]);
+    }
+    return out;
+  }
+
   votesOf(mid: number, uuid: string): number[] {
     return (this.sql.prepare('SELECT option FROM community_poll_votes WHERE message_id = ? AND uuid = ? ORDER BY option').all(mid, uuid) as { option: number }[]).map((r) => r.option);
   }
@@ -344,6 +385,8 @@ export interface MediaContext {
   writer: (community: string, channel: string, me: string) => void;
   /** The message as the members get it (`me`: their own votes marked). */
   message: (community: string, mid: number, me?: string) => { id: number; from: string; channel: string; deleted?: boolean; author: { role?: Role } } | undefined;
+  /** The same for several messages (those still there), for a page. */
+  messages: (community: string, mids: number[], me: string) => { id: number; from: string; channel: string; deleted?: boolean; author: { role?: Role } }[];
   /** Whether this member may close others' polls (moderators and up, or a custom role that may pin). */
   moderates: (member: { role: Role }) => boolean;
   toMembers: (community: string, event: unknown) => void;
@@ -389,23 +432,24 @@ export function createCommunityMedia(ctx: MediaContext) {
     return Buffer.concat(chunks);
   }
 
-  function pollView(mid: number, me?: string): PollView | undefined {
-    const p = store.poll(mid);
-    if (!p) return undefined;
-    const { votes, voters } = store.counts(mid);
+  /** A poll as the members get it (`mine`: the reader's own votes). */
+  function pollViewOf(p: NonNullable<ReturnType<CommunityMediaStore['poll']>>, { votes, voters }: ReturnType<CommunityMediaStore['counts']>, mine?: number[]): PollView {
     const closed = !!p.closedAt || (!!p.endsAt && p.endsAt <= Date.now());
     return {
       question: p.question, options: p.options.map((text, i) => ({ text, votes: votes.get(i) ?? 0 })), multiple: !!p.multiple, voters,
       ...(p.endsAt ? { endsAt: p.endsAt } : {}), ...(closed ? { closed: true as const } : {}), ...(p.closedAt ? { closedAt: p.closedAt } : {}),
-      ...(me ? { mine: store.votesOf(mid, me) } : {}),
+      ...(mine ? { mine } : {}),
     };
   }
 
-  function imageView(mid: number): ImageView | undefined {
-    const r = store.imageOf(mid);
-    if (!r) return undefined;
-    return { id: r.id, w: r.width, h: r.height, size: r.size, ...(r.gone ? { expired: true as const } : {}), ...(r.removedAt ? { removed: true as const } : {}) };
+  function pollView(mid: number, me?: string): PollView | undefined {
+    const p = store.poll(mid);
+    return p && pollViewOf(p, store.counts(mid), me ? store.votesOf(mid, me) : undefined);
   }
+
+  const imageView = (r: ImageRow): ImageView => ({
+    id: r.id, w: r.width, h: r.height, size: r.size, ...(r.gone ? { expired: true as const } : {}), ...(r.removedAt ? { removed: true as const } : {}),
+  });
 
   /** A community's limits now: the panel's (`L` may be lower: tests), lowered by its own. */
   function chatLimits(community: string): ChatMediaLimits | undefined {
@@ -517,8 +561,10 @@ export function createCommunityMedia(ctx: MediaContext) {
       const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 40));
       const rows = store.channelImages(channel, before, limit);
+      // the page's messages at once (their authors, reactions and pictures in a few queries)
+      const views = new Map(ctx.messages(community, rows.map((r) => r.messageId!), me).map((m) => [m.id, m as typeof m & { at?: number; author?: unknown }]));
       const media = rows.map((r) => {
-        const m = ctx.message(community, r.messageId!, me) as { id: number; from: string; at?: number; author?: unknown } | undefined;
+        const m = views.get(r.messageId!);
         return m && { id: r.messageId!, from: r.owner, at: m.at ?? r.createdAt, author: m.author, image: { id: r.id, w: r.width, h: r.height, size: r.size } };
       }).filter(Boolean);
       return { media, more: rows.length === limit, ...(ctx.mayDelete?.(community, me, '') ? { moderator: true } : {}), ...(limitsView(community, me) ?? {}) };
@@ -585,12 +631,20 @@ export function createCommunityMedia(ctx: MediaContext) {
     return { text: pollFallback(draft, raw.lang), attach: (mid) => store.addPoll(mid, community, channel, draft) };
   }
 
-  /** What a message carries besides its text (none for a deleted one). */
-  function extras(mid: number, me?: string): { image?: ImageView; poll?: PollView } {
-    const image = imageView(mid);
-    const poll = image ? undefined : pollView(mid, me);
-    return { ...(image ? { image } : {}), ...(poll ? { poll } : {}) };
+  /** What a page of messages carries besides their text (not asked for deleted ones), in a few queries for the whole page. */
+  function extrasOf(mids: number[], me?: string): Map<number, { image?: ImageView; poll?: PollView }> {
+    const out = new Map<number, { image?: ImageView; poll?: PollView }>();
+    for (const r of store.imagesOf(mids)) if (!out.has(r.messageId!)) out.set(r.messageId!, { image: imageView(r) });
+    const polls = store.pollsOf(mids.filter((mid) => !out.has(mid)));
+    const ids = polls.map((p) => p.messageId);
+    const counts = store.countsOf(ids);
+    const mine = me ? store.votesIn(ids, me) : undefined;
+    for (const p of polls) out.set(p.messageId, { poll: pollViewOf(p, counts.get(p.messageId) ?? { votes: new Map(), voters: 0 }, mine && (mine.get(p.messageId) ?? [])) });
+    return out;
   }
+
+  /** What a message carries besides its text (none for a deleted one). */
+  const extras = (mid: number, me?: string) => extrasOf([mid], me).get(mid) ?? {};
 
   /** Whether a message is a picture or a poll (those are not edited). */
   const special = (mid: number) => !!store.imageOf(mid) || !!store.poll(mid);
@@ -603,6 +657,17 @@ export function createCommunityMedia(ctx: MediaContext) {
       rmSync(fileOf(img.id), { force: true });
     }
     store.removePoll(mid);
+  }
+
+  /**
+   * Pictures whose message went with its author's account or a deleted channel: their files go and
+   * they no longer count in the community's store (at once, so they are not served a moment longer).
+   */
+  function dropDetached() {
+    for (const id of store.detached()) {
+      rmSync(fileOf(id), { force: true });
+      store.markGone(id);
+    }
   }
 
   /** A community deleted: its pictures' files go (the rows go with the community). */
@@ -644,7 +709,8 @@ export function createCommunityMedia(ctx: MediaContext) {
 
   /** Pictures past their time (the message stays, saying so), uploads no message took, and files nobody needs. */
   async function cleanup(now = Date.now()) {
-    const { orphans } = store.stale(now, L.imageDays);
+    dropDetached();
+    const orphans = store.stale(now);
     // each community by its own keeping time (only those with a picture older than a day are looked at)
     for (const community of store.communitiesWithOld(now - 86_400_000)) {
       const days = chatLimits(community)?.days ?? L.imageDays;
@@ -657,7 +723,7 @@ export function createCommunityMedia(ctx: MediaContext) {
       await rm(fileOf(id), { force: true });
       store.deleteImage(id);
     }
-    // files of messages whose author's account or community went away
+    // files of a community that went away, or left by a crash between the file and its row
     const kept = store.imageIds();
     for (const f of await readdir(ctx.dir).catch(() => [] as string[])) {
       const id = /^([\w-]{22})\.jpg$/.exec(f)?.[1];
@@ -666,6 +732,6 @@ export function createCommunityMedia(ctx: MediaContext) {
   }
 
   return {
-    routes, prepare, extras, special, remove, removeCommunity, serve, cleanup, store, limits: L,
+    routes, prepare, extras, extrasOf, special, remove, removeCommunity, dropDetached, serve, cleanup, store, limits: L,
   };
 }

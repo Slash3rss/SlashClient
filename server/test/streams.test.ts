@@ -119,6 +119,8 @@ async function call(method: string, url: string, token?: string, body?: unknown,
   }
   return { status: res.status, body: json, text, headers: res.headers };
 }
+/** The answer button of the "Link channel X to @handle?" page: its form's address. */
+const formOf = (page: string, answer: 'confirm' | 'cancel') => (new RegExp(`action="(/v1/streams/\\w+/${answer}\\?[^"]+)"`).exec(page)?.[1] ?? '').replace(/&amp;/g, '&');
 type Login = { token: string; user: { id: string; handle: string } };
 const login = async (name: string) => (await call('POST', '/v1/auth/dev', undefined, { name })).body as Login;
 async function befriend(a: Login, b: Login) {
@@ -311,13 +313,30 @@ describe('linking channels', () => {
     assert.equal((await call('GET', `/v1/streams/kick/callback?state=${start.body.state}&code=code-ala`)).status, 400);
     const page = await call('GET', `/v1/streams/twitch/callback?state=${start.body.state}&code=code-ala`);
     assert.equal(page.status, 400, 'the state was spent by the wrong callback');
+    // a link Bob started and sent round to Ala: the page names Bob's account, Ala cancels, nothing is linked
+    const sent = await call('POST', '/v1/me/streams/twitch/start', bob.token);
+    const foreign = await call('GET', `/v1/streams/twitch/callback?state=${sent.body.state}&code=code-ala`);
+    assert.match(foreign.text, /z kontem @BobStream\?/);
+    assert.equal((await call('POST', formOf(foreign.text, 'cancel'))).status, 200);
+    assert.equal((await call('GET', `/v1/me/streams/poll?state=${sent.body.state}`, bob.token)).body.error, 'provider_denied');
+    assert.deepEqual((await call('GET', '/v1/me/streams', bob.token)).body.accounts, []);
     // again, properly
     const again = await call('POST', '/v1/me/streams/twitch/start', ala.token);
-    const ok = await call('GET', `/v1/streams/twitch/callback?state=${again.body.state}&code=code-ala`);
+    const asked = await call('GET', `/v1/streams/twitch/callback?state=${again.body.state}&code=code-ala`);
+    assert.equal(asked.status, 200, asked.text);
+    // not linked until the player says the account is theirs: the page names it, the answer is a form
+    assert.match(asked.text, /Połączyć kanał Twitch AlaTV z kontem @AlaStream\?/);
+    assert.equal(asked.headers.get('x-frame-options'), 'DENY');
+    assert.deepEqual((await call('GET', `/v1/me/streams/poll?state=${again.body.state}`, ala.token)).body, { pending: true });
+    const confirm = formOf(asked.text, 'confirm');
+    assert.equal((await call('GET', confirm)).status, 404, 'a link alone does not confirm');
+    assert.equal((await call('POST', confirm.replace(/key=[^&]+/, 'key=wrong'))).status, 400);
+    const ok = await call('POST', confirm);
     assert.equal(ok.status, 200, ok.text);
     assert.match(ok.text, /Połączono Twitch/);
-    // a state is used once
+    // a state and its key are used once
     assert.equal((await call('GET', `/v1/streams/twitch/callback?state=${again.body.state}&code=code-ala`)).status, 400);
+    assert.equal((await call('POST', confirm)).status, 400);
     const done = await call('GET', `/v1/me/streams/poll?state=${again.body.state}`, ala.token);
     assert.equal(done.body.linked, true);
     assert.deepEqual(done.body.streams.accounts.map((a: any) => [a.platform, a.login, a.name, a.url]), [['twitch', 'ala_tv', 'AlaTV', 'https://www.twitch.tv/ala_tv']]);
@@ -348,8 +367,9 @@ describe('linking channels', () => {
     assert.match(challenge, /^[A-Za-z0-9_-]{43}$/);
     assert.ok(!start.text.includes('verifier'));
     kickChallenges.set('kick-code-1', challenge);
-    const ok = await call('GET', `/v1/streams/kick/callback?state=${start.body.state}&code=kick-code-1`);
-    assert.equal(ok.status, 200, ok.text);
+    const asked = await call('GET', `/v1/streams/kick/callback?state=${start.body.state}&code=kick-code-1`);
+    assert.equal(asked.status, 200, asked.text);
+    assert.equal((await call('POST', formOf(asked.text, 'confirm'), undefined, undefined, { 'Accept-Language': 'en' })).status, 200);
     const done = await call('GET', `/v1/me/streams/poll?state=${start.body.state}`, dan.token);
     assert.deepEqual(done.body.streams.accounts.map((a: any) => [a.platform, a.login]), [['kick', 'bobk']]);
     // a code issued for another challenge (someone else's authorize request) fails at Kick

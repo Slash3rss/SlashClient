@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { sitePage } from '../sitePages.ts';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { siteLang, sitePage, type SiteLang } from '../sitePages.ts';
 import type http from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import type { User } from '../db.ts';
@@ -7,7 +7,7 @@ import type { Settings } from '../settings.ts';
 import type { SecretBox } from '../storage.ts';
 import {
   Gate, KICK, PLATFORMS, ProviderError, RateLimited, TWITCH, channelUrl, embedUrl, kickClient, pkce, twitchClient, verifyEventSub, verifyKick,
-  type KickClient, type LiveInfo, type Platform, type TwitchClient,
+  type ChannelIdentity, type KickClient, type LiveInfo, type Platform, type TwitchClient,
 } from './providers.ts';
 import { StreamStore, type StreamAccount } from './store.ts';
 
@@ -322,17 +322,34 @@ export function createStreams(ctx: StreamsContext) {
 
   // ---------- linking ----------
 
-  type Link = { uuid: string; platform: Platform; at: number; verifier?: string; result?: unknown; error?: string };
+  /** `waiting`: the channel the platform named, until the player confirms it in the browser (the key is in the confirm form). */
+  type Link = { uuid: string; platform: Platform; at: number; verifier?: string; result?: unknown; error?: string; waiting?: { id: ChannelIdentity; key: string } };
   const links = new Map<string, Link>();
   const sweep = () => {
     for (const [s, l] of links) if (now() - l.at > LINK_TTL_MS) links.delete(s);
   };
 
-  async function finishLink(link: Link, code: string) {
+  /** The channel the platform says signed in; undefined (and the link ends) when another account has it. */
+  async function identify(link: Link, code: string): Promise<ChannelIdentity | undefined> {
     const p = link.platform;
     const c = p === 'twitch' ? client('twitch') : client('kick');
     if (!c) throw new ProviderError('not configured');
     const id = p === 'twitch' ? await (c as TwitchClient).identityFromCode(code, redirectUri(p)) : await (c as KickClient).identityFromCode(code, redirectUri(p), link.verifier ?? '');
+    const other = store.bySubject(p, id.subject);
+    if (other && other.uuid !== link.uuid) {
+      link.error = 'already_linked';
+      return undefined;
+    }
+    return id;
+  }
+
+  function finishLink(link: Link, id: ChannelIdentity) {
+    const p = link.platform;
+    const c = p === 'twitch' ? client('twitch') : client('kick');
+    if (!c) {
+      link.error = 'provider_failed';
+      return false;
+    }
     if (!store.link({ uuid: link.uuid, platform: p, subject: id.subject, login: id.login, name: id.name, linkedAt: now() })) {
       link.error = 'already_linked';
       return false;
@@ -536,6 +553,14 @@ export function createStreams(ctx: StreamsContext) {
     res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     res.end(body);
   };
+  /** The linking pages: no other site may frame them (a hidden confirm click), forms go only to us. */
+  const page = (res: http.ServerResponse, status: number, html: string) => {
+    res.writeHead(status, {
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    });
+    res.end(html);
+  };
 
   /**
    * stream.online or channel.update: Helix says what is live now, with its game (the events alone
@@ -558,16 +583,46 @@ export function createStreams(ctx: StreamsContext) {
       const state = url.searchParams.get('state') ?? '';
       const link = links.get(state);
       const code = url.searchParams.get('code');
-      let ok = false;
-      if (link && link.platform === p && now() - link.at <= LINK_TTL_MS && !link.result && !link.error && code) {
+      const lang = siteLang(req, url.pathname);
+      if (link && link.platform === p && now() - link.at <= LINK_TTL_MS && !link.result && !link.error && !link.waiting && code) {
         try {
-          ok = await finishLink(link, code);
+          const id = await identify(link, code);
+          if (id) {
+            // not linked yet: whoever is in this browser says it is their account. Someone could start a link
+            // on their own account and send the platform's page round; the channel would otherwise be theirs.
+            const key = randomBytes(18).toString('base64url');
+            link.waiting = { id, key };
+            page(res, 200, confirmLinkPage(NAMES[p], id, ctx.user(link.uuid)?.handle ?? '', p, state, key, lang));
+            return true;
+          }
         } catch (err) {
           console.error(`streamy: łączenie ${NAMES[p]}: ${(err as Error).message}`);
           link.error = 'provider_failed';
         }
-      } else if (link && !link.result) link.error ??= url.searchParams.get('error') ? 'provider_denied' : 'provider_failed';
-      answer(res, ok ? 200 : 400, linkPage(ok, NAMES[p], link?.error), 'text/html; charset=utf-8');
+      } else if (link && !link.result && !link.waiting) link.error ??= url.searchParams.get('error') ? 'provider_denied' : 'provider_failed';
+      page(res, 400, linkPage(false, NAMES[p], link?.error, lang));
+      return true;
+    }
+
+    // the player's answer on that page: a form (POST), so a link alone or a page's preview does not decide it
+    const decided = /^\/v1\/streams\/(twitch|kick)\/(confirm|cancel)$/.exec(url.pathname);
+    if (decided && req.method === 'POST') {
+      req.resume();
+      const p = decided[1] as Platform;
+      const state = url.searchParams.get('state') ?? '';
+      const link = links.get(state);
+      const waiting = link?.waiting;
+      const lang = siteLang(req, url.pathname);
+      const right = !!waiting && link!.platform === p && now() - link!.at <= LINK_TTL_MS
+        && timingSafeEqual(createHash('sha256').update(waiting.key).digest(), createHash('sha256').update(url.searchParams.get('key') ?? '').digest());
+      let ok = false;
+      if (right) {
+        link!.waiting = undefined;
+        if (decided[2] === 'confirm') ok = finishLink(link!, waiting!.id);
+        else link!.error = 'provider_denied';
+      }
+      if (right && decided[2] === 'cancel') page(res, 200, cancelledLinkPage(lang));
+      else page(res, ok ? 200 : 400, linkPage(ok, NAMES[p], link?.error, lang));
       return true;
     }
 
@@ -671,11 +726,31 @@ export function createStreams(ctx: StreamsContext) {
   };
 }
 
-function linkPage(ok: boolean, name: string, error?: string): string {
+function linkPage(ok: boolean, name: string, error?: string, lang: SiteLang = 'pl'): string {
+  const en = lang === 'en';
   const [icon, tone, title, text] = ok
-    ? ['fa-solid fa-circle-check', 'ok', `Połączono ${name}`, 'Możesz zamknąć tę kartę i wrócić do SlashClient.']
+    ? ['fa-solid fa-circle-check', 'ok', en ? `${name} linked` : `Połączono ${name}`, en ? 'You can close this tab and go back to SlashClient.' : 'Możesz zamknąć tę kartę i wrócić do SlashClient.']
     : error === 'already_linked'
-      ? ['fa-solid fa-link-slash', 'warning', 'Ten kanał jest już połączony', 'Jest podpięty do innego konta SlashClient.']
-      : ['fa-solid fa-circle-xmark', 'error', 'Nie udało się połączyć', 'Wróć do SlashClient i spróbuj ponownie.'];
-  return sitePage({ lang: 'pl', icon, tone: tone as 'ok' | 'warning' | 'error', title, text });
+      ? ['fa-solid fa-link-slash', 'warning', en ? 'This channel is already linked' : 'Ten kanał jest już połączony', en ? 'It belongs to another SlashClient account.' : 'Jest podpięty do innego konta SlashClient.']
+      : ['fa-solid fa-circle-xmark', 'error', en ? 'Linking failed' : 'Nie udało się połączyć', en ? 'Go back to SlashClient and try again.' : 'Wróć do SlashClient i spróbuj ponownie.'];
+  return sitePage({ lang, icon, tone: tone as 'ok' | 'warning' | 'error', title, text });
+}
+
+/** "Link channel X to @handle?": the account the link was started on, for the streamer to check before it is theirs. */
+function confirmLinkPage(name: string, id: ChannelIdentity, handle: string, p: Platform, state: string, key: string, lang: SiteLang): string {
+  const en = lang === 'en';
+  const q = `state=${encodeURIComponent(state)}&key=${encodeURIComponent(key)}`;
+  return sitePage({
+    lang, icon: 'fa-solid fa-shield-halved', tone: 'warning',
+    title: en ? `Link the ${name} channel ${id.name || id.login} to the account @${handle}?` : `Połączyć kanał ${name} ${id.name || id.login} z kontem @${handle}?`,
+    text: en
+      ? `Friends of @${handle} will see when this channel is live. Confirm only if @${handle} is your own SlashClient account and you just clicked "Link" yourself. If someone sent you this link, do not confirm.`
+      : `Znajomi @${handle} zobaczą, kiedy ten kanał nadaje. Potwierdź tylko, jeśli @${handle} to Twoje konto SlashClient i to Ty właśnie kliknąłeś „Połącz”. Jeśli ktoś przysłał Ci ten link, nie potwierdzaj.`,
+    actions: [[en ? 'Yes, link it' : 'Tak, połącz', `/v1/streams/${p}/confirm?${q}`, true, true], [en ? 'No, cancel' : 'Nie, anuluj', `/v1/streams/${p}/cancel?${q}`, false, true]],
+  });
+}
+
+function cancelledLinkPage(lang: SiteLang): string {
+  const en = lang === 'en';
+  return sitePage({ lang, icon: 'fa-solid fa-ban', tone: 'info', title: en ? 'Cancelled' : 'Anulowano', text: en ? 'No channel was linked. You can close this tab.' : 'Żaden kanał nie został połączony. Możesz zamknąć tę kartę.' });
 }

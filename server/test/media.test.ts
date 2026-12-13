@@ -154,6 +154,24 @@ describe('media files', () => {
     // another codec, or something else entirely, is refused
     assert.equal(inspectMedia(avi([jpeg(320, 180)], 320, 180, 30, 'H264')), undefined);
     assert.equal(inspectMedia(Buffer.from('<html><script>alert(1)</script>')), undefined);
+    // a file of endless empty chunks or of lists nested without end is refused quickly
+    const riff = (body: Buffer) => {
+      const head = Buffer.alloc(12);
+      head.write('RIFF', 0, 'latin1');
+      head.writeUInt32LE(body.length + 4, 4);
+      head.write('AVI ', 8, 'latin1');
+      return Buffer.concat([head, body]);
+    };
+    const junk = Buffer.alloc(8 * 300_000);
+    for (let at = 0; at < junk.length; at += 8) junk.write('JUNK', at, 'latin1');
+    assert.equal(parseAvi(riff(Buffer.concat([junk, avi([jpeg(320, 180)], 320, 180).subarray(12)]))), undefined);
+    const nested = Buffer.alloc(12 * 100_000);
+    for (let at = 0; at < nested.length; at += 12) {
+      nested.write('LIST', at, 'latin1');
+      nested.writeUInt32LE(nested.length - at - 8, at + 4);
+      nested.write('hdrl', at + 8, 'latin1');
+    }
+    assert.equal(parseAvi(riff(nested)), undefined);
   });
 
   it('reads WebM clips and refuses what is not one', () => {
