@@ -35,8 +35,6 @@ const BASE: Record<RolePermission, CommunityRole> = {
   postReadOnly: 'admin', pin: 'moderator', deleteMessage: 'moderator', mute: 'moderator', kick: 'moderator', ban: 'admin', invite: 'moderator',
   requests: 'moderator', reports: 'moderator', log: 'moderator', slowMode: 'admin', manageChannels: 'admin', manageRoles: 'admin',
 };
-/** Permissions that act on someone (they need the target below one). */
-const ON_SOMEONE = new Set<RolePermission>(['deleteMessage', 'mute', 'kick', 'ban']);
 
 /** Roles a channel's read/write may start from (the owner reads everything anyway). */
 export const CHANNEL_ROLES: CommunityRole[] = ['member', 'moderator', 'admin'];
@@ -84,9 +82,6 @@ export function canPost(a: Actor | undefined, ch: Pick<ChannelRow, 'readRole' | 
   if (!a || !canRead(a, ch)) return false;
   return RANK[a.role] >= RANK[ch.postRole] || (!!a.custom && ch.writeRoles.includes(a.custom.id)) || allowed(a, 'postReadOnly');
 }
-
-/** Whether `p` acts on someone (the clients compare the target's power). */
-export const actsOnSomeone = (p: RolePermission) => ON_SOMEONE.has(p);
 
 /**
  * A channel's name from a request: "#Handel ludzi" → "handel-ludzi" (letters of any language,

@@ -129,6 +129,17 @@ describe('invites: codes and redeeming', () => {
     app.settings.set({ 'referrals.redeemDays': null }, 'test');
   });
 
+  it('looks at the newest pending invites first, so old ones never played cannot keep them out of the tick', async () => {
+    const inviter = await login('ZapKolejka');
+    const code = (await info(inviter.token)).code;
+    const first = await login('ZapPierwszy');
+    assert.equal((await redeem(first.token, code)).status, 200);
+    app.db.sql.prepare('UPDATE referrals SET at = at - 1000 WHERE invitee = ?').run(first.user.id);
+    const second = await login('ZapDrugi');
+    assert.equal((await redeem(second.token, code)).status, 200);
+    assert.deepEqual(app.referrals.store.pending(1).map((r) => r.invitee), [second.user.id]);
+  });
+
   it('counts an invite only with a Minecraft account and enough hours on enough days, and pays both once', async () => {
     const inviter = await login('ZapEwa');
     const friend = await login('ZapFranek');

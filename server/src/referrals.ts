@@ -149,8 +149,12 @@ CREATE TABLE IF NOT EXISTS referral_minecraft (key TEXT PRIMARY KEY, invitee TEX
     return this.sql.prepare('SELECT * FROM referrals WHERE inviter = ? ORDER BY at DESC LIMIT ?').all(inviter, limit) as unknown as Row[];
   }
 
+  /**
+   * The newest first: friends who never played would otherwise fill the page for good and keep new
+   * invites out of the tick (older ones still count when either player looks: `check`).
+   */
   pending(limit = 5000): Row[] {
-    return this.sql.prepare("SELECT * FROM referrals WHERE status = 'pending' ORDER BY at LIMIT ?").all(limit) as unknown as Row[];
+    return this.sql.prepare("SELECT * FROM referrals WHERE status = 'pending' ORDER BY at DESC LIMIT ?").all(limit) as unknown as Row[];
   }
 
   countedBy(inviter: string, since = 0): number {

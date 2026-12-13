@@ -175,4 +175,15 @@ describe('profiles on the account', () => {
     assert.equal(both.find((r) => r.status === 409)!.body.error, 'cloud_quota');
     assert.equal((await call('GET', '/v1/cloud-profiles', p.token)).body.profiles.length, 1);
   });
+
+  it('does not count a profile saved again as a new one while another is added', async () => {
+    const p = await login('Rownolegly2');
+    assert.equal((await call('PUT', '/v1/cloud-profiles/ffffffff-6', p.token, pack())).status, 200);
+    // one place left: saving the first again at the same time takes none of it
+    const both = await Promise.all([
+      call('PUT', '/v1/cloud-profiles/ffffffff-6?base=1', p.token, pack('b')),
+      call('PUT', '/v1/cloud-profiles/gggggggg-7', p.token, pack()),
+    ]);
+    assert.deepEqual(both.map((r) => r.status), [200, 200], JSON.stringify(both.map((r) => r.body)));
+  });
 });

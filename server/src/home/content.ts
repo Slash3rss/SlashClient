@@ -183,7 +183,6 @@ export const SECTIONS: Section[] = [
     },
   },
 ];
-export const SECTION_IDS = SECTIONS.map((s) => s.id);
 export const sectionOf = (id: string) => SECTIONS.find((s) => s.id === id);
 
 // ---------- the defaults: what the page said before it could be edited ----------
