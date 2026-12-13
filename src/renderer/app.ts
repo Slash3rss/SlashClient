@@ -6149,7 +6149,10 @@ function finishBoot() {
     currentTheme = applyTheme(store.settings.theme, store.settings.themeAccent);
     applyMotion();
     // the list of profiles could not be read at start: the profiles found on disk were added back
-    void api.recoveredProfiles().then((n: number) => n && toast(t('Nie udało się odczytać listy profili, więc odzyskano je z dysku ({0}). Sprawdź w ich ustawieniach wersję gry i loader.', n), true));
+    // (or it is locked by another program, -1: nothing is saved until the launcher starts again)
+    void api.recoveredProfiles().then((n: number) => n && toast(n < 0
+      ? t('Inny program (np. antywirus) blokuje listę profili, więc zmiany z tego uruchomienia nie zostaną zapisane. Zamknij launcher i uruchom go ponownie.')
+      : t('Nie udało się odczytać listy profili, więc odzyskano je z dysku ({0}). Sprawdź w ich ustawieniach wersję gry i loader.', n), true));
     void refreshOrphans();
     applyLanguage(store.settings.language);
     loadNews();

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { netFetch } from './download';
-import { installMrpack } from './modrinth';
+import { installMrpack, packSnapshot } from './modrinth';
 import { applySettings, CONFIG_ITEMS, includePath, manualFilesOf, OPTION_FILES, readPackSummary, settingsOf, uniqueName, type PackPart } from './profilePack';
 import { shareErrorText } from './profileShare';
 import { newProfile, type Profile } from './store';
@@ -109,6 +109,9 @@ export async function changedSince(gameDir: string, profile: Profile, link: Clou
 export class CloudLinks {
   private links: Record<string, CloudLink> = {};
   private loaded?: Promise<void>;
+  /** Writes go one after another, each through its own temporary file. */
+  private saving: Promise<void> = Promise.resolve();
+  private saves = 0;
   private readonly file: string;
 
   constructor(file: string) {
@@ -116,12 +119,24 @@ export class CloudLinks {
   }
 
   private load(): Promise<void> {
-    this.loaded ??= fs.readFile(this.file, 'utf8').then((text) => {
-      const raw = JSON.parse(text) as Record<string, CloudLink>;
+    this.loaded ??= fs.readFile(this.file, 'utf8').then(async (text) => {
+      let raw: Record<string, CloudLink>;
+      try {
+        raw = JSON.parse(text) as Record<string, CloudLink>;
+      } catch {
+        // never started over on top of a file that is there: the next save would drop every link in it
+        await fs.rename(this.file, `${this.file}.broken-${Date.now()}`).catch(() => {});
+        return;
+      }
       for (const [id, l] of Object.entries(raw ?? {})) {
         if (l && typeof l.cloudId === 'string' && typeof l.revision === 'number') this.links[id] = { ...l, auto: !!l.auto, syncedAt: Number(l.syncedAt) || 0, settingsHash: String(l.settingsHash ?? '') };
       }
-    }, () => {});
+    }, (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return;
+      // unreadable for now (locked by an antivirus): tried again next time instead of saving over it
+      this.loaded = undefined;
+      throw err;
+    });
     return this.loaded;
   }
 
@@ -139,10 +154,19 @@ export class CloudLinks {
     await this.load();
     if (link) this.links[profileId] = link;
     else delete this.links[profileId];
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(this.links, null, 2));
-    await fs.rename(tmp, this.file);
+    const json = JSON.stringify(this.links, null, 2);
+    const write = async () => {
+      await fs.mkdir(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.${process.pid}.${++this.saves}.tmp`;
+      await fs.writeFile(tmp, json);
+      await fs.rename(tmp, this.file).catch(async (err) => {
+        await fs.rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      });
+    };
+    const next = this.saving.then(write, write);
+    this.saving = next.catch(() => {});
+    return next;
   }
 }
 
@@ -250,7 +274,12 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
   for (const rel of ['mods', ...CONFIG_ITEMS]) await fs.rm(path.join(gameDir, rel), { recursive: true, force: true });
   // the list of what was installed from where: rebuilt by the next update check
   await fs.rm(path.join(gameDir, '.slashclient', 'content.json'), { force: true });
+  // installMrpack lists everything it placed as the modpack's own files, and a modpack update deletes
+  // those: the player's own mods must not end up on that list, so the profile's list stays as it was
+  const packFiles = await fs.readFile(packSnapshot(gameDir), 'utf8').catch(() => undefined);
   const info = await installMrpack(file, gameDir, onStage, includePath(CLOUD_PARTS));
+  if (packFiles === undefined) await fs.rm(packSnapshot(gameDir), { force: true });
+  else await fs.writeFile(packSnapshot(gameDir), packFiles);
   Object.assign(profile, { versionId: info.gameVersion, loader: info.loader, loaderVersion: info.loaderVersion });
   if (summary.settings) {
     applySettings(profile, summary.settings, true);
@@ -285,7 +314,9 @@ export interface CloudDeps {
   /** Marks the profile as having its files replaced (no Play meanwhile), and unmarks it. */
   hold?: (profileId: string, on: boolean) => void;
   /** Takes a snapshot of mods and config before the account's copy replaces them. */
-  snapshot: (profile: Profile, label: string) => Promise<unknown>;
+  snapshot: (profile: Profile, label: string) => Promise<{ id: string }>;
+  /** Puts that snapshot's mods and config back (a download that failed halfway). */
+  restore: (profile: Profile, snapshotId: string) => Promise<void>;
   /** Settings a new profile starts with (the default memory). */
   defaults: () => Partial<Profile>;
   /** Puts a new profile into the list and selects it. */
@@ -384,18 +415,24 @@ export function registerCloudProfiles(deps: CloudDeps) {
       }
       const task = deps.startTask(t('Pobieranie z konta: {0}', profile.name));
       const file = await tempFile();
+      /** The snapshot taken just before the files were replaced, while they are being replaced. */
+      let replacing: { id: string } | undefined;
       try {
         task.progress(t('Pobieranie z serwera'), 0, 1);
         const revision = await downloadCloud(server, token, link.cloudId, file);
         task.progress(t('Zapisywanie migawki profilu'), 0, 1);
-        await deps.snapshot(profile, t('Przed pobraniem z konta'));
+        replacing = await deps.snapshot(profile, t('Przed pobraniem z konta'));
         await installInto(profile, deps.gameDir(profile), file, task.progress);
+        replacing = undefined;
         await deps.persist();
         await links.set(profileId, { ...link, revision, syncedAt: Date.now(), settingsHash: settingsHash(profile) });
         task.finish(true, t('Profil {0} ma teraz wersję z konta.', profile.name), profile.id);
       } catch (err) {
-        task.finish(false, t('Nie udało się pobrać profilu z konta: {0}', (err as Error).message));
-        throw err;
+        // the old mods were already deleted when a download failed: the snapshot puts them back
+        const restored = !!replacing && await deps.restore(profile, replacing.id).then(() => true, () => false);
+        const message = (err as Error).message + (restored ? ` ${t('Poprzednie mody i konfiguracja wróciły z migawki.')}` : '');
+        task.finish(false, t('Nie udało się pobrać profilu z konta: {0}', message));
+        throw restored ? new Error(message) : err;
       } finally {
         deps.hold?.(profileId, false);
         await fs.rm(file, { force: true }).catch(() => {});

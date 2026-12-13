@@ -196,13 +196,15 @@ export function startUpdateChecks({ serverUrl, send: sendStatus, onLog, pause: p
  * signing script, so without this a feed that hides the in-place update's manifest would skip the check.
  */
 async function installerChecked(version: string, file: string, onLog?: (message: string) => void) {
+  // quitting during the few seconds the check takes must not run an installer nobody has checked yet
+  autoUpdater.autoInstallOnAppQuit = false;
   const problem = process.platform === 'win32' ? signatureProblem(await readSignature(process.execPath), await readSignature(file)) : undefined;
   if (!problem) {
     installerBlocked = false;
+    autoUpdater.autoInstallOnAppQuit = !MANUAL;
     return set({ state: 'ready', version });
   }
   installerBlocked = true;
-  autoUpdater.autoInstallOnAppQuit = false;
   winLog(`instalator ${version}: ${problem}`, onLog);
   set({ state: 'error', error: problem });
 }

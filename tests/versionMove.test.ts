@@ -194,6 +194,25 @@ describe('moving a profile to another Minecraft version: the files', () => {
     assert.deepEqual(report.pending.map((p) => p.filename), ['old.jar']);
     await fs.rm(game, { recursive: true, force: true });
   });
+
+  it('moves two files of one mod to its one new version', async () => {
+    const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-move-twice-'));
+    await fs.mkdir(path.join(game, 'mods'), { recursive: true });
+    // two versions of one mod, and the same jar both on and off
+    for (const [name, text] of [['lith-0.jar', 'lith-0'], ['lith-1.jar', 'lith-1'], ['dup.jar', 'dup-1'], ['dup.jar.disabled', 'dup-1']]) {
+      await fs.writeFile(path.join(game, 'mods', name), text);
+    }
+    const twice: MoveSource = {
+      identify: async (h) => Object.fromEntries(h.map((x) => [x, x === sha1('dup-1') ? version('dup-1', 'dup', ['1.21.1']) : version(x === sha1('lith-0') ? 'lith-0' : 'lith-1', 'lith', ['1.21.1'])])),
+      newest: async (h) => Object.fromEntries(h.map((x) => [x, x === sha1('dup-1') ? version('dup-2', 'dup', ['1.21.4']) : version('lith-2', 'lith', ['1.21.4'])])),
+      projects: async (ids) => ids.map((id) => ({ id, title: id })),
+    };
+    const checked = await checkMove(game, '1.21.1', '1.21.4', 'fabric', twice);
+    await applyMove({ gameDir: game, checked, disableUnknown: true, download, installDependency: async (id) => id });
+    assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['dup-2.jar', 'lith-2.jar']);
+    assert.deepEqual((await readManifest(game)).map((m) => m.filename).sort(), ['dup-2.jar', 'lith-2.jar']);
+    await fs.rm(game, { recursive: true, force: true });
+  });
 });
 
 describe('moving a profile to another Minecraft version: mods from CurseForge', () => {

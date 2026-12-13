@@ -185,7 +185,11 @@ export interface SecretCodec {
 /** Plain base64 fallback, used outside Electron (CLI) where no keychain is available. */
 let codec: SecretCodec = {
   encrypt: (s) => `b64:${Buffer.from(s).toString('base64')}`,
-  decrypt: (s) => Buffer.from(s.replace(/^b64:/, ''), 'base64').toString(),
+  decrypt: (s) => {
+    // encrypted by the system keychain, which is not available now: unreadable, not garbage passed on as a token
+    if (s.startsWith('enc:')) throw new Error('keychain unavailable');
+    return Buffer.from(s.replace(/^b64:/, ''), 'base64').toString();
+  },
 };
 
 export function setSecretCodec(c: SecretCodec): void {
@@ -239,19 +243,17 @@ function defaults(): StoreData {
 /** The last good list of profiles, accounts and settings: written before each save. */
 const BACKUP = () => `${FILE()}.bak`;
 
-/** One store file; a file busy for a moment (antivirus, an update swapping files) is read again. */
+/** One store file; a file busy for a while (antivirus, an update swapping files) is read again for about 10 seconds. */
 async function readStoreFile(file: string): Promise<Partial<StoreData>> {
-  let last: unknown;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; ; i++) {
     try {
       return JSON.parse(await fs.readFile(file, 'utf8')) as Partial<StoreData>;
     } catch (err) {
-      last = err;
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT' || err instanceof SyntaxError) throw err;
+      const code = (err as NodeJS.ErrnoException).code;
+      if (i >= 33 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err;
       await new Promise((r) => setTimeout(r, 300));
     }
   }
-  throw last;
 }
 
 /** The Minecraft token of an account read from disk; one that no longer opens (another keychain) is renewed at the next use. */
@@ -275,20 +277,31 @@ const sealAccount = (a: Account): Account => (a.type === 'msa' && a.accessToken 
 
 /** Whether the last load could not read the store and started from a backup or from scratch (profiles are then looked for on disk). */
 export let storeRecovered = false;
+/**
+ * Whether launcher.json was there but could not be read at all (another program kept it locked): the
+ * launcher then runs from the backup or from scratch and saves nothing, so the real list is not overwritten.
+ */
+export let storeReadOnly = false;
 
 export async function loadStore(): Promise<StoreData> {
   let data: Partial<StoreData> | undefined;
+  let source = FILE();
+  storeReadOnly = false;
   try {
     data = await readStoreFile(FILE());
   } catch (err) {
-    // never started over silently on top of a file that is there: it is kept aside (and the profiles'
-    // folders are found again), then the copy from the last good save is taken
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.error(`launcher.json: ${(err as Error).message}`);
+    if (err instanceof SyntaxError) {
+      // never started over silently on top of a file that is there: it is kept aside (and the profiles'
+      // folders are found again), then the copy from the last good save is taken
+      console.error(`launcher.json: ${err.message}`);
       await fs.rename(FILE(), `${FILE()}.broken-${Date.now()}`).catch(() => {});
+    } else if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.error(`launcher.json: ${(err as Error).message}`);
+      storeReadOnly = true;
     }
+    source = BACKUP();
     data = await readStoreFile(BACKUP()).catch(() => undefined);
-    storeRecovered = existsSync(paths.instances);
+    if (!storeReadOnly) storeRecovered = existsSync(paths.instances);
   }
   if (!data) return defaults();
   try {
@@ -303,6 +316,8 @@ export async function loadStore(): Promise<StoreData> {
       settings: { ...base.settings, ...data.settings },
     };
   } catch {
+    // read but not a list of profiles: kept aside, or the next two saves would replace both it and its .bak
+    if (!storeReadOnly) await fs.rename(source, `${source}.broken-${Date.now()}`).catch(() => {});
     storeRecovered = existsSync(paths.instances);
     return defaults();
   }
@@ -342,6 +357,7 @@ let saves = 0;
  * rename failed (ENOENT).
  */
 export function saveStore(data: StoreData): Promise<void> {
+  if (storeReadOnly) return Promise.resolve();
   const json = JSON.stringify({ ...data, accounts: data.accounts.map(sealAccount) }, null, 2);
   const write = async () => {
     await fs.mkdir(paths.config, { recursive: true });
