@@ -195,6 +195,16 @@ describe('curseforge content', () => {
     assert.ok(asked.some((a) => a.startsWith('GET /v1/curseforge/mods/1/files')));
   });
 
+  it('an update whose download fails keeps the version the player had', async () => {
+    const game = await tmp();
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric');
+    // a newer file that the CDN does not have
+    files.push(file(22, 2, 'lib-2.jar', { fileLength: 5, hashes: [{ value: 'a'.repeat(40), algo: 1 }] }));
+    await assert.rejects(installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '22'));
+    assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['lib.jar']);
+    assert.deepEqual((await listInstalled(game)).map((i) => i.filename), ['lib.jar']);
+  });
+
   it('a file the author keeps on CurseForge comes back as "download manually" with its page', async () => {
     const game = await tmp();
     const res = await installCurseForgeProject(game, '3', 'mod', '1.20.1', 'fabric');

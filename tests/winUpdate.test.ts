@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import AdmZip from 'adm-zip';
 import { fetchWatched } from '../src/main/download';
 import {
-  canWrite, cleanupWinUpdate, downloadVerified, findUninstallKey, parseManifest, pickWinArtifact, psQuote, stageWinUpdate,
+  canWrite, cleanupWinUpdate, downloadVerified, findUninstallKey, parseManifest, pickWinArtifact, psQuote, signatureProblem, stageWinUpdate,
   startSwap, swapScript, unpackZip, winArg, winInstall, workDirs, type WinInstall, type WinManifest,
 } from '../src/main/winUpdate';
 
@@ -159,6 +159,29 @@ describe('Windows updates in place', () => {
     await cleanupWinUpdate(install.dir);
     for (const d of Object.values(workDirs(install.dir))) await assert.rejects(fs.access(d));
     await fs.access(install.dir);
+    await fs.rm(root, { recursive: true });
+  });
+
+  it('takes a new version only when it is signed by the same certificate as the running launcher', async () => {
+    const ours = { status: 'Valid', thumbprint: 'AB12' };
+    assert.equal(signatureProblem(ours, { status: 'Valid', thumbprint: 'ab12' }), undefined);
+    assert.match(signatureProblem(ours, { status: 'NotSigned' })!, /podpisu/);
+    assert.match(signatureProblem(ours, { status: 'HashMismatch', thumbprint: 'AB12' })!, /podpisu/);
+    assert.match(signatureProblem(ours, undefined)!, /podpisu/);
+    assert.match(signatureProblem(ours, { status: 'Valid', thumbprint: 'FF00' })!, /certyfikatem/);
+    // a development build is not signed itself: nothing to compare with
+    assert.equal(signatureProblem({ status: 'NotSigned' }, { status: 'NotSigned' }), undefined);
+    assert.equal(signatureProblem(undefined, undefined), undefined);
+
+    const root = await tmp('slash-winsig-');
+    const install = await fakeInstall(root, '1');
+    const full = new AdmZip();
+    full.addFile('SlashClient.exe', Buffer.from('exe 2'));
+    full.addFile('resources/app.asar', Buffer.from('asar 2'));
+    full.writeZip(path.join(root, 'full.zip'));
+    const signedBy = (thumbprint: string) => async (file: string) => ({ status: 'Valid', thumbprint: file === install.exe ? 'AB12' : thumbprint });
+    await assert.rejects(stageWinUpdate(install, path.join(root, 'full.zip'), false, signedBy('FF00')), /certyfikatem/);
+    assert.equal(await stageWinUpdate(install, path.join(root, 'full.zip'), false, signedBy('AB12')), `${install.dir}.new`);
     await fs.rm(root, { recursive: true });
   });
 

@@ -20,4 +20,22 @@ export const ERRORS_EN: Record<string, string> = {
   'SlashClient nie mógł się uruchomić': 'SlashClient could not start',
   'Coś poszło nie tak przy uruchamianiu launchera. Uruchom go ponownie; jeśli to się powtórzy, wyślij nam plik z logiem: {0}':
     'Something went wrong while starting the launcher. Start it again; if it happens again, send us the log file: {0}',
+  // sharing a profile: a file too big to search for passwords
+  'Za duży, żeby go sprawdzić: wyślij go tylko, gdy wiesz, że nie ma w nim haseł.': 'Too big to check: send it only if you know there are no passwords in it.',
+  // moving a profile to another game version, stopped halfway
+  'Zmiana wersji przerwała się w trakcie podmiany modów ({0}). Przywróć migawkę profilu sprzed zmiany.':
+    'Changing the version stopped while swapping mods ({0}). Restore the profile snapshot from before the change.',
+  'Nieobsługiwany instalator {0} (brak sumy kontrolnej).': 'Unsupported {0} installer (no checksum).',
+  // the Windows update's signature
+  'Nowa wersja launchera nie ma ważnego podpisu cyfrowego, więc nie zostanie zainstalowana.': 'The new launcher version has no valid digital signature, so it will not be installed.',
+  'Nowa wersja launchera jest podpisana innym certyfikatem niż ta, więc nie zostanie zainstalowana.': 'The new launcher version is signed with a different certificate than this one, so it will not be installed.',
+  // switching accounts from the game's menu: confirmed in the launcher
+  'Przełącz': 'Switch',
+  'Zmiana konta w grze': 'Switching accounts in the game',
+  'Gra prosi o przełączenie na konto {0}.': 'The game asks to switch to the account {0}.',
+  'Launcher przekaże grze sesję tego konta. Zgódź się tylko wtedy, gdy to Ty wybrałeś je w menu kont w grze.':
+    'The launcher will give the game this account\'s session. Agree only if you picked it yourself in the game\'s accounts menu.',
+  'Nie potwierdzono zmiany konta w launcherze.': 'The account switch was not confirmed in the launcher.',
+  // a chat message that opened, but not with a key of its sender's devices
+  '[Nie można potwierdzić nadawcy] {0}': '[Sender cannot be confirmed] {0}',
 };

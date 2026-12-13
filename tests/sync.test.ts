@@ -140,6 +140,19 @@ describe('shared game settings', () => {
     assert.deepEqual(list?.entries.map((e) => e.ip), ['mc.hypixel.net', 'play.wynncraft.com', 'skyup.pl']);
   });
 
+  it('keeps the servers of two games that close at the same moment', async () => {
+    const { pullShared, pushShared, readServerList, a, b, shared } = await twoProfiles();
+    await fs.writeFile(path.join(a, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net']));
+    await pushShared(a);
+    await pullShared(b);
+    const started = Date.now() - 1000;
+    await fs.writeFile(path.join(a, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net'], ['SkyUp', 'skyup.pl']));
+    await fs.writeFile(path.join(b, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net'], ['Wynn', 'play.wynncraft.com']));
+    await Promise.all([pushShared(a, started), pushShared(b, started)]);
+    const list = readServerList(await fs.readFile(path.join(shared, 'servers.dat')));
+    assert.deepEqual(list?.entries.map((e) => e.ip).sort(), ['mc.hypixel.net', 'play.wynncraft.com', 'skyup.pl']);
+  });
+
   it('skips a hotbar file that is not NBT', async () => {
     const { pushShared, a, shared } = await twoProfiles();
     await fs.writeFile(path.join(a, 'hotbar.nbt'), 'garbage');

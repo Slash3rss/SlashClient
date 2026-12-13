@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { netFetch } from './download';
 import { throttled } from './rateLimit';
-import { CONFIG_ITEMS, OPTION_FILES, partOf, type PackPart } from './profilePack';
+import { CONFIG_ITEMS, OPTION_FILES, partOf, PROFILE_FILE, type PackPart } from './profilePack';
 import { APP_VERSION } from '../shared/version';
 import { t } from '../shared/i18n';
 
@@ -72,16 +72,17 @@ export function findSecrets(text: string): string[] {
   return [...keys].slice(0, 6);
 }
 
-export interface SecretHit { rel: string; part: PackPart; keys: string[] }
+/** `unchecked`: too big to search, so it is left out like a file with a secret unless the player ticks it. */
+export interface SecretHit { rel: string; part: PackPart; keys: string[]; unchecked?: boolean }
 
 /** Files of the folder that a pack with these parts would carry as they are (the configs and game settings). */
-async function packedTextFiles(gameDir: string, parts: PackPart[]): Promise<string[]> {
-  const out: string[] = [];
+async function packedTextFiles(gameDir: string, parts: PackPart[]): Promise<{ rel: string; size: number }[]> {
+  const out: { rel: string; size: number }[] = [];
   const walk = async (rel: string, depth: number) => {
     if (out.length >= 5000 || depth > 12) return;
     const stat = await fs.stat(path.join(gameDir, rel)).catch(() => undefined);
     if (stat?.isFile()) {
-      if (TEXT_FILES.test(rel) && stat.size <= MAX_SCANNED) out.push(rel);
+      if (TEXT_FILES.test(rel)) out.push({ rel, size: stat.size });
       return;
     }
     if (!stat?.isDirectory()) return;
@@ -96,14 +97,23 @@ async function packedTextFiles(gameDir: string, parts: PackPart[]): Promise<stri
   return out;
 }
 
-/** The files to be shared that seem to hold a secret, with the names of those settings. */
-export async function scanSecrets(gameDir: string, parts: PackPart[]): Promise<SecretHit[]> {
+/**
+ * The files to be shared that seem to hold a secret, with the names of those settings. The profile's
+ * JVM arguments go into the pack's settings file (PROFILE_FILE), so they are searched too.
+ */
+export async function scanSecrets(gameDir: string, parts: PackPart[], jvmArgs = ''): Promise<SecretHit[]> {
   const hits: SecretHit[] = [];
-  for (const rel of await packedTextFiles(gameDir, parts)) {
+  for (const { rel, size } of await packedTextFiles(gameDir, parts)) {
+    if (size > MAX_SCANNED) {
+      hits.push({ rel, part: partOf(rel), keys: [], unchecked: true });
+      continue;
+    }
     const text = await fs.readFile(path.join(gameDir, rel), 'utf8').catch(() => '');
     const keys = findSecrets(text);
     if (keys.length) hits.push({ rel, part: partOf(rel), keys });
   }
+  const inArgs = parts.includes('settings') ? findSecrets(jvmArgs) : [];
+  if (inArgs.length) hits.push({ rel: PROFILE_FILE, part: 'settings', keys: inArgs });
   return hits;
 }
 

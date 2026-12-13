@@ -112,7 +112,8 @@ export class SocialClient {
     }
     const data = (await res.json().catch(() => ({}))) as { error?: string; retryAfter?: unknown };
     if (!res.ok) {
-      if (res.status === 401 && auth) await this.dropSession();
+      // a late answer to a request of an earlier session (signed in again meanwhile) does not drop the new one
+      if (res.status === 401 && auth && this.opts.token() === token) await this.dropSession();
       throw new SocialError(errorCode(data, res.status), res.status);
     }
     return data as T;
@@ -144,7 +145,7 @@ export class SocialClient {
     }
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string; retryAfter?: unknown };
-      if (res.status === 401) await this.dropSession();
+      if (res.status === 401 && this.opts.token() === token) await this.dropSession();
       throw new SocialError(errorCode(data, res.status), res.status);
     }
     return res;
