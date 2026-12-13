@@ -31,7 +31,11 @@ export async function refundsSection(box, tierName, done = () => {}) {
   pick.addEventListener('change', () => { filter = pick.value; refundsSection(box, tierName, done); });
   const reload = () => { refundsSection(box, tierName, done); done(); };
   const act = async (r, path, body, ok) => {
-    if (await call('POST', `/v1/admin/support/refunds/${r.id}/${path}`, body)) { toast(ok); reload(); }
+    const res = await call('POST', `/v1/admin/support/refunds/${r.id}/${path}`, body);
+    if (!res) return;
+    // the money is on its way back, but the month would still renew: the admin cancels it in Stripe's dashboard
+    toast(res.subscriptionError ? 'Zwrot zlecony, ale subskrypcji nie udało się anulować. Anuluj ją w panelu Stripe (szczegóły w dzienniku).' : ok, !!res.subscriptionError);
+    reload();
   };
 
   const card = (r) => {

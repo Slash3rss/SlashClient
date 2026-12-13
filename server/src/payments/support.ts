@@ -346,7 +346,15 @@ export function supportRoutes(ctx: SupportContext) {
           console.error(`wsparcie: ${event.type} bez znanej płatności (${intent || 'brak payment_intent'})`);
           return { outcome: 'ignored' };
         }
-        if (event.type === 'charge.refunded') info.note(p.id, { refundedAmount: Number(o.amount_refunded), receiptUrl: String(o.receipt_url ?? ''), method: String(o.payment_method_details?.type ?? '') });
+        if (event.type === 'charge.refunded') {
+          info.note(p.id, { refundedAmount: Number(o.amount_refunded), receiptUrl: String(o.receipt_url ?? ''), method: String(o.payment_method_details?.type ?? '') });
+          // only a part given back: the perks stay (the history shows it as partly refunded); Stripe marks the charge
+          // refunded once all of it is, and that event takes them back
+          if (o.refunded !== true) {
+            if (p.status === 'paid') refunds.refunded(p);
+            return { outcome: 'done', user: p.user };
+          }
+        }
         return { outcome: takeBack(p, event.type === 'charge.refunded' ? 'refunded' : 'disputed') ? 'done' : 'ignored', user: p.user };
       }
       case 'charge.dispute.closed': {
@@ -387,7 +395,15 @@ export function supportRoutes(ctx: SupportContext) {
         const capture = /\/captures\/([A-Z0-9]+)/i.exec(up)?.[1] ?? String(r.id ?? '');
         const p = store.paymentByIntent('paypal', capture) ?? (r.custom_id ? store.payment(String(r.custom_id)) : undefined);
         if (!p || p.provider !== 'paypal') return { outcome: 'ignored' };
-        if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED') info.note(p.id, { refundedAmount: (p.status === 'refunded' ? info.get(p.id).refundedAmount : 0) + (minorUnits(r.amount?.value) || 0) });
+        if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED') {
+          // each refund event names its own amount: added up, and the perks go only once all of the payment is back
+          const total = info.get(p.id).refundedAmount + (minorUnits(r.amount?.value) || p.amount);
+          info.note(p.id, { refundedAmount: total });
+          if (total < p.amount) {
+            if (p.status === 'paid') refunds.refunded(p);
+            return { outcome: 'done', user: p.user };
+          }
+        }
         return { outcome: takeBack(p, event.event_type === 'PAYMENT.CAPTURE.REFUNDED' ? 'refunded' : 'disputed') ? 'done' : 'ignored', user: p.user };
       }
       default:
@@ -416,6 +432,22 @@ export function supportRoutes(ctx: SupportContext) {
     }
     if (user) ctx.changed(user);
     return outcome;
+  }
+
+  /**
+   * Since Stripe's API 2025-03-31 an invoice no longer names its payment intent (only an expanded `payments`
+   * does, which a webhook never has): it is asked for, so a renewal's refund or dispute finds its payment.
+   * Without an answer the renewal is still recorded, as before.
+   */
+  async function invoiceIntent(o: Record<string, any> | undefined, mode: 'test' | 'live') {
+    if (!o?.id || !Number(o.amount_paid) || o.payment_intent || o.payments?.data?.[0]?.payment?.payment_intent) return;
+    try {
+      const r = await stripeOf(mode).call('GET', '/v1/invoice_payments', { invoice: String(o.id) });
+      const intent = r.data?.[0]?.payment?.payment_intent;
+      if (intent) o.payment_intent = intent;
+    } catch (err) {
+      console.error(`wsparcie: płatność faktury ${o.id}: ${scrub((err as Error).message)}`);
+    }
   }
 
   // ---------- raw requests: webhooks and PayPal's way back ----------
@@ -484,6 +516,7 @@ export function supportRoutes(ctx: SupportContext) {
           json(res, 200, { received: true, ignored: 'mode' });
           return true;
         }
+        if (event.type === 'invoice.paid') await invoiceIntent(event.data?.object, p.mode);
         outcome = once('stripe', event.id, event.type, () => stripeEvent(event, p.mode));
       } else {
         const text = raw.toString('utf8');
