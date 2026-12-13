@@ -174,6 +174,8 @@ public final class SkyAtlas {
 				if (Files.exists(file)) data = GSON.fromJson(Files.readString(file), Data.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp fish atlas: {}", e.toString());
+				// kept aside, not overwritten by the next save: the caught fish can be got back
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(file);
 			}
 			if (data == null) data = new Data();
 			if (data.fish == null) data.fish = new LinkedHashMap<>();
@@ -191,7 +193,7 @@ public final class SkyAtlas {
 	private static void save() {
 		try {
 			Files.createDirectories(loadedFrom.getParent());
-			Files.writeString(loadedFrom, GSON.toJson(data));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(loadedFrom, GSON.toJson(data));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: SkyUp fish atlas: {}", e.toString());
 		}

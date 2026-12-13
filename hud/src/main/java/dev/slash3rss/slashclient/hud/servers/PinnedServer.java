@@ -55,6 +55,7 @@ public final class PinnedServer {
 			}
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: pinned servers: {}", e.toString());
+			dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 		}
 		// before the server has said anything: SkyUp.pl, as it always was
 		return List.of(new Pin("skyup.pl", "SkyUp.pl", false));
@@ -69,6 +70,7 @@ public final class PinnedServer {
 			}
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: pinned server names: {}", e.toString());
+			dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(GIVEN_FILE);
 		}
 		return out;
 	}
