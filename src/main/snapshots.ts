@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { settingsOf, type ProfileSettings } from './profilePack';
+import { CONFIG_ITEMS, settingsOf, type ProfileSettings } from './profilePack';
 import type { Profile } from './store';
 import { t } from '../shared/i18n';
 
@@ -14,7 +14,9 @@ import { t } from '../shared/i18n';
 /** How many snapshots each profile keeps; the oldest go first. */
 export const MAX_SNAPSHOTS = 5;
 /** Folders of the game folder a snapshot holds, replaced as a whole on restore. */
-export const SNAPSHOT_FOLDERS = ['mods', 'config'];
+export const SNAPSHOT_FOLDERS = ['mods', ...CONFIG_ITEMS];
+/** What snapshots from before kubejs, scripts and defaultconfigs were kept held (and so the only folders they put back). */
+const OLD_SNAPSHOT_FOLDERS = ['mods', 'config'];
 /** The launcher's own notes about installed content and modpack files, which must match the folders. */
 const SNAPSHOT_FILES = ['.slashclient/content.json', '.slashclient/modpack-files.json'];
 
@@ -27,6 +29,8 @@ export interface SnapshotInfo {
   label?: string;
   sizeBytes: number;
   files: number;
+  /** The folders this snapshot holds as they were (a missing one did not exist then); older snapshots have none. */
+  folders?: string[];
   /** The pack-related profile fields at that moment, brought back on restore. */
   profile: Pick<Profile, 'versionId' | 'loader' | 'loaderVersion' | 'modpack' | 'manualFiles'>;
   /** The rest of the profile's settings, for reference. */
@@ -82,7 +86,7 @@ export async function createSnapshot(opts: {
     const count = await countFiles(files);
     const info: SnapshotInfo = {
       id, createdAt: now, reason: opts.reason, ...(opts.label ? { label: opts.label.slice(0, 120) } : {}),
-      sizeBytes: count.bytes, files: count.files,
+      sizeBytes: count.bytes, files: count.files, folders: SNAPSHOT_FOLDERS,
       profile: { versionId: profile.versionId, loader: profile.loader, loaderVersion: profile.loaderVersion, modpack: profile.modpack, manualFiles: profile.manualFiles },
       settings: settingsOf(profile),
     };
@@ -135,7 +139,9 @@ export async function restoreSnapshot(dir: string, id: string, gameDir: string):
   const info = (await listSnapshots(dir)).find((s) => s.id === id);
   if (!info) throw new Error(t('Nie znaleziono migawki.'));
   const stage = path.join(gameDir, '.slashclient', `restore-${randomBytes(4).toString('hex')}`);
-  const parts = [...SNAPSHOT_FOLDERS, ...SNAPSHOT_FILES];
+  // a folder the snapshot never held stays as it is now (an old snapshot must not take kubejs away)
+  const held = (info.folders ?? OLD_SNAPSHOT_FOLDERS).filter((rel) => SNAPSHOT_FOLDERS.includes(rel));
+  const parts = [...held, ...SNAPSHOT_FILES];
   try {
     await fs.mkdir(path.join(stage, 'new'), { recursive: true });
     for (const rel of parts) {

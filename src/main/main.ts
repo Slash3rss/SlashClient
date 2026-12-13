@@ -2672,26 +2672,36 @@ const ACCOUNT_QUESTION_MS = 25_000;
 async function confirmAccountSwitch(name: string, type: string): Promise<boolean> {
   // on macOS the launcher may run with its window closed: it opens again instead of a silent no
   focusWindow();
-  if (!win) return false;
-  // a window just opened again has no page yet to ask in
-  if (win.webContents.isLoading()) await new Promise((resolve) => win!.webContents.once('did-finish-load', () => resolve(undefined)));
+  const asked = win;
+  if (!asked) return false;
   // a full-screen game keeps Windows from giving the launcher focus: it comes on top and blinks in the taskbar
-  win.moveTop();
-  win.flashFrame(true);
+  asked.moveTop();
+  asked.flashFrame(true);
   const id = randomBytes(8).toString('hex');
+  const started = Date.now();
+  const ask = () => send('account:ask', { id, name, type, seconds: Math.max(1, Math.round((ACCOUNT_QUESTION_MS - (Date.now() - started)) / 1000)) });
   const yes = await new Promise<boolean>((resolve) => {
     // closed as "Anuluj" after this, so a late click cannot hand over the account after the game stopped waiting
     const timer = setTimeout(() => answer(false), ACCOUNT_QUESTION_MS);
+    // a page that was still loading (a window just opened again) or loads again asks once it is there
+    const onLoad = () => ask();
+    const onClosed = () => answer(false);
+    asked.webContents.on('did-finish-load', onLoad);
+    asked.once('closed', onClosed);
     const answer = (value: boolean) => {
       clearTimeout(timer);
       accountQuestions.delete(id);
+      if (!asked.isDestroyed()) {
+        asked.webContents.off('did-finish-load', onLoad);
+        asked.off('closed', onClosed);
+        asked.flashFrame(false);
+      }
       send('account:askClose', id);
       resolve(value);
     };
     accountQuestions.set(id, answer);
-    send('account:ask', { id, name, type, seconds: ACCOUNT_QUESTION_MS / 1000 });
+    if (!asked.webContents.isLoading()) ask();
   });
-  if (win && !win.isDestroyed()) win.flashFrame(false);
   return yes;
 }
 handle('account:answer', (id: string, yes: boolean) => { accountQuestions.get(String(id))?.(yes === true); });
