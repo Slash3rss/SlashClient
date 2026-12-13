@@ -1982,9 +1982,10 @@ export function createApp(cfg: Config) {
     }],
     ['POST', /^\/v1\/messages\/([\w-]+)$/, async (req, [other]) => {
       const me = authed(req);
+      // the body first: a friend removed (or blocking) while it came in gets no message through
+      const { text, image } = await body(req);
       friendOrThrow(me, other);
       limitMessages(me);
-      const { text, image } = await body(req);
       // a picture's message was counted with its upload
       if (image === undefined) limitBurst(me, `d:${other}`);
       if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'empty');
