@@ -126,8 +126,9 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     }],
     ['POST', route(`/${ID}/channels`), async (req, [id]) => {
       const me = authed(req);
-      const { c } = manager(id, me, 'manageChannels');
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
       const raw = await body(req);
+      const { c } = manager(id, me, 'manageChannels');
       if (roles.channelCount(id) >= L.channels) fail(400, 'too_many_channels');
       const name = channelName(id, raw.name);
       const access = {
@@ -142,8 +143,10 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     // before the one with a channel's id ("order" is not one)
     ['POST', route(`/${ID}/channels/order`), async (req, [id]) => {
       const me = authed(req);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
+      const raw = await body(req);
       const { c } = manager(id, me, 'manageChannels');
-      const order = orderFrom((await body(req)).order, store.channels(id).map((ch) => ch.id));
+      const order = orderFrom(raw.order, store.channels(id).map((ch) => ch.id));
       ctx.limitChanges(me);
       if (order.some((ch, i) => store.channels(id)[i].id !== ch)) {
         roles.reorderChannels(id, order);
@@ -153,9 +156,10 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     }],
     ['POST', route(`/${ID}/channels/${ID}`), async (req, [id, chId]) => {
       const me = authed(req);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
+      const raw = await body(req);
       const { c } = manager(id, me, 'manageChannels');
       const ch = store.channel(id, chId) ?? fail(404, 'not_found');
-      const raw = await body(req);
       const custom = ch.kind === 'custom';
       // the built-in two keep their names and stay readable by everyone
       if (!custom && ((raw.name !== undefined && raw.name !== ch.name) || (raw.readRole !== undefined && raw.readRole !== 'member') || (Array.isArray(raw.readRoles) && raw.readRoles.length))) fail(400, 'builtin_channel');
@@ -202,9 +206,11 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     }],
     ['POST', route(`/${ID}/roles`), async (req, [id]) => {
       const me = authed(req);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
+      const raw = await body(req);
       const { c, a } = manager(id, me, 'manageRoles');
       if (roles.list(id).length >= L.roles) fail(400, 'too_many_roles');
-      const r = roleFrom(id, a, await body(req));
+      const r = roleFrom(id, a, raw);
       ctx.limitChanges(me);
       const rid = roles.create(id, r);
       store.log(id, me, 'role_create', '', r.name);
@@ -212,9 +218,11 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     }],
     ['POST', route(`/${ID}/roles/order`), async (req, [id]) => {
       const me = authed(req);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
+      const raw = await body(req);
       const { c, a } = manager(id, me, 'manageRoles');
       const list = roles.list(id);
-      const order = orderFrom((await body(req)).order, list.map((r) => r.id));
+      const order = orderFrom(raw.order, list.map((r) => r.id));
       const n = order.length;
       // below admins: the roles at and above one's own stay where they are
       if (RANK[a.role] < RANK.admin) {
@@ -233,10 +241,12 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     }],
     ['POST', route(`/${ID}/roles/${ID}`), async (req, [id, rid]) => {
       const me = authed(req);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
+      const raw = await body(req);
       const { c, a } = manager(id, me, 'manageRoles');
       const current = roles.role(id, rid) ?? fail(404, 'not_found');
       if (!mayManageRole(a, current)) fail(403, 'not_allowed');
-      const r = roleFrom(id, a, await body(req), current);
+      const r = roleFrom(id, a, raw, current);
       ctx.limitChanges(me);
       if (r.name !== current.name || r.color !== current.color || r.permissions.join() !== current.permissions.join()) {
         roles.update(id, rid, r);
@@ -257,9 +267,10 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     // a member's custom role given or taken away (null): one below one, a role one manages
     ['POST', route(`/${ID}/members/${USER}/custom-role`), async (req, [id, user]) => {
       const me = authed(req);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
+      const { role } = await body(req);
       const { c, a } = manager(id, me, 'manageRoles');
       const t = store.member(id, user) ?? fail(404, 'not_found');
-      const { role } = await body(req);
       if (role !== null && typeof role !== 'string') fail(400, 'bad_request');
       const next = role === null ? undefined : roles.role(id, role as string) ?? fail(404, 'not_found');
       const target = actorOf(id, t);

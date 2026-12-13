@@ -384,6 +384,14 @@ describe('social server', () => {
     assert.equal((await call('GET', `/v1/auth/poll?state=${attack.state}`)).body.error, 'provider_denied');
     assert.equal((await fetch(`${base}/v1/auth/confirm?state=${attack.state}&key=${key}`)).status, 400);
 
+    // someone links to their own account and sends the link round: the page names whose account it goes to
+    const linker = await login('Podpinacz');
+    const linking = (await call('POST', '/v1/auth/discord/start', linker.token)).body;
+    const linkPage = await (await fetch(`${base}/v1/auth/discord/callback?state=${linking.state}&code=xyz`)).text();
+    assert.ok(linkPage.includes(`do konta SlashClient @${(linker.user as { handle?: string }).handle}.`), linkPage);
+    const linkKey = /key=([\w-]+)/.exec(linkPage)![1];
+    assert.equal((await fetch(`${base}/v1/auth/cancel?state=${linking.state}&key=${linkKey}`)).status, 200);
+
     // the player's own sign-in, confirmed: the session is theirs
     const own = (await call('POST', '/v1/auth/discord/start')).body;
     assert.equal((await callback('discord', own.state)).status, 200);

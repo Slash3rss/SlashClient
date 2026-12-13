@@ -375,6 +375,25 @@ describe('Stripe webhooks', () => {
     assert.equal(mine.payments[0].status, 'paid');
     assert.ok(!mine.grants[0].revokedAt);
     assert.ok(mine.supporter);
+    // an inquiry (no money taken yet) that closes without a chargeback gives it back too
+    const c2 = await stripeCheckout(spornik.token);
+    await sendStripe(paidSession(c2.session, c2.payment, 1500));
+    const inquiry = (status: string) => ({ id: 'dp_2', object: 'dispute', payment_intent: `pi_${c2.session}`, status });
+    await sendStripe(stripeEvent('charge.dispute.created', inquiry('warning_needs_response')));
+    assert.equal((await mySupport(spornik.token)).payments.find((p: any) => p.id === c2.payment)?.status, 'disputed');
+    await sendStripe(stripeEvent('charge.dispute.closed', inquiry('warning_closed')));
+    assert.equal((await mySupport(spornik.token)).payments.find((p: any) => p.id === c2.payment)?.status, 'paid');
+  });
+
+  it('opens one subscription checkout for a double click', async () => {
+    const quick = await login('Szybki');
+    const monthly = { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true };
+    const before = sessions;
+    const both = await Promise.all([call('POST', '/v1/support/checkout', quick.token, monthly), call('POST', '/v1/support/checkout', quick.token, monthly)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(sessions, before + 1);
+    // once it is made, a new tab may open another (the first one is closed at Stripe)
+    assert.equal((await call('POST', '/v1/support/checkout', quick.token, monthly)).status, 200);
   });
 
   it('keeps a monthly tier while the subscription is paid, with grace days, until it is cancelled', async () => {

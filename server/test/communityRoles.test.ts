@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createApp } from '../src/app.ts';
@@ -316,6 +317,15 @@ describe('custom roles and own channels over HTTP', () => {
     await give(c, c.owner, c.vip, keeper.id);
     assert.equal((await newChannel(c, c.vip, { name: 'pvp' })).status, 200);
     assert.equal((await newChannel(c, c.member, { name: 'pvp2' })).status, 403);
+    // the keeper loses the role while their request is still on its way: it is checked once the body is in
+    const slow = await new Promise<{ send: () => Promise<number> }>((ready) => {
+      const req = http.request(`${base}/v1/communities/${c.id}/channels`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.vip.token}` } });
+      const status = new Promise<number>((r) => req.on('response', (res) => { res.resume(); r(res.statusCode ?? 0); }));
+      req.flushHeaders();
+      setTimeout(() => ready({ send: () => (req.end(JSON.stringify({ name: 'pvp3' })), status) }), 50);
+    });
+    assert.equal((await give(c, c.owner, c.vip, null)).status, 200);
+    assert.equal(await slow.send(), 403);
   });
 
   it('keeps a moderation log for moderators and up, in pages and by kind', async () => {
