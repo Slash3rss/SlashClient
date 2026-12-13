@@ -680,6 +680,11 @@ public final class DungeonMap implements HudModule {
 	/** Each block's colour as seen from above: its texture's average (0xRRGGBB), or -1 when it has no texture found. */
 	private static final java.util.Map<net.minecraft.world.level.block.Block, Integer> textureColors = new java.util.HashMap<>();
 
+	/** The resources reload (another resource pack, a server's own): the blocks' colours are read again from the new textures. */
+	public static void resourcesReloaded() {
+		Minecraft.getInstance().execute(textureColors::clear);
+	}
+
 	/**
 	 * A block's colour on the map as it looks in the game: its texture from above (a log's end, the grass's top)
 	 * averaged, tinted as the game tints it (grass and leaves by the biome); a block without a texture of its
@@ -1373,11 +1378,6 @@ public final class DungeonMap implements HudModule {
 		return DungeonRooms.dump(mc, cell, plan, minX, minZ, maxX, maxZ, dungeonLevel, near.toString());
 	}
 
-	/** For the test: walk into a dungeon without the server's chat line. */
-	static void startForTest() {
-		start();
-	}
-
 	/** For the test: in a dungeon (as when the server's line just came: it lasts 20 s with no boss bar), or out. */
 	public static void inDungeonForTest(boolean in) {
 		if (!in) {
@@ -1386,12 +1386,6 @@ public final class DungeonMap implements HudModule {
 		}
 		start();
 		hintedAt = System.currentTimeMillis();
-	}
-
-	/** For the test: what the map knows of a column (0 nothing, 1 wall, 2 floor). */
-	public static int cellAt(int x, int z) {
-		int ix = x - originX, iz = z - originZ;
-		return ix < 0 || iz < 0 || ix >= SIZE || iz >= SIZE ? 0 : cell[iz * SIZE + ix];
 	}
 
 	/** For the test: how much of the map is known (columns seen). */

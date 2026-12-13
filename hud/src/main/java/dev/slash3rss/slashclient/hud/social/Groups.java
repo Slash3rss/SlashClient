@@ -160,10 +160,6 @@ public final class Groups {
 		list.sort(Comparator.comparing((Group g) -> !g.clan()).thenComparing(Comparator.comparingLong(Group::lastMessageAt).reversed()));
 	}
 
-	private static void refreshLater() {
-		Thread.ofVirtual().start(Groups::refresh);
-	}
-
 	/** `groups`, `group-message` and `clan` events from the launcher. */
 	static void onEvent(JsonObject e) {
 		switch (Social.str(e, "type")) {
@@ -236,22 +232,37 @@ public final class Groups {
 	/** Loads the newest messages of a group once; later ones come as events. */
 	public static void open(String id) {
 		viewing = id;
+		// the chat is there (empty) before its history comes, so a message arriving meanwhile is kept, not lost
+		List<Message> chat = new CopyOnWriteArrayList<>();
+		boolean first = chats.putIfAbsent(id, chat) == null;
 		Thread.ofVirtual().start(() -> {
 			try {
-				if (!chats.containsKey(id)) {
+				if (first) {
 					JsonObject res = Social.api("GET", "/v1/groups/" + id + "/messages?limit=50", null);
-					List<Message> list = new CopyOnWriteArrayList<>();
-					for (JsonElement el : res.getAsJsonArray("messages")) list.add(messageFrom(el.getAsJsonObject()));
+					List<Message> older = new ArrayList<>();
+					for (JsonElement el : res.getAsJsonArray("messages")) {
+						Message m = messageFrom(el.getAsJsonObject());
+						if (chat.stream().noneMatch(x -> x.id() == m.id())) older.add(m);
+					}
 					// how long our messages may be edited, and whose others' we may delete (servers 0.9.23+)
 					editWindows.put(id, Social.longOf(res, "editWindowMs"));
 					moderators.put(id, Social.str(res, "moderator"));
-					chats.put(id, list);
+					chat.addAll(0, older);
 				}
 				markRead(id);
 			} catch (Exception e) {
+				// asked again the next time it opens
+				if (first) chats.remove(id, chat);
 				SlashHud.LOG.warn("SlashClient: group messages: {}", e.toString());
 			}
 		});
+	}
+
+	/** The kept chats dropped (the launcher came back); the one on screen is fetched again. */
+	static void forgetChats() {
+		chats.clear();
+		String v = viewing;
+		if (v != null) open(v);
 	}
 
 	private static void markRead(String id) {

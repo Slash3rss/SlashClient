@@ -48,7 +48,13 @@ public final class Assist {
 	 * would click again and open the chest straight back.
 	 */
 	private static boolean leftUpInGame, rightUpInGame;
-	private static long nextLeft, nextRight, nextJump;
+	/** When the next full hit at a mob may come (the cooldown option). */
+	private static long nextLeft;
+	/**
+	 * Clicks owed to each button and jumps owed (see `charge`): a tick adds its share of the clicks a second, so
+	 * 15 a second makes 15 and not one per 50 ms tick rounded up (10).
+	 */
+	private static double leftCredit, rightCredit, jumpCredit;
 	/** The mouse buttons held over an inventory window (the game does not keep that while one is open). */
 	private static boolean screenLeft, screenRight;
 	/** When (ms) each button went down over a window: a plain click there is left to the game (see `clickSlot`). */
@@ -169,6 +175,7 @@ public final class Assist {
 			if (!mc.options.keyAttack.isDown()) leftUpInGame = true;
 			if (!mc.options.keyUse.isDown()) rightUpInGame = true;
 		}
+		if (clicking) charge();
 		if (clicking && inGame) autoClick(mc, player);
 		else {
 			letGoOfJump(mc);
@@ -328,9 +335,24 @@ public final class Assist {
 		return !"toggle".equals(cfg().autoClickMode);
 	}
 
-	/** Milliseconds between two clicks at this many a second. */
-	private static long interval(int cps) {
-		return Math.round(1000.0 / Math.max(1, Math.min(20, cps)));
+	/** A tick's share of the clicks and jumps a second added, at most one owed, so a pause never makes a burst after it. */
+	private static void charge() {
+		leftCredit = Math.min(1, leftCredit + Math.max(1, Math.min(20, cfg().autoClickCps)) / 20.0);
+		rightCredit = Math.min(1, rightCredit + Math.max(1, Math.min(20, cfg().autoClickRightCps)) / 20.0);
+		jumpCredit = Math.min(1, jumpCredit + Math.max(1, Math.min(10, cfg().autoClickJumps)) / 20.0);
+	}
+
+	/** Whether a whole left click is owed (then it is taken). */
+	private static boolean takeLeft() {
+		if (leftCredit < 1) return false;
+		leftCredit--;
+		return true;
+	}
+
+	private static boolean takeRight() {
+		if (rightCredit < 1) return false;
+		rightCredit--;
+		return true;
 	}
 
 	private static void autoClick(Minecraft mc, Player player) {
@@ -356,24 +378,22 @@ public final class Assist {
 					leftClicks++;
 					nextLeft = now + 100;
 				}
-			} else if (want && now >= nextLeft) {
+			} else if (want && takeLeft()) {
 				click(mc.options.keyAttack);
 				leftClicks++;
-				nextLeft = now + interval(cfg().autoClickCps);
 			}
 		}
-		if (cfg().autoClickRight && (!hold || mc.options.keyUse.isDown() && rightUpInGame) && now >= nextRight) {
+		if (cfg().autoClickRight && (!hold || mc.options.keyUse.isDown() && rightUpInGame) && takeRight()) {
 			click(mc.options.keyUse);
 			rightClicks++;
-			nextRight = now + interval(cfg().autoClickRightCps);
 		}
 		// jumps in the toggle mode: the key down for a tick, then up (a click does not jump: the game reads it held)
 		if (jumpPressed) letGoOfJump(mc);
-		else if (!hold && cfg().autoClickJump && now >= nextJump) {
+		else if (!hold && cfg().autoClickJump && jumpCredit >= 1) {
 			mc.options.keyJump.setDown(true);
 			jumpPressed = true;
 			jumps++;
-			nextJump = now + Math.round(1000.0 / Math.max(1, Math.min(10, cfg().autoClickJumps)));
+			jumpCredit--;
 		}
 	}
 
@@ -384,9 +404,9 @@ public final class Assist {
 	 */
 	private static void autoClickOverScreen(Minecraft mc, Player player) {
 		long now = System.currentTimeMillis();
-		if (cfg().autoClickLeft && now >= nextLeft && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity mob
+		if (cfg().autoClickLeft && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity mob
 			&& mob.isAlive() && !(mob instanceof Player) && !(cfg().autoClickShield && player.isBlocking())
-			&& (!cfg().autoClickCooldown || player.getAttackStrengthScale(0f) >= 1f)) {
+			&& (cfg().autoClickCooldown ? player.getAttackStrengthScale(0f) >= 1f && now >= nextLeft : takeLeft())) {
 			Modules.CLICKS.clicked(true);
 			// the game's own click (the hit and the swing), which it keeps off while a window is open
 			int miss = mc.missTime;
@@ -394,14 +414,13 @@ public final class Assist {
 			((dev.slash3rss.slashclient.hud.mixin.MinecraftAccessor) mc).slashclient$startAttack();
 			mc.missTime = miss;
 			leftClicks++;
-			nextLeft = now + (cfg().autoClickCooldown ? 100 : interval(cfg().autoClickCps));
+			if (cfg().autoClickCooldown) nextLeft = now + 100;
 		}
 		var game = (dev.slash3rss.slashclient.hud.mixin.MinecraftAccessor) mc;
-		if (cfg().autoClickRight && now >= nextRight && game.slashclient$rightClickDelay() == 0 && !player.isUsingItem()) {
+		if (cfg().autoClickRight && game.slashclient$rightClickDelay() == 0 && !player.isUsingItem() && takeRight()) {
 			Modules.CLICKS.clicked(false);
 			game.slashclient$startUseItem();
 			rightClicks++;
-			nextRight = now + interval(cfg().autoClickRightCps);
 		}
 	}
 
@@ -417,17 +436,15 @@ public final class Assist {
 		int id = screen.getMenu().containerId;
 		// held: only once the button has been down a moment, so a plain click (taking an item) is the player's
 		// alone and not undone by a second click putting the item straight back
-		if (cfg().autoClickLeft && (!hold || screenLeft && now - screenLeftAt >= WINDOW_HOLD_MS) && now >= nextLeft) {
+		if (cfg().autoClickLeft && (!hold || screenLeft && now - screenLeftAt >= WINDOW_HOLD_MS) && takeLeft()) {
 			Modules.CLICKS.clicked(true);
 			Compat.containerClick(mc, player, id, slot.index, 0, Compat.Click.PICKUP);
 			leftClicks++;
-			nextLeft = now + interval(cfg().autoClickCps);
 		}
-		if (cfg().autoClickRight && (!hold || screenRight && now - screenRightAt >= WINDOW_HOLD_MS) && now >= nextRight) {
+		if (cfg().autoClickRight && (!hold || screenRight && now - screenRightAt >= WINDOW_HOLD_MS) && takeRight()) {
 			Modules.CLICKS.clicked(false);
 			Compat.containerClick(mc, player, id, slot.index, 1, Compat.Click.PICKUP);
 			rightClicks++;
-			nextRight = now + interval(cfg().autoClickRightCps);
 		}
 	}
 
@@ -729,7 +746,10 @@ public final class Assist {
 		Inventory inv = player.getInventory();
 		int slot = inv.getSelectedSlot();
 		ItemStack hand = inv.getItem(slot);
-		if (slot == lastSlot && hand.isEmpty() && !lastHand.isEmpty() && Compat.screen(mc) == null && mc.gameMode != null) {
+		// used up only: the last block or two placed, or a tool that broke; a whole stack gone at once (thrown with
+		// Ctrl+Q, taken by the server) is the player's or the server's choice and is not replaced
+		boolean usedUp = lastHand.getCount() <= 2 || lastHand.isDamageableItem() && lastHand.getMaxDamage() - lastHand.getDamageValue() <= 10;
+		if (slot == lastSlot && hand.isEmpty() && !lastHand.isEmpty() && usedUp && Compat.screen(mc) == null && mc.gameMode != null) {
 			// the same thing from the backpack (the very same kind first, then the same item)
 			int from = -1;
 			for (int i = Inventory.getSelectionSize(); i < 36 && from < 0; i++) if (ItemStack.isSameItemSameComponents(inv.getItem(i), lastHand)) from = i;
@@ -789,11 +809,6 @@ public final class Assist {
 		if (alpha < 8) return;
 		var font = Minecraft.getInstance().font;
 		g.text(font, warning, (g.guiWidth() - font.width(warning)) / 2, g.guiHeight() - 68 - 12, alpha << 24 | 0xFFFFFF, true);
-	}
-
-	/** The warning shown now, or "" (for the test). */
-	public static String warningShown() {
-		return warning == null ? "" : warning.getString();
 	}
 
 	/** For the test. */
