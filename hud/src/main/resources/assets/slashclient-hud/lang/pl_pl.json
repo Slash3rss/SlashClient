@@ -624,7 +624,7 @@
 	"slashclient-hud.accounts.current": "W użyciu",
 	"slashclient-hud.accounts.microsoft": "Microsoft",
 	"slashclient-hud.accounts.offline": "Offline",
-	"slashclient-hud.accounts.switching": "Przełączanie na %s…",
+	"slashclient-hud.accounts.switching": "Przełączanie na %s… Potwierdź w launcherze.",
 	"slashclient-hud.accounts.failed": "Nie udało się zmienić konta",
 	"slashclient-hud.benchmark": "Benchmark",
 	"slashclient-hud.benchmark.warmup": "Benchmark: rozgrzewka…",

@@ -624,7 +624,7 @@
 	"slashclient-hud.accounts.current": "In use",
 	"slashclient-hud.accounts.microsoft": "Microsoft",
 	"slashclient-hud.accounts.offline": "Offline",
-	"slashclient-hud.accounts.switching": "Switching to %s…",
+	"slashclient-hud.accounts.switching": "Switching to %s… Confirm in the launcher.",
 	"slashclient-hud.accounts.failed": "Could not switch account",
 	"slashclient-hud.benchmark": "Benchmark",
 	"slashclient-hud.benchmark.warmup": "Benchmark: warming up…",
