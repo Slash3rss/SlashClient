@@ -32,6 +32,8 @@ export const ERRORS_EN: Record<string, string> = {
   // switching accounts from the game's menu: confirmed in the launcher
   'Przełącz': 'Switch',
   'Zmiana konta w grze': 'Switching accounts in the game',
+  'Pytanie zamknie się samo za {0} s.': 'This question closes by itself in {0} s.',
+  '(offline)': '(offline)',
   'Gra prosi o przełączenie na konto {0}.': 'The game asks to switch to the account {0}.',
   'Launcher przekaże grze sesję tego konta. Zgódź się tylko wtedy, gdy to Ty wybrałeś je w menu kont w grze.':
     'The launcher will give the game this account\'s session. Agree only if you picked it yourself in the game\'s accounts menu.',

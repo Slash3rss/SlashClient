@@ -216,6 +216,8 @@ const api = {
   socialProfileAsset: (path: string) => invoke('social:profileAsset', path),
   socialProfile: (handle: string) => invoke('social:profile', handle),
   socialLoginDev: (name: string) => invoke('social:loginDev', name),
+  /** The player's answer to the game's request to switch accounts ('account:ask'). */
+  answerAccountSwitch: (id: string, yes: boolean) => invoke('account:answer', id, yes),
   socialLoginOAuth: (provider: string, link = false) => invoke('social:loginOAuth', provider, link),
   socialLoginMinecraft: () => invoke('social:loginMinecraft'),
   /** Links a Twitch or Kick channel in the browser; the account's channels when done. */
