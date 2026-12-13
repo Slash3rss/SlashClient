@@ -87,6 +87,13 @@ public class ReplayScreen extends Screen {
 		return pos;
 	}
 
+	/** "<texture w>x<h> <frame w>x<h>" of the frame shown now (tests: a frame of another size gets a texture of its size). */
+	String shownSizes() {
+		if (texture == null || shown < 0) return "none";
+		Clips.Frame f = frames.get(shown);
+		return texture.getPixels().getWidth() + "x" + texture.getPixels().getHeight() + " " + f.width() + "x" + f.height();
+	}
+
 	/** The picture in the texture now (null before the first one is decoded). */
 	NativeImage shownPicture() {
 		return texture == null ? null : texture.getPixels();
@@ -188,11 +195,6 @@ public class ReplayScreen extends Screen {
 		NativeImage image = decoder.get(i, 1);
 		if (image == null || i == shown) return;
 		Clips.Frame f = frames.get(i);
-		// a frame of another size (the window resized or F11 while recording): a texture of its size, not this one cut or stretched
-		if (texture != null && (texture.getPixels().getWidth() != f.width() || texture.getPixels().getHeight() != f.height())) {
-			Minecraft.getInstance().getTextureManager().release(TEXTURE);
-			texture = null;
-		}
 		if (texture == null) {
 			texture = new DynamicTexture(() -> "SlashClient replay", new NativeImage(f.width(), f.height(), false));
 			Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
@@ -243,9 +245,7 @@ public class ReplayScreen extends Screen {
 		int vx = (width - vw) / 2, vy = areaTop + (areaH - vh) / 2;
 		g.fill(vx - 1, vy - 1, vx + vw + 1, vy + vh + 1, 0xFF1F2937);
 		if (texture != null) {
-			// the whole picture shown now (until the next frame is decoded it may be of the last one's size)
-			int tw = texture.getPixels().getWidth(), th = texture.getPixels().getHeight();
-			g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, TEXTURE, vx, vy, 0, 0, vw, vh, tw, th, tw, th, 0xFFFFFFFF);
+			g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, TEXTURE, vx, vy, 0, 0, vw, vh, f.width(), f.height(), f.width(), f.height(), 0xFFFFFFFF);
 		} else {
 			g.fill(vx, vy, vx + vw, vy + vh, 0xFF000000);
 		}

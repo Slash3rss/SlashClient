@@ -199,6 +199,7 @@ public class GameCommunities implements FabricClientGameTest {
 				Social.viewing = null;
 				Communities.viewing = null;
 			});
+			retriesAFailedPicture(context);
 		}
 		context.runOnClient(mc -> TestHooks.vanillaMenu());
 	}
@@ -215,6 +216,35 @@ public class GameCommunities implements FabricClientGameTest {
 	}
 
 	/** A made-up screenshot: sky, grass and a little house, 320×180. */
+	/** A picture that failed to load (here: not a picture yet) is asked for again after a while, not shown as gone for good. */
+	private static void retriesAFailedPicture(ClientGameTestContext context) {
+		try {
+			java.nio.file.Path file = java.nio.file.Files.createTempFile("slashclient-retry", ".png");
+			java.nio.file.Files.write(file, new byte[] { 1, 2, 3 });
+			long stamp = file.toFile().lastModified();
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.social.ChatImages.retryAfterForTest(1000));
+			boolean failed = false;
+			for (int i = 0; i < 100 && !failed; i++) {
+				failed = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.social.ChatImages.file(file.toFile()).failed());
+				context.waitTick();
+			}
+			if (!failed) throw new AssertionError("A broken picture never failed");
+			// the same file (same time stamp, so the same picture) is now readable
+			java.nio.file.Files.write(file, picture());
+			file.toFile().setLastModified(stamp);
+			boolean ready = false;
+			for (int i = 0; i < 200 && !ready; i++) {
+				ready = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.social.ChatImages.file(file.toFile()).ready());
+				context.waitTick();
+			}
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.social.ChatImages.retryAfterForTest(30_000));
+			java.nio.file.Files.deleteIfExists(file);
+			if (!ready) throw new AssertionError("A picture that failed once was never asked for again");
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
 	private static byte[] picture() throws java.io.IOException {
 		BufferedImage img = new BufferedImage(320, 180, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = img.createGraphics();

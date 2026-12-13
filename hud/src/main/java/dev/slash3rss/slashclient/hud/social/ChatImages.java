@@ -31,6 +31,8 @@ public final class ChatImages {
 	private static final Texture LOADING = new Texture(null, 0, 0, false);
 	private static final Texture FAILED = new Texture(null, 0, 0, true);
 	private static final int KEEP = 16;
+	/** How long a picture that failed to load waits before it is asked for again. */
+	private static volatile long retryMs = 30_000;
 	/** Newest last; past KEEP the oldest is released. */
 	private static final Map<String, Texture> textures = new LinkedHashMap<>(16, 0.75f, true);
 	private static int next;
@@ -89,6 +91,11 @@ public final class ChatImages {
 		});
 	}
 
+	/** For the game test: a failed picture asked for again sooner than in play. */
+	public static void retryAfterForTest(long ms) {
+		retryMs = ms;
+	}
+
 	/** For the screenshot test: a made-up picture (PNG bytes) under this chat id; on the game's thread. */
 	public static synchronized void sampleForTest(String imageId, byte[] png) throws java.io.IOException {
 		try (InputStream in = new ByteArrayInputStream(png)) {
@@ -125,7 +132,7 @@ public final class ChatImages {
 				}
 				// asked for again in a while (not every frame): a hiccup of the launcher or the network is not for good
 				try {
-					Thread.sleep(30_000);
+					Thread.sleep(retryMs);
 				} catch (InterruptedException ignored) {
 					// asked again right away then
 				}
