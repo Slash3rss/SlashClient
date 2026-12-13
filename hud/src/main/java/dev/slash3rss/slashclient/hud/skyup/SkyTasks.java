@@ -234,13 +234,7 @@ public final class SkyTasks {
 			try {
 				Files.createDirectories(to.getParent());
 				// written whole to a file beside, then put in place: a crash while writing leaves the last save as it was
-				Path tmp = to.resolveSibling(to.getFileName() + ".tmp");
-				Files.writeString(tmp, json);
-				try {
-					Files.move(tmp, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-				} catch (Exception e) {
-					Files.move(tmp, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-				}
+				dev.slash3rss.slashclient.hud.config.SafeFiles.write(to, json);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp {}: {}", what, e.toString());
 			}

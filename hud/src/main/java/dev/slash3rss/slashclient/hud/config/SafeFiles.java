@@ -18,9 +18,14 @@ public final class SafeFiles {
 
 	/** The text written aside, then put in the file's place at once (the old file stays whole until then). */
 	public static void write(Path file, String text) throws IOException {
+		write(file, text.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** The same for a file of bytes (the map's layers). */
+	public static void write(Path file, byte[] data) throws IOException {
 		Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
 		try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-			ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+			ByteBuffer bytes = ByteBuffer.wrap(data);
 			while (bytes.hasRemaining()) out.write(bytes);
 			// on disk before the move, or a power cut right after it could leave the new name on an empty file
 			out.force(true);

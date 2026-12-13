@@ -1,17 +1,17 @@
 package dev.slash3rss.slashclient.hud.map;
 
 import dev.slash3rss.slashclient.hud.SlashHud;
+import dev.slash3rss.slashclient.hud.config.SafeFiles;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,7 +30,7 @@ import java.util.zip.GZIPOutputStream;
  * per world (WaypointKeys.terrainKey) under .minecraft/slashclient/maps, a file per layer (each dimension, its caves
  * apart) with the chunks as drawn, their biomes and, for a dimension, the trail walked. Read in the background when
  * the world is joined (what is seen meanwhile stays newer), written in the background every few minutes, when the
- * player leaves the world and when the game closes. A file that cannot be read is put aside (".bad"), never deleted.
+ * player leaves the world and when the game closes. A file that cannot be read is put aside (".bad-<time>"), never deleted.
  */
 public final class MapStore {
 	private MapStore() {}
@@ -53,6 +53,8 @@ public final class MapStore {
 
 	private static final Set<String> dirty = new HashSet<>();
 	private static String world = "";
+	/** The world whose map was read from disk (none while saving was off): only its map may be written over. */
+	private static String readFor = "";
 	private static CompletableFuture<Map<String, Loaded>> loading;
 	private static int ticks;
 
@@ -70,14 +72,22 @@ public final class MapStore {
 		world = key;
 		dirty.clear();
 		loading = null;
-		if (!on() || key.isEmpty()) return;
-		Path folder = folder(key);
+		readFor = "";
+		read();
+	}
+
+	/** The world's map read from disk in the background, once per world, as soon as saving is on. */
+	private static void read() {
+		if (!on() || world.isEmpty() || world.equals(readFor)) return;
+		readFor = world;
+		Path folder = folder(world);
 		loading = CompletableFuture.supplyAsync(() -> load(folder), IO);
 	}
 
 	/** The world left: what changed written (after what was being read is merged, so nothing is lost). */
 	static void leave(String key) {
 		if (key.isEmpty() || !key.equals(world)) return;
+		read();
 		finishLoading(true);
 		save(false);
 	}
@@ -88,6 +98,7 @@ public final class MapStore {
 	 */
 	public static void tick(Minecraft mc) {
 		if (mc.level == null) {
+			finishLoading(false);
 			save(false);
 			return;
 		}
@@ -97,6 +108,7 @@ public final class MapStore {
 
 	/** Leaving a server or closing the game: written now, waiting for it. */
 	public static void flush() {
+		read();
 		finishLoading(true);
 		save(true);
 	}
@@ -124,8 +136,11 @@ public final class MapStore {
 	}
 
 	private static void save(boolean wait) {
+		if (!on() || world.isEmpty() || dirty.isEmpty()) return;
+		// saving turned on in a world joined with it off: the map on disk read first, or this write would replace it
+		read();
 		// never over a file whose chunks are not merged in yet: they would be lost
-		if (!on() || world.isEmpty() || dirty.isEmpty() || loading != null) return;
+		if (loading != null) return;
 		List<String> biomes = MapBiomes.ids();
 		List<Snapshot> out = new ArrayList<>();
 		for (String layer : dirty) {
@@ -158,8 +173,8 @@ public final class MapStore {
 			Files.createDirectories(folder);
 			Files.writeString(folder.resolve("world.txt"), key);
 			for (Snapshot s : layers) {
-				Path target = folder.resolve(file(s.layer())), tmp = folder.resolve(file(s.layer()) + ".tmp");
-				try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp))))) {
+				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+				try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
 					out.writeInt(MAGIC);
 					out.writeInt(VERSION);
 					out.writeUTF(s.layer());
@@ -177,7 +192,7 @@ public final class MapStore {
 						out.writeInt(p[1]);
 					}
 				}
-				Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+				SafeFiles.write(folder.resolve(file(s.layer())), bytes.toByteArray());
 			}
 		} catch (IOException | RuntimeException e) {
 			SlashHud.LOG.warn("SlashClient: could not save the map", e);
@@ -212,7 +227,8 @@ public final class MapStore {
 				} catch (IOException | RuntimeException e) {
 					SlashHud.LOG.warn("SlashClient: could not read the map file " + f + ", put aside", e);
 					try {
-						Files.move(f, f.resolveSibling(f.getFileName() + ".bad"), StandardCopyOption.REPLACE_EXISTING);
+						// its own name each time, so a file put aside earlier is never written over
+						Files.move(f, f.resolveSibling(f.getFileName() + ".bad-" + System.currentTimeMillis()));
 					} catch (IOException ignored) {}
 				}
 			}
@@ -230,6 +246,32 @@ public final class MapStore {
 		MinimapTerrain.merge(MinimapTerrain.layer(Minecraft.getInstance()), new LinkedHashMap<>());
 		enter(key);
 		finishLoading(true);
+	}
+
+	/**
+	 * For the test: the world joined again with saving off, a chunk seen, saving turned on and the map written, then
+	 * read back: "chunks before,chunks after" (the old ones must still be there, with the new one).
+	 */
+	public static String saveTurnedOnForTest() {
+		String layer = MinimapTerrain.layer(Minecraft.getInstance());
+		flush();
+		int before = MinimapTerrain.exploredChunks();
+		String key = world;
+		SlashHud.config.mapSave = false;
+		MinimapTerrain.explored.clear();
+		MinimapTerrain.merge(layer, new LinkedHashMap<>());
+		enter(key);
+		LinkedHashMap<Long, MinimapTerrain.Chunk> fresh = new LinkedHashMap<>();
+		fresh.put(MinimapTerrain.key(5000, 5000), new MinimapTerrain.Chunk(new int[256], new short[16]));
+		MinimapTerrain.merge(layer, fresh);
+		changed(layer);
+		SlashHud.config.mapSave = true;
+		// as the game does: a save now and then (it starts the read), what was read merged, then written when leaving
+		save(false);
+		finishLoading(true);
+		save(true);
+		reloadForTest();
+		return before + "," + MinimapTerrain.exploredChunks();
 	}
 
 	/** For the test: the folder the world's map is in. */
