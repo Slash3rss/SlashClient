@@ -851,7 +851,7 @@ public class FriendsScreen extends Screen {
 		lastCard = visible(bx, by, bw, bh, top, bottom);
 		Ui.round(g, bx, by, bw, bh, 5, mine ? Ui.ACCENT_DARK : Ui.CARD);
 		if (ready) {
-			g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), bx + 4, by + 4, 0, 0, size[0], size[1], tex.w(), tex.h(), tex.w(), tex.h(), 0xFFFFFFFF);
+			blitInside(g, tex, bx + 4, by + 4, size[0], size[1]);
 			if (Ui.inside(mx, my, bx + 4, by + 4, size[0], size[1])) Ui.roundOutline(g, bx + 3, by + 3, size[0] + 2, size[1] + 2, 3, Ui.withAlpha(Ui.ACCENT, 0x99));
 		} else {
 			Ui.round(g, bx + 4, by + 4, size[0], size[1], 3, 0x40000000);
@@ -1261,6 +1261,12 @@ public class FriendsScreen extends Screen {
 		}));
 	}
 
+	/** A loaded picture in its box: scaled to fit and centred, so one whose message had no size (older ones) is not stretched. */
+	private static void blitInside(GuiGraphicsExtractor g, ChatImages.Texture tex, int x, int y, int w, int h) {
+		int[] in = ChatImages.fit(tex.w(), tex.h(), w, h);
+		g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), x + (w - in[0]) / 2, y + (h - in[1]) / 2, 0, 0, in[0], in[1], tex.w(), tex.h(), tex.w(), tex.h(), 0xFFFFFFFF);
+	}
+
 	/** A picture as a thumbnail (it loads through the launcher); a click shows it big. Returns the new y and the height used. */
 	private int[] drawPicture(GuiGraphicsExtractor g, Social.Image img, long at, String fromName, boolean mine, int cx, int cw, int maxBubble, int y, int top, int bottom, int mx, int my) {
 		// sized from the message, so a picture out of sight is never asked for (see drawCommunityPicture)
@@ -1273,7 +1279,7 @@ public class FriendsScreen extends Screen {
 		lastCard = visible(bx, y, bw, bh, top, bottom);
 		Ui.round(g, bx, y, bw, bh, 5, mine ? Ui.ACCENT_DARK : Ui.CARD);
 		if (tex.ready()) {
-			g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), bx + 4, y + 4, 0, 0, size[0], size[1], tex.w(), tex.h(), tex.w(), tex.h(), 0xFFFFFFFF);
+			blitInside(g, tex, bx + 4, y + 4, size[0], size[1]);
 			if (Ui.inside(mx, my, bx + 4, y + 4, size[0], size[1])) Ui.roundOutline(g, bx + 3, y + 3, size[0] + 2, size[1] + 2, 3, Ui.withAlpha(Ui.ACCENT, 0x99));
 		} else {
 			Ui.round(g, bx + 4, y + 4, size[0], size[1], 3, 0x40000000);
