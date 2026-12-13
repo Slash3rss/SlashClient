@@ -255,17 +255,23 @@ async function readStoreFile(file: string): Promise<Partial<StoreData>> {
 }
 
 /** The Minecraft token of an account read from disk; one that no longer opens (another keychain) is renewed at the next use. */
-function openAccount(a: Account): Account {
+function openAccount(disk: Account & { tokenExpiresAt?: number }): Account {
+  const { tokenExpiresAt, ...a } = disk;
   if (a.type !== 'msa' || !/^(enc|b64):/.test(a.accessToken ?? '')) return a;
   try {
-    return { ...a, accessToken: secrets.decrypt(a.accessToken) };
+    return { ...a, accessToken: secrets.decrypt(a.accessToken), expiresAt: tokenExpiresAt ?? a.expiresAt };
   } catch {
     return { ...a, accessToken: '', expiresAt: 0 };
   }
 }
 
-/** An account as it is written to disk: the Minecraft token encrypted (a JWT never starts with "enc:" or "b64:", so an old plain one is told apart). */
-const sealAccount = (a: Account): Account => (a.type === 'msa' && a.accessToken ? { ...a, accessToken: secrets.encrypt(a.accessToken) } : a);
+/**
+ * An account as it is written to disk: the Minecraft token encrypted (a JWT never starts with "enc:" or "b64:", so an old plain one is told apart).
+ * Its real expiry goes to `tokenExpiresAt` and `expiresAt` says "expired": an older launcher (a rollback, an older installer) would
+ * otherwise start the game with the encrypted text as the token ("Invalid session"); this way it renews the token first with the
+ * refresh token, which every version reads.
+ */
+const sealAccount = (a: Account): Account => (a.type === 'msa' && a.accessToken ? { ...a, accessToken: secrets.encrypt(a.accessToken), expiresAt: 0, tokenExpiresAt: a.expiresAt } as Account : a);
 
 /** Whether the last load could not read the store and started from a backup or from scratch (profiles are then looked for on disk). */
 export let storeRecovered = false;
