@@ -123,6 +123,15 @@ public final class ChatImages {
 				synchronized (ChatImages.class) {
 					textures.put(key, FAILED);
 				}
+				// asked for again in a while (not every frame): a hiccup of the launcher or the network is not for good
+				try {
+					Thread.sleep(30_000);
+				} catch (InterruptedException ignored) {
+					// asked again right away then
+				}
+				synchronized (ChatImages.class) {
+					textures.remove(key, FAILED);
+				}
 			}
 		});
 		return LOADING;

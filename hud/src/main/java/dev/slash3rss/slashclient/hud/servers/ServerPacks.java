@@ -72,10 +72,12 @@ public final class ServerPacks {
 		try {
 			if (Files.exists(file)) {
 				List<String> read = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), new TypeToken<List<String>>() {}.getType());
-				if (read != null) for (String a : read) out.add(PartnerServers.normalize(a));
+				// an empty entry (a file edited by hand) skipped, not the rest of the list lost with it
+				if (read != null) for (String a : read) if (a != null) out.add(PartnerServers.normalize(a));
 			}
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: server packs: {}", e.toString());
+			dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(file);
 		}
 		return out;
 	}

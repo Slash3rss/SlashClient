@@ -180,9 +180,7 @@ public final class DungeonXp {
 		try {
 			Map<String, double[]> out = new TreeMap<>();
 			for (var e : learned().entrySet()) out.put(String.valueOf(e.getKey()), e.getValue());
-			Path tmp = FILE.resolveSibling(FILE.getFileName() + ".tmp");
-			Files.writeString(tmp, GSON.toJson(out));
-			Files.move(tmp, FILE, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(out));
 		} catch (Exception e) {
 			// kept for this game only
 		}

@@ -256,6 +256,11 @@ public final class MapSortTestHooks {
 		return dev.slash3rss.slashclient.hud.map.MapStore.folderForTest().toString();
 	}
 
+	/** The map rejoined with saving off and saving turned on mid-world: "chunks before,chunks after" read back. */
+	public static String mapSaveTurnedOn() {
+		return dev.slash3rss.slashclient.hud.map.MapStore.saveTurnedOnForTest();
+	}
+
 	/** Whether the open map would teleport (Ctrl + click), and the last teleport's command. */
 	public static String mapTeleport() {
 		WorldMapScreen m = map();

@@ -141,6 +141,12 @@ public class GameMapExtras implements FabricClientGameTest {
 			int trailAfter = context.computeOnClient(mc -> MapSortTestHooks.trail());
 			System.out.println("SlashClient test: map saved in " + folder + ": " + before + " chunks before, " + after + " after, trail " + trailAfter);
 			if (after < before || redAfter != red || trailAfter < trail) throw new AssertionError("The map read back from disk differs: " + before + "/" + after + ", " + Integer.toHexString(red) + "/" + Integer.toHexString(redAfter) + ", trail " + trailAfter);
+
+			// saving off when the world was joined, turned on mid-world: the map on disk kept, not replaced by this visit's
+			String kept = context.computeOnClient(mc -> MapSortTestHooks.mapSaveTurnedOn());
+			System.out.println("SlashClient test: saving turned on mid-world, chunks " + kept);
+			String[] k = kept.split(",");
+			if (Integer.parseInt(k[1]) < Integer.parseInt(k[0]) + 1) throw new AssertionError("Turning saving on mid-world lost the stored map: " + kept);
 		}
 	}
 }
