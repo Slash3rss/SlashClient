@@ -645,8 +645,9 @@ export function createCommunities(deps: Deps) {
     // muted ("timeout"): may read, not write, edit or react, for `minutes` (0 lifts it); ends by itself
     ['POST', route(`/${ID}/members/${USER}/mute`), async (req, [id, user]) => {
       const me = authed(req);
-      const { c, m } = membership(id, me);
+      // the body first: a role taken away while it came in must not still count
       const { minutes } = await body(req);
+      const { c, m } = membership(id, me);
       if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 0 || minutes > L.muteMinutes) fail(400, 'bad_request');
       const t = targetOf(c, user);
       if (!allowedOn(actorOf(id, m), 'mute', actorOf(id, t))) fail(403, 'not_allowed');
@@ -685,9 +686,11 @@ export function createCommunities(deps: Deps) {
     }],
     ['POST', route(`/${ID}/invites`), async (req, [id]) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const raw = await body(req);
       const { c, m } = membership(id, me);
       if (!allowed(actorOf(id, m), 'invite')) fail(403, 'not_allowed');
-      const other = userFrom(await body(req));
+      const other = userFrom(raw);
       if (other.id === me) fail(400, 'self');
       // they blocked us: no invite reaches them, as with a friend request
       if (db.isBlocked(other.id, me)) fail(403, 'blocked');
@@ -740,8 +743,9 @@ export function createCommunities(deps: Deps) {
     // a ban: out (if in), and kept out (no joining, no requests) until lifted
     ['POST', route(`/${ID}/bans`), async (req, [id]) => {
       const me = authed(req);
-      const { c, m } = membership(id, me);
+      // the body first: a role taken away while it came in must not still count
       const raw = await body(req);
+      const { c, m } = membership(id, me);
       const other = userFrom(raw);
       const t = store.member(id, other.id);
       if (other.id === me || !allowedOn(actorOf(id, m), 'ban', actorOf(id, t))) fail(403, 'not_allowed');
@@ -765,9 +769,11 @@ export function createCommunities(deps: Deps) {
     // -- settings --
     ['POST', route(`/${ID}/settings`), async (req, [id]) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const raw = await body(req);
       const { c, m } = membership(id, me);
       if (!may(m.role, 'edit')) fail(403, 'not_allowed');
-      const s = settingsFrom(await body(req), c);
+      const s = settingsFrom(raw, c);
       deps.limitChanges(me);
       const changed = (['name', 'tag', 'description', 'visibility', 'joinMode'] as const).filter((k) => s[k] !== c[k]);
       if (changed.length) {
