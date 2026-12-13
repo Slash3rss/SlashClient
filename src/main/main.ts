@@ -148,7 +148,9 @@ const games = new Map<string, RunningGame>();
  * running, so the folder is not deleted, restored or replaced from the cloud under the starting game.
  */
 const launching = new Set<string>();
-const profileBusy = (id: string) => games.has(id) || launching.has(id);
+/** Profiles whose files are being replaced (a modpack update, the account's copy): no Play and no form save meanwhile. */
+const updating = new Set<string>();
+const profileBusy = (id: string) => games.has(id) || launching.has(id) || updating.has(id);
 let loginAbort: AbortController | undefined;
 let discord: DiscordPresence | undefined;
 
@@ -557,6 +559,8 @@ handle('settings:save', async (settings: Partial<Settings>) => {
 
 handle('profile:save', async (profile: Profile) => {
   const clean = newProfile(profile);
+  // the update changes the profile in place (its version, its modpack): a form saved meanwhile would undo that
+  if (updating.has(clean.id)) throw new Error(t('Poczekaj, aż skończy się aktualizacja profilu.'));
   const i = store.profiles.findIndex((p) => p.id === clean.id);
   if (i >= 0) store.profiles[i] = clean;
   else store.profiles.push(clean);
@@ -1384,6 +1388,7 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
   if (profileBusy(profile.id)) throw new Error(t('Zamknij grę przed aktualizacją modpacka.'));
   if (snapshotBusy.has(profile.id)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   const task = startTask(t('Aktualizowanie modpacka: {0}', pack.title), undefined);
+  updating.add(profile.id);
   try {
     const source: Source = pack.source ?? 'modrinth';
     const { file, version } = await downloadPack(source, pack.projectId, task, versionId);
@@ -1400,6 +1405,8 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
   } catch (err) {
     task.finish(false, t('Nie udało się zaktualizować modpacka: {0}', (err as Error).message));
     throw err;
+  } finally {
+    updating.delete(profile.id);
   }
 });
 
@@ -1837,6 +1844,7 @@ const cloudProfiles = registerCloudProfiles({
   startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!store.settings.socialToken,
   pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage),
   snapshot: snapshotBefore, defaults: newMemory,
+  hold: (profileId, on) => void (on ? updating.add(profileId) : updating.delete(profileId)),
   add: (profile) => {
     store.profiles.push(profile);
     store.settings.selectedProfileId = profile.id;
@@ -2224,7 +2232,7 @@ handle('game:launch', (profileId: string, accountId: string, server?: string, wo
 interface LaunchExtras { javaVendor?: JavaVendor; quitAfterBenchmark?: boolean; onJava?: (choice: JavaChoice) => void }
 async function launchGame(profileId: string, accountId: string, server?: string, world?: string, benchmark: boolean | 'scene' = false, extras: LaunchExtras = {}) {
   // a second click on Play (or the Java comparison) while the first one still installs does not start the profile twice
-  if (profileBusy(profileId)) throw new Error(t('Ten profil już działa.'));
+  if (profileBusy(profileId)) throw new Error(updating.has(profileId) ? t('Poczekaj, aż skończy się aktualizacja profilu.') : t('Ten profil już działa.'));
   launching.add(profileId);
   try {
     await startGame(profileId, accountId, server, world, benchmark, extras);

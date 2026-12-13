@@ -553,7 +553,7 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
 
   // remember what this pack version installed, so an update can remove files it no longer ships
   await fs.mkdir(path.join(gameDir, '.slashclient'), { recursive: true });
-  await fs.writeFile(packSnapshot(gameDir), JSON.stringify(tasks.map((task) => path.relative(gameDir, task.dest))));
+  await writePackSnapshot(gameDir, tasks.map((task) => path.relative(gameDir, task.dest)));
 
   return {
     name: index.name,
@@ -564,6 +564,25 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
 }
 
 export const packSnapshot = (gameDir: string) => path.join(gameDir, '.slashclient', 'modpack-files.json');
+
+/** What the installed pack version placed; none when the list is missing or cut short (the update then removes nothing). */
+export async function readPackSnapshot(gameDir: string): Promise<string[]> {
+  try {
+    const list: unknown = JSON.parse(await fs.readFile(packSnapshot(gameDir), 'utf8'));
+    return Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The list written aside and put in place at once, so a crash mid-write never leaves it cut short. */
+export async function writePackSnapshot(gameDir: string, files: string[]) {
+  const to = packSnapshot(gameDir);
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  const tmp = `${to}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(files));
+  await fs.rename(tmp, to);
+}
 
 /**
  * Updates (or changes the version of) a modpack in place: files the old version
@@ -576,7 +595,7 @@ export async function updateMrpack(mrpack: string, gameDir: string, onStage?: St
   if (!indexEntry) throw new Error('To nie jest modpack Modrinth (.mrpack).');
   const index = JSON.parse(indexEntry.getData().toString('utf8')) as MrpackIndex;
   const keep = new Set(index.files.filter((f) => f.env?.client !== 'unsupported').map((f) => path.normalize(f.path)));
-  const previous: string[] = JSON.parse(await fs.readFile(packSnapshot(gameDir), 'utf8').catch(() => '[]'));
+  const previous = await readPackSnapshot(gameDir);
   for (const rel of previous) {
     if (keep.has(path.normalize(rel))) continue;
     const file = safeJoin(gameDir, rel);

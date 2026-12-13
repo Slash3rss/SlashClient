@@ -822,6 +822,7 @@ const EN: Record<string, string> = {
   'Zapisano migawkę ({0}).': 'Snapshot saved ({0}).',
   'Zapisywanie migawki profilu': 'Saving a profile snapshot',
   'Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.': 'Wait until the snapshot has been saved or restored.',
+  'Poczekaj, aż skończy się aktualizacja profilu.': 'Wait until the profile has finished updating.',
   'Zamknij grę przed zrobieniem migawki.': 'Close the game before taking a snapshot.',
   'Zamknij grę przed przywróceniem migawki.': 'Close the game before restoring a snapshot.',
   'Nieprawidłowy profil.': 'Invalid profile.',

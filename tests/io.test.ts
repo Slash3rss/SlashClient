@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DiscordPresence, presenceFromLog } from '../src/main/discord';
 import { downloadAll } from '../src/main/download';
-import { installMrpack } from '../src/main/modrinth';
+import { installMrpack, packSnapshot, readPackSnapshot, writePackSnapshot } from '../src/main/modrinth';
 import { pingServer } from '../src/main/servers';
 import { backupWorld, listWorlds, restoreBackup } from '../src/main/worlds';
 import { setLang } from '../src/shared/i18n';
@@ -46,6 +46,17 @@ describe('downloadAll', () => {
 });
 
 describe('modpacks', () => {
+  it('keeps the list of the pack\'s files whole, and reads a cut-short one as none', async () => {
+    const dir = await tmp();
+    await writePackSnapshot(dir, ['mods/a.jar', 'config/b.json']);
+    assert.deepEqual(await readPackSnapshot(dir), ['mods/a.jar', 'config/b.json']);
+    assert.deepEqual((await fs.readdir(path.dirname(packSnapshot(dir)))).filter((f) => f.endsWith('.tmp')), []);
+    // the launcher killed mid-write (an older one wrote it in place): the next update still works
+    await fs.writeFile(packSnapshot(dir), '["mods/a.ja');
+    assert.deepEqual(await readPackSnapshot(dir), []);
+    assert.deepEqual(await readPackSnapshot(path.join(dir, 'none')), []);
+  });
+
   it('refuses files that would escape the game folder', async () => {
     const dir = await tmp();
     const zip = new AdmZip();
