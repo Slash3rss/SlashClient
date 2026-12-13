@@ -383,6 +383,8 @@ export function createClans(deps: Deps) {
       const other = typeof id === 'string' ? db.user(id) : typeof handle === 'string' ? db.userByHandle(handle.trim().replace(/^@/, '')) : undefined;
       if (!other) fail(404, 'not_found');
       if (other!.id === me) fail(400, 'self');
+      // they blocked us: no invite reaches them, as with a friend request
+      if (db.isBlocked(other!.id, me)) fail(403, 'blocked');
       if (store.membership(other!.id)?.clan === clan.id) fail(409, 'already_member');
       if (store.members(clan.id).length >= limits.members) fail(400, 'clan_full');
       if (store.sentInvites(clan.id).length >= limits.invites) fail(400, 'too_many');
@@ -458,8 +460,9 @@ export function createClans(deps: Deps) {
     }],
     ['POST', /^\/v1\/clans\/members\/([\w-]{1,64})\/role$/, async (req, [user]) => {
       const me = authed(req);
-      const { clan, role } = mine(me);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
       const { role: wanted } = await body(req);
+      const { clan, role } = mine(me);
       if (wanted !== 'officer' && wanted !== 'member') fail(400, 'bad_request');
       const target = roleOf(clan, user);
       if (!target) fail(404, 'not_found');
@@ -473,8 +476,9 @@ export function createClans(deps: Deps) {
     // the owner hands the clan over; they stay on as an officer
     ['POST', /^\/v1\/clans\/owner$/, async (req) => {
       const me = authed(req);
-      const { clan, role } = mine(me);
+      // the body first: two transfers at once must not both pass the owner's check
       const { user } = await body(req);
+      const { clan, role } = mine(me);
       const target = typeof user === 'string' ? roleOf(clan, user) : undefined;
       if (!target) fail(404, 'not_found');
       if (!may(role, 'transfer', target)) fail(403, 'not_allowed');
@@ -607,8 +611,9 @@ export function createClans(deps: Deps) {
     // a new owner (one who abuses it, or is gone for good); the old one stays on as an officer
     ['POST', /^\/v1\/admin\/clans\/([\w-]{1,32})\/owner$/, async (req, [id]) => {
       const me = deps.admin(req);
-      const c = clanOf(id) ?? fail(404, 'not_found');
+      // the body first: the clan as it is when the change is written (its owner may have just changed)
       const { user, handle } = await body(req);
+      const c = clanOf(id) ?? fail(404, 'not_found');
       const other = typeof user === 'string' ? db.user(user) : typeof handle === 'string' ? db.userByHandle(handle.trim().replace(/^@/, '')) : undefined;
       if (!other) fail(404, 'not_found');
       if (!roleOf(c, other!.id)) fail(400, 'not_member');

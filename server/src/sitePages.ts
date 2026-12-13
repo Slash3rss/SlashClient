@@ -16,9 +16,6 @@ export function siteLang(req: http.IncomingMessage, pathname: string): SiteLang 
   return first && first !== '*' && !first.startsWith('pl') ? 'en' : 'pl';
 }
 
-/** The cookie the home page's language link sets: the visitor's own choice beats the browser's language. */
-export const LANG_COOKIE = 'slash_lang';
-
 /** Where "/" sends a visitor: "/en" for a browser in another language than Polish, unless they chose Polish. */
 export function homeRedirect(req: http.IncomingMessage): string | undefined {
   const chosen = /(?:^|;\s*)slash_lang=(pl|en)(?:;|$)/.exec(String(req.headers.cookie ?? ''))?.[1];

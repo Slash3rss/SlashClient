@@ -35,7 +35,7 @@ const PROVIDERS = {
   stripe: {
     name: 'Stripe', icon: 'fa-brands fa-stripe', note: 'Karta, BLIK, Przelewy24, Apple Pay, Google Pay; także subskrypcje co miesiąc.',
     fields: [['secretKey', 'Secret key (sk_test_… / sk_live_…)'], ['webhookSecret', 'Signing secret webhooka (whsec_…)']],
-    events: 'checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, invoice.paid, customer.subscription.updated, customer.subscription.deleted, charge.refunded, charge.dispute.created',
+    events: 'checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, invoice.paid, customer.subscription.updated, customer.subscription.deleted, charge.refunded, charge.dispute.created, charge.dispute.closed',
   },
   paypal: {
     name: 'PayPal', icon: 'fa-brands fa-paypal', note: 'Tylko wsparcie jednorazowe.',

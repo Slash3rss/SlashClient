@@ -431,6 +431,18 @@ CREATE INDEX IF NOT EXISTS community_pins_channel ON community_pins(channel_id, 
     this.sql.prepare('INSERT OR REPLACE INTO community_invites (community_id, uuid, by_uuid, created_at) VALUES (?, ?, ?, ?)').run(id, uuid, by, now);
   }
 
+  /** A player's ties to a page of communities in one query (community → member, banned, invited, requested). */
+  ties(uuid: string, ids: string[]): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    if (!ids.length) return out;
+    const marks = ids.map(() => '?').join(',');
+    const tables = [['member', 'community_members'], ['banned', 'community_bans'], ['invited', 'community_invites'], ['requested', 'community_requests']];
+    const query = tables.map(([tie, table]) => `SELECT community_id AS id, '${tie}' AS tie FROM ${table} WHERE uuid = ? AND community_id IN (${marks})`).join(' UNION ALL ');
+    const rows = this.sql.prepare(query).all(...tables.flatMap(() => [uuid, ...ids])) as { id: string; tie: string }[];
+    for (const r of rows) out.set(r.id, (out.get(r.id) ?? new Set()).add(r.tie));
+    return out;
+  }
+
   hasInvite(id: string, uuid: string): boolean {
     return !!this.sql.prepare('SELECT 1 FROM community_invites WHERE community_id = ? AND uuid = ?').get(id, uuid);
   }

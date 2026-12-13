@@ -57,6 +57,14 @@ export class LogoStore {
     return (this.sql.prepare(`SELECT version FROM ${this.table} WHERE ${this.key} = ?`).get(owner) as { version: number } | undefined)?.version;
   }
 
+  /** The versions of many owners' logos in one query (a page of a list); those without one are left out. */
+  versions(owners: string[]): Map<string, number> {
+    const ids = [...new Set(owners)];
+    if (!ids.length) return new Map();
+    const rows = this.sql.prepare(`SELECT ${this.key} AS owner, version FROM ${this.table} WHERE ${this.key} IN (${ids.map(() => '?').join(',')})`).all(...ids) as { owner: string; version: number }[];
+    return new Map(rows.map((r) => [r.owner, r.version]));
+  }
+
   get(owner: string): { png: Buffer; version: number } | undefined {
     const row = this.sql.prepare(`SELECT png, version FROM ${this.table} WHERE ${this.key} = ?`).get(owner) as { png: Uint8Array; version: number } | undefined;
     return row ? { png: Buffer.from(row.png), version: row.version } : undefined;
