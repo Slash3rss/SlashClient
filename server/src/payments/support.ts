@@ -350,8 +350,8 @@ export function supportRoutes(ctx: SupportContext) {
         return { outcome: takeBack(p, event.type === 'charge.refunded' ? 'refunded' : 'disputed') ? 'done' : 'ignored', user: p.user };
       }
       case 'charge.dispute.closed': {
-        // a lost one stays as it is (disputed, taken back)
-        if (o.status !== 'won') return { outcome: 'ignored' };
+        // a lost one stays as it is (disputed, taken back); an inquiry that closed without a chargeback took no money
+        if (o.status !== 'won' && o.status !== 'warning_closed') return { outcome: 'ignored' };
         const p = store.paymentByIntent('stripe', String(o.payment_intent?.id ?? o.payment_intent ?? ''));
         if (!p) return { outcome: 'ignored' };
         return { outcome: giveBack(p) ? 'done' : 'ignored', user: p.user };
@@ -643,6 +643,9 @@ export function supportRoutes(ctx: SupportContext) {
 
   // ---------- routes ----------
 
+  /** Players whose subscription checkout is being made right now. */
+  const monthlyInFlight = new Set<string>();
+
   const routes: [string, RegExp, Handler][] = [
     // what the "Wesprzyj" page offers: tiers with prices, and which providers can take them
     ['GET', /^\/v1\/support$/, () => {
@@ -725,42 +728,51 @@ export function supportRoutes(ctx: SupportContext) {
       // an unregistered business may not bring in more than its limit in a quarter
       const limit = limitState(p.mode);
       if (limit.on && limit.taken + inPln(amount, currency, limit.eurGrosze) > limit.stopAt) fail(409, 'limit_reached');
-      // a subscription checkout still open (another tab, a second click) is closed first: paying both would charge twice a month
+      // a double click: the second request would not see the first one's checkout until Stripe has made it
       if (kind === 'monthly') {
-        for (const old of store.paymentsOf(me).filter((x) => x.kind === 'monthly' && x.status === 'pending' && x.provider === 'stripe' && x.mode === p.mode && x.ref)) {
-          if (!(await expireStripeCheckout(stripeOf(p.mode), old.ref))) fail(409, 'already_subscribed');
-          store.updatePayment(old.id, { status: 'expired' });
-        }
+        if (monthlyInFlight.has(me)) fail(409, 'already_subscribed');
+        monthlyInFlight.add(me);
       }
-      const days = kind === 'one_time' ? tier.days * quantity : 0;
-      const customer = providerId === 'stripe' ? store.customer(me, 'stripe', p.mode) : '';
-      const pay = store.newPayment({ provider: providerId, ref: '', user: me, tier: tier.id, kind, quantity, days, amount, currency, mode: p.mode, customer, consentAt: now() });
-      const productName = kind === 'monthly' ? `SlashClient – ${tier.name} (co miesiąc)` : `SlashClient – ${tier.name} (${days} dni)`;
-      const en = typeof b.lang === 'string' && b.lang === 'en';
-      // where the provider sends the player back: the page in their language
-      const thanks = `${base}${en ? '/support/thanks' : '/wsparcie/dziekujemy'}?p=${pay.id}`, cancelled = `${base}${en ? '/support/cancelled' : '/wsparcie/anulowano'}?p=${pay.id}`;
       try {
-        let made: { id: string; url: string };
-        if (providerId === 'stripe') {
-          const methods = String(p.settings.paymentMethods ?? '').split(',').map((s) => s.trim()).filter((m) => STRIPE_METHODS.includes(m));
-          made = await createStripeCheckout(stripeOf(p.mode), {
-            paymentId: pay.id, user: me, tier: tier.id, kind, amount, currency, productName,
-            successUrl: thanks, cancelUrl: cancelled,
-            customer: customer || undefined, paymentMethods: methods, locale: en ? 'en' : 'pl',
-            taxCode: String(p.settings.taxCode ?? '') || undefined, managedPayments: p.settings.managedPayments === 'off' ? false : undefined,
-          });
-        } else {
-          made = await createPayPalOrder(paypalOf(p.mode), {
-            paymentId: pay.id, amount, currency, description: `${productName} @${user.handle}`,
-            returnUrl: `${base}/v1/payments/paypal/return?p=${pay.id}${en ? '&l=en' : ''}`, cancelUrl: cancelled, locale: en ? 'en-GB' : 'pl-PL',
-          });
+        // a subscription checkout still open (another tab, a second click) is closed first: paying both would charge twice a month
+        if (kind === 'monthly') {
+          for (const old of store.paymentsOf(me).filter((x) => x.kind === 'monthly' && x.status === 'pending' && x.provider === 'stripe' && x.mode === p.mode && x.ref)) {
+            if (!(await expireStripeCheckout(stripeOf(p.mode), old.ref))) fail(409, 'already_subscribed');
+            store.updatePayment(old.id, { status: 'expired' });
+          }
         }
-        store.updatePayment(pay.id, { ref: made.id });
-        return { url: made.url, payment: pay.id };
-      } catch (err) {
-        store.updatePayment(pay.id, { status: 'failed', note: 'nie udało się założyć płatności' });
-        console.error(`wsparcie: płatność ${pay.id}: ${scrub((err as Error).message)}`);
-        return fail(424, 'provider_error');
+        const days = kind === 'one_time' ? tier.days * quantity : 0;
+        const customer = providerId === 'stripe' ? store.customer(me, 'stripe', p.mode) : '';
+        const pay = store.newPayment({ provider: providerId, ref: '', user: me, tier: tier.id, kind, quantity, days, amount, currency, mode: p.mode, customer, consentAt: now() });
+        const productName = kind === 'monthly' ? `SlashClient – ${tier.name} (co miesiąc)` : `SlashClient – ${tier.name} (${days} dni)`;
+        const en = typeof b.lang === 'string' && b.lang === 'en';
+        // where the provider sends the player back: the page in their language
+        const thanks = `${base}${en ? '/support/thanks' : '/wsparcie/dziekujemy'}?p=${pay.id}`, cancelled = `${base}${en ? '/support/cancelled' : '/wsparcie/anulowano'}?p=${pay.id}`;
+        try {
+          let made: { id: string; url: string };
+          if (providerId === 'stripe') {
+            const methods = String(p.settings.paymentMethods ?? '').split(',').map((s) => s.trim()).filter((m) => STRIPE_METHODS.includes(m));
+            made = await createStripeCheckout(stripeOf(p.mode), {
+              paymentId: pay.id, user: me, tier: tier.id, kind, amount, currency, productName,
+              successUrl: thanks, cancelUrl: cancelled,
+              customer: customer || undefined, paymentMethods: methods, locale: en ? 'en' : 'pl',
+              taxCode: String(p.settings.taxCode ?? '') || undefined, managedPayments: p.settings.managedPayments === 'off' ? false : undefined,
+            });
+          } else {
+            made = await createPayPalOrder(paypalOf(p.mode), {
+              paymentId: pay.id, amount, currency, description: `${productName} @${user.handle}`,
+              returnUrl: `${base}/v1/payments/paypal/return?p=${pay.id}${en ? '&l=en' : ''}`, cancelUrl: cancelled, locale: en ? 'en-GB' : 'pl-PL',
+            });
+          }
+          store.updatePayment(pay.id, { ref: made.id });
+          return { url: made.url, payment: pay.id };
+        } catch (err) {
+          store.updatePayment(pay.id, { status: 'failed', note: 'nie udało się założyć płatności' });
+          console.error(`wsparcie: płatność ${pay.id}: ${scrub((err as Error).message)}`);
+          return fail(424, 'provider_error');
+        }
+      } finally {
+        if (kind === 'monthly') monthlyInFlight.delete(me);
       }
     }],
     // Stripe's customer portal: the subscription, the card, the invoices, cancelling

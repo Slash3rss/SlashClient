@@ -1381,9 +1381,9 @@ export function createApp(cfg: Config) {
     },
     phones: phones && { of: (uuid) => phones!.store.of(uuid), remove: (pid) => phones!.store.remove(pid) },
     removeFiles: async (id) => {
-      await images.removeOf(id);
-      // the account's community messages went with it, their pictures go now too
+      // the account's community messages went with it, their pictures go now too (first: nothing async can stop it)
       communities.media.dropDetached();
+      await images.removeOf(id);
       await shares.removeOwner(id);
       await tracker.removeOwner(id);
       // screenshots, clips and cloud profiles lost their rows with the account: their files go with the sweep
@@ -2403,7 +2403,7 @@ export function createApp(cfg: Config) {
             return;
           }
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...AUTH_PAGE_HEADERS });
-          res.end(confirmPage(login, provider, id, state, key, lang));
+          res.end(confirmPage(login, provider, id, state, key, lang, login.linkTo ? db.user(login.linkTo)?.handle ?? '' : ''));
           return;
         } catch (err) {
           console.error(`logowanie ${provider}:`, (err as Error).message);
@@ -3174,14 +3174,15 @@ const AUTH_PAGE_HEADERS = {
 const PROVIDER_LABELS: Record<ProviderId, string> = { discord: 'Discord', microsoft: 'Microsoft', google: 'Google', github: 'GitHub' };
 
 /** "Is it you?": which account this signs in to (or links to), where the sign-in began, and the code to compare. */
-function confirmPage(login: { at: number; linkTo?: string; confirm?: string; from?: string }, provider: ProviderId, id: Identity, state: string, key: string, lang: 'pl' | 'en'): string {
+function confirmPage(login: { at: number; linkTo?: string; confirm?: string; from?: string }, provider: ProviderId, id: Identity, state: string, key: string, lang: 'pl' | 'en', linkHandle = ''): string {
   const en = lang === 'en';
   const who = `${PROVIDER_LABELS[provider]} ${id.handle ?? id.name ?? ''}`.trim();
   const mins = Math.max(0, Math.round((Date.now() - login.at) / 60_000));
   const where = login.from === 'strona' ? (en ? 'on the website' : 'na stronie') : login.from === 'launcher' ? (en ? 'in the launcher' : 'w launcherze') : (en ? 'in another app' : 'w innej aplikacji');
   const when = en ? (mins ? `${mins} min ago` : 'just now') : (mins ? `${mins} min temu` : 'przed chwilą');
   const what = login.linkTo
-    ? (en ? `You are linking ${who} to a SlashClient account.` : `Podpinasz ${who} do konta SlashClient.`)
+    // the account it goes to by name: a link someone else started would add this login to their account
+    ? (en ? `You are linking ${who} to the SlashClient account @${linkHandle}.` : `Podpinasz ${who} do konta SlashClient @${linkHandle}.`)
     : (en ? `You are signing in to SlashClient as ${who}.` : `Logujesz się do SlashClient jako ${who}.`);
   const q = `state=${encodeURIComponent(state)}&key=${encodeURIComponent(key)}`;
   return sitePage({

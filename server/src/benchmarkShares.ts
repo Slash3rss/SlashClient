@@ -124,11 +124,12 @@ CREATE INDEX IF NOT EXISTS benchmark_shares_created ON benchmark_shares(created_
     // without an account: the result says nothing about who sent it
     ['POST', /^\/v1\/benchmarks$/, async (req) => {
       ctx.limitShares(`bench:${ctx.clientIp(req)}`);
-      // no account is needed, so many addresses together could still fill the database
-      const lastHour = (ctx.sql.prepare('SELECT COUNT(*) AS n FROM benchmark_shares WHERE created_at > ?').get(Date.now() - 3_600_000) as { n: number }).n;
-      if (ctx.perHour && lastHour >= ctx.perHour()) ctx.fail(429, 'rate_limited');
       const run = cleanBenchmark(await ctx.body(req));
       if (!run) ctx.fail(400, 'bad_request');
+      // no account is needed, so many addresses together could still fill the database; counted after the body,
+      // with no wait before the insert, so uploads arriving together cannot all slip under the limit
+      const lastHour = (ctx.sql.prepare('SELECT COUNT(*) AS n FROM benchmark_shares WHERE created_at > ?').get(Date.now() - 3_600_000) as { n: number }).n;
+      if (ctx.perHour && lastHour >= ctx.perHour()) ctx.fail(429, 'rate_limited');
       let id: string;
       do id = randomBytes(8).toString('base64url').replace(/[-_]/g, '').padEnd(10, 'x').slice(0, 10);
       while (ctx.sql.prepare('SELECT 1 FROM benchmark_shares WHERE id = ?').get(id));
