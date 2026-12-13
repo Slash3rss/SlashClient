@@ -1,11 +1,12 @@
 import AdmZip from 'adm-zip';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  changedSince, cloudAction, cloudErrorText, CloudLinks, installInto, newestChange, settingsHash, validCloudId,
+  changedSince, cloudAction, cloudErrorText, CloudLinks, installInto, newestChange, registerCloudProfiles, settingsHash, validCloudId,
   type CloudLink, type CloudProfile,
 } from '../src/main/cloudProfiles';
 import { newProfile } from '../src/main/store';
@@ -134,5 +135,56 @@ describe('profiles on the account: local changes and links', () => {
     assert.equal(profile.icon, '');
     await fs.rm(game, { recursive: true, force: true });
     await fs.rm(file, { force: true });
+  });
+});
+
+describe('downloading the account copy', () => {
+  it('runs while nothing plays, and a download that fails halfway brings the old mods back', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-clouddl-'));
+    const game = path.join(dir, 'game');
+    await fs.mkdir(path.join(game, 'mods'), { recursive: true });
+    await fs.writeFile(path.join(game, 'mods', 'mine.jar'), 'mine');
+    const pack = () => zip.toBuffer();
+    const server = http.createServer((req, res) => (req.url?.endsWith('.jar') ? res.writeHead(404).end() : res.writeHead(200, { 'x-cloud-revision': '2' }).end(pack())));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    // the account's copy names a mod whose download fails (404)
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({
+      formatVersion: 1, game: 'minecraft', name: 'P', dependencies: { minecraft: '1.21.4', 'fabric-loader': '0.16.9' },
+      files: [{ path: 'mods/gone.jar', hashes: { sha1: '0'.repeat(40), sha512: '0'.repeat(128) }, downloads: [`http://127.0.0.1:${port}/gone.jar`], fileSize: 4 }],
+    })));
+    await new CloudLinks(path.join(dir, 'links.json')).set('p1', link(1));
+
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' });
+    profile.id = 'p1';
+    const held = new Set<string>();
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    registerCloudProfiles({
+      handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => unknown),
+      profiles: () => [profile], gameDir: () => game,
+      running: (id) => held.has(id), // like the launcher: a held profile counts as busy
+      hold: (id, on) => void (on ? held.add(id) : held.delete(id)),
+      persist: async () => {}, startTask: () => ({ progress: () => {}, finish: () => {} }) as never,
+      session: () => ({ server: `http://127.0.0.1:${port}`, token: 't' }), signedIn: () => true,
+      pack: async () => ({ gameVersion: '1.21.4' }),
+      snapshot: async () => {
+        await fs.cp(path.join(game, 'mods'), path.join(dir, 'snap'), { recursive: true });
+        return { id: 's1' };
+      },
+      restore: async () => {
+        await fs.rm(path.join(game, 'mods'), { recursive: true, force: true });
+        await fs.cp(path.join(dir, 'snap'), path.join(game, 'mods'), { recursive: true });
+      },
+      defaults: () => ({}), add: () => {}, linksFile: path.join(dir, 'links.json'), tempDir: path.join(dir, 'tmp'),
+    });
+    try {
+      await assert.rejects(handlers.get('cloud:download')!('p1') as Promise<void>, /migawki|snapshot/);
+      assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['mine.jar']);
+      assert.equal(held.size, 0);
+    } finally {
+      server.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

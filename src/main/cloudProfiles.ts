@@ -407,12 +407,10 @@ export function registerCloudProfiles(deps: CloudDeps) {
     if (!link) throw new Error(t('Ten profil nie jest zapisany na koncie.'));
     const { server, token } = deps.session();
     await locked(profileId, async () => {
-      deps.hold?.(profileId, true);
       // the game may have been started while this waited behind an upload: its files are not replaced under it
-      if (deps.running(profileId)) {
-        deps.hold?.(profileId, false);
-        throw new Error(t('Zamknij grę tego profilu przed synchronizacją.'));
-      }
+      // (asked before the hold, which itself counts as busy)
+      if (deps.running(profileId)) throw new Error(t('Zamknij grę tego profilu przed synchronizacją.'));
+      deps.hold?.(profileId, true);
       const task = deps.startTask(t('Pobieranie z konta: {0}', profile.name));
       const file = await tempFile();
       /** The snapshot taken just before the files were replaced, while they are being replaced. */
