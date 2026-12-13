@@ -186,7 +186,7 @@ interface Deps {
   accountOf: (uuid: string) => string | undefined;
   /** A server's name from its status rule ("SkyUp.pl"), for the reason line. */
   serverName: (server: string) => string | undefined;
-  /** One of the two blocked the other (no blocking yet: never). */
+  /** One of the two blocked the other: neither is suggested to the other. */
   blocked?: (a: string, b: string) => boolean;
   limitList: (userId: string) => void;
   limitDismiss: (userId: string) => void;
