@@ -73,6 +73,8 @@ describe('offline skins: the account\'s list', () => {
     const put = (name: string, body: unknown) => call('PUT', `/v1/me/offline-skins/${name}`, { token, body });
     assert.equal((await put('bad-nick', { png: b64(skin()), slim: false })).status, 400);
     assert.equal((await put('a'.repeat(17), { png: b64(skin()), slim: false })).status, 400);
+    // a lone '%' cannot be decoded: a bad name, not a server error
+    assert.equal((await call('DELETE', '/v1/me/offline-skins/Ste%ve', { token })).body.error, 'bad_name');
     assert.equal((await put('Steve', { png: b64(Buffer.from('not a png')), slim: false })).status, 400);
     assert.equal((await put('Steve', { png: b64(encodePng({ width: 32, height: 32, rgba: Buffer.alloc(32 * 32 * 4) })), slim: false })).status, 400);
     assert.equal((await put('Steve', { png: 42 })).status, 400);
@@ -206,6 +208,19 @@ describe('offline skins in the game', () => {
     const seen = await lookup(uuid, 'mc.example.pl');
     assert.equal(seen.skins, undefined);
     assert.equal(seen.cosmetics[uuid], undefined);
+  });
+
+  it('gives nothing when games on two addresses report the same nick', async () => {
+    const mal = await login('Malwina');
+    app.db.grant(mal.user.id, 'aurora');
+    app.db.setCape(mal.user.id, 'aurora');
+    const uuid = offlineUuid('Kolo');
+    await online(mal.token, 'mc.example.pl');
+    // the real Kolo plays from home, and someone else's game says it is Kolo from elsewhere too
+    await heartbeat(uuid, '192.0.2.40');
+    await heartbeat(uuid, '192.0.2.41');
+    assert.equal((await call('POST', '/v1/mc/link', { token: mal.token, body: { uuid, name: 'Kolo', offline: true }, ip: '192.0.2.41' })).status, 200);
+    assert.equal((await lookup(uuid, 'mc.example.pl')).cosmetics[uuid], undefined);
   });
 
   it('tells the launchers on the server when the skin changes', async () => {

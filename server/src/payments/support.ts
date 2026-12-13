@@ -234,14 +234,24 @@ export function supportRoutes(ctx: SupportContext) {
     return true;
   }
 
+  const DISPUTED = 'płatność zakwestionowana';
+  /** What a payment gave: its own grants, or those of its subscription. */
+  const grantsOf = (p: Payment) => p.kind === 'one_time' ? store.grantsByRef('payment', p.id) : p.subscription ? store.grantsByRef('subscription', p.subscription) : [];
   /** A refund or a chargeback takes back what that payment gave. */
   function takeBack(p: Payment, status: 'refunded' | 'disputed') {
     if (p.status !== 'paid' && p.status !== 'mismatch') return false;
     store.updatePayment(p.id, { status, refundedAt: now() });
     if (status === 'refunded') refunds.refunded(p);
-    const reason = status === 'refunded' ? 'zwrot płatności' : 'płatność zakwestionowana';
-    if (p.kind === 'one_time') for (const g of store.grantsByRef('payment', p.id)) store.revokeGrant(g.id, reason);
-    else if (p.subscription) for (const g of store.grantsByRef('subscription', p.subscription)) store.revokeGrant(g.id, reason);
+    const reason = status === 'refunded' ? 'zwrot płatności' : DISPUTED;
+    for (const g of grantsOf(p)) store.revokeGrant(g.id, reason);
+    return true;
+  }
+
+  /** A chargeback the seller won: the money stayed, so the payment and what it gave come back. */
+  function giveBack(p: Payment) {
+    if (p.status !== 'disputed') return false;
+    store.updatePayment(p.id, { status: 'paid', refundedAt: 0 });
+    for (const g of grantsOf(p)) store.unrevokeGrant(g.id, DISPUTED);
     return true;
   }
 
@@ -338,6 +348,13 @@ export function supportRoutes(ctx: SupportContext) {
         }
         if (event.type === 'charge.refunded') info.note(p.id, { refundedAmount: Number(o.amount_refunded), receiptUrl: String(o.receipt_url ?? ''), method: String(o.payment_method_details?.type ?? '') });
         return { outcome: takeBack(p, event.type === 'charge.refunded' ? 'refunded' : 'disputed') ? 'done' : 'ignored', user: p.user };
+      }
+      case 'charge.dispute.closed': {
+        // a lost one stays as it is (disputed, taken back)
+        if (o.status !== 'won') return { outcome: 'ignored' };
+        const p = store.paymentByIntent('stripe', String(o.payment_intent?.id ?? o.payment_intent ?? ''));
+        if (!p) return { outcome: 'ignored' };
+        return { outcome: giveBack(p) ? 'done' : 'ignored', user: p.user };
       }
       default:
         return { outcome: 'ignored' };

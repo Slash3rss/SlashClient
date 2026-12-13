@@ -110,8 +110,8 @@ export function createCommunities(deps: Deps) {
   const store = new CommunityStore(db.sql);
   const roles = new CommunityRoleStore(db.sql);
   const logos = new LogoStore(db.sql, 'community_logos', 'communities', '/v1/communities');
-  /** More of what anyone may see of a community, from other modules (communityLinks.ts: verified, its game server). */
-  let extras: (c: CommunityRow) => Record<string, unknown> = () => ({});
+  /** More of what anyone may see of communities, from other modules (communityLinks.ts: verified, its game server), by id. */
+  let extras: (list: CommunityRow[]) => Map<string, Record<string, unknown>> = () => new Map();
   // pictures and polls in the chat (communityMedia.ts); its functions below are hoisted
   const media = createCommunityMedia({
     sql: db.sql, dir: deps.media.dir, limits: deps.media.limits, authed, body, fail,
@@ -167,10 +167,6 @@ export function createCommunities(deps: Deps) {
     return { id, handle: u?.handle ?? '', name: u?.name ?? '', avatar: u?.avatar ?? '' };
   };
   const nameOf = (id: string) => db.user(id)?.name || '?';
-  const logoField = (id: string) => {
-    const v = logos.version(id);
-    return v === undefined ? {} : { logo: v };
-  };
   const page = (url: URL, max: number, def: number) => ({
     offset: Math.max(0, Math.min(1_000_000, Number(url.searchParams.get('offset')) || 0)),
     limit: Math.min(max, Math.max(1, Number(url.searchParams.get('limit')) || def)),
@@ -238,11 +234,21 @@ export function createCommunities(deps: Deps) {
     pushMany(new Set([...members, ...invited, ...asked]), { type: 'communities', id: c.id, removed: true });
   }
 
-  /** What anyone may see of a community (the directory, an invite, the public page). */
-  function summary(c: CommunityRow) {
+  /**
+   * The logo and the other modules' fields of a whole list of communities, a query each for all of
+   * them rather than a few per community (the directory's page, the player's lists).
+   */
+  function extrasOf(list: CommunityRow[]) {
+    const versions = logos.versions(list.map((c) => c.id));
+    const more = list.length ? extras(list) : new Map<string, Record<string, unknown>>();
+    return (c: CommunityRow) => ({ ...(versions.has(c.id) ? { logo: versions.get(c.id) } : {}), ...more.get(c.id) });
+  }
+
+  /** What anyone may see of a community (the directory, an invite, the public page); `of` from extrasOf for a list. */
+  function summary(c: CommunityRow, of = extrasOf([c])) {
     return {
       id: c.id, name: c.name, tag: c.tag, slug: c.tag || c.id, description: c.description, visibility: c.visibility, joinMode: c.joinMode,
-      members: c.members, owner: person(c.owner), createdAt: c.createdAt, ...logoField(c.id), ...extras(c),
+      members: c.members, owner: person(c.owner), createdAt: c.createdAt, ...of(c),
     };
   }
 
@@ -262,11 +268,11 @@ export function createCommunities(deps: Deps) {
   }
 
   /** A community as one of its members sees it in their list. */
-  function memberView(c: CommunityRow, m: MemberRow, me: string) {
+  function memberView(c: CommunityRow, m: MemberRow, me: string, of = extrasOf([c])) {
     const a = actorOf(c.id, m);
     const channels = store.channels(c.id).filter((ch) => canRead(a, ch)).map((ch) => channelView(ch, me, a));
     return {
-      ...summary(c), role: m.role, notify: m.notify, onProfile: m.onProfile, joinedAt: m.joinedAt, lastMessageAt: c.lastMessageAt,
+      ...summary(c, of), role: m.role, notify: m.notify, onProfile: m.onProfile, joinedAt: m.joinedAt, lastMessageAt: c.lastMessageAt,
       ...(m.mutedUntil > Date.now() ? { mutedUntil: m.mutedUntil } : {}),
       unread: Math.min(channels.reduce((n, ch) => n + ch.unread, 0), 99), mentions: channels.reduce((n, ch) => n + ch.mentions, 0),
       channels, permissions: { ...permissions(m.role), ...permissionsOf(a) }, encrypted: false,
@@ -278,32 +284,38 @@ export function createCommunities(deps: Deps) {
   }
 
   function mine(me: string) {
+    const joined = store.membershipsOf(me).flatMap((x) => {
+      const c = communityOf(x.id);
+      const m = c && store.member(x.id, me);
+      return c && m ? [{ c, m }] : [];
+    });
+    const invites = store.invitesFor(me).flatMap((i) => {
+      const c = store.community(i.community);
+      return c ? [{ c, i }] : [];
+    });
+    const requests = store.requestsBy(me).flatMap((r) => {
+      const c = store.community(r.community);
+      return c ? [{ c, r }] : [];
+    });
+    const of = extrasOf([...joined, ...invites, ...requests].map((x) => x.c));
     return {
-      communities: store.membershipsOf(me).flatMap((x) => {
-        const c = communityOf(x.id);
-        const m = c && store.member(x.id, me);
-        return c && m ? [memberView(c, m, me)] : [];
-      }),
-      invites: store.invitesFor(me).flatMap((i) => {
-        const c = store.community(i.community);
-        return c ? [{ community: summary(c), by: person(i.by), at: i.at }] : [];
-      }),
-      requests: store.requestsBy(me).flatMap((r) => {
-        const c = store.community(r.community);
-        return c ? [{ community: summary(c), at: r.at }] : [];
-      }),
+      communities: joined.map(({ c, m }) => memberView(c, m, me, of)),
+      invites: invites.map(({ c, i }) => ({ community: summary(c, of), by: person(i.by), at: i.at })),
+      requests: requests.map(({ c, r }) => ({ community: summary(c, of), at: r.at })),
       limits: { members: L.members, perPlayer: L.perPlayer, owned: L.owned, message: L.message, description: L.description, ...mediaLimits() },
     };
   }
 
   /** How I may get in: already a member, invited, open, by request, only by invite, banned, or it is full. */
-  function joinState(c: CommunityRow, me: string): 'member' | 'invited' | 'open' | 'request' | 'requested' | 'invite' | 'banned' | 'full' {
-    if (store.member(c.id, me)) return 'member';
-    if (store.isBanned(c.id, me)) return 'banned';
-    if (store.hasInvite(c.id, me)) return 'invited';
+  /** `known`: the player's ties to it from `store.ties`, for a list (no queries then). */
+  function joinState(c: CommunityRow, me: string, known?: Set<string>): 'member' | 'invited' | 'open' | 'request' | 'requested' | 'invite' | 'banned' | 'full' {
+    const is = (tie: 'member' | 'banned' | 'invited' | 'requested', ask: () => unknown) => known ? known.has(tie) : !!ask();
+    if (is('member', () => store.member(c.id, me))) return 'member';
+    if (is('banned', () => store.isBanned(c.id, me))) return 'banned';
+    if (is('invited', () => store.hasInvite(c.id, me))) return 'invited';
     if (c.members >= L.members) return 'full';
     if (c.visibility === 'private') return 'invite';
-    if (store.hasRequest(c.id, me)) return 'requested';
+    if (is('requested', () => store.hasRequest(c.id, me))) return 'requested';
     return c.joinMode;
   }
 
@@ -478,7 +490,9 @@ export function createCommunities(deps: Deps) {
       const me = authed(req);
       const { offset, limit } = page(url, 50, 20);
       const { list, total } = store.directory(query(url), offset, limit);
-      return { communities: list.map((c) => ({ ...summary(c), state: joinState(c, me) })), total, offset };
+      const of = extrasOf(list);
+      const known = store.ties(me, list.map((c) => c.id));
+      return { communities: list.map((c) => ({ ...summary(c, of), state: joinState(c, me, known.get(c.id) ?? new Set()) })), total, offset };
     }],
     // the public page's data (no sign-in): public communities only
     ['GET', /^\/v1\/public\/communities\/([\w-]{1,32})$/, (req, [slug]) => {
@@ -611,8 +625,9 @@ export function createCommunities(deps: Deps) {
     }],
     ['POST', route(`/${ID}/members/${USER}/role`), async (req, [id, user]) => {
       const me = authed(req);
-      const { c, m } = membership(id, me);
+      // the body first: nothing may change between the checks and the write (another request meanwhile)
       const { role } = await body(req);
+      const { c, m } = membership(id, me);
       if (!ROLES.includes(role as CommunityRole)) fail(400, 'bad_request');
       const t = targetOf(c, user);
       if (!may(m.role, 'setRole', t.role, role as CommunityRole)) fail(403, 'not_allowed');
@@ -643,8 +658,9 @@ export function createCommunities(deps: Deps) {
     // the owner hands it over and stays on as an admin
     ['POST', route(`/${ID}/owner`), async (req, [id]) => {
       const me = authed(req);
-      const { c, m } = membership(id, me);
+      // the body first: two transfers at once must not both pass the owner's check
       const { user } = await body(req);
+      const { c, m } = membership(id, me);
       const t = typeof user === 'string' ? store.member(id, user) : undefined;
       if (!t) fail(404, 'not_found');
       if (!may(m.role, 'transfer', t!.role)) fail(403, 'not_allowed');
@@ -670,6 +686,8 @@ export function createCommunities(deps: Deps) {
       if (!allowed(actorOf(id, m), 'invite')) fail(403, 'not_allowed');
       const other = userFrom(await body(req));
       if (other.id === me) fail(400, 'self');
+      // they blocked us: no invite reaches them, as with a friend request
+      if (db.isBlocked(other.id, me)) fail(403, 'blocked');
       if (store.member(id, other.id)) fail(409, 'already_member');
       if (store.isBanned(id, other.id)) fail(409, 'banned_user');
       if (store.sentInvites(id).length >= L.invites) fail(400, 'too_many');
@@ -822,6 +840,8 @@ export function createCommunities(deps: Deps) {
     // `replyTo`: a message of the same channel this one answers (its author hears of it as of a mention)
     ['POST', route(`/${ID}/channels/${ID}/messages`), async (req, [id, ch]) => {
       const me = authed(req);
+      // the body first: messages sent at once must not all pass slow mode or a mute given meanwhile
+      const raw = await body(req);
       const { c, m } = membership(id, me);
       const a = actorOf(id, m);
       const channel = readable(id, ch, a);
@@ -830,7 +850,6 @@ export function createCommunities(deps: Deps) {
       const now = Date.now();
       const next = nextPostAt(channel, me, m.role, now);
       if (next) fail(429, 'slow_mode', Math.ceil((next - now) / 1000));
-      const raw = await body(req);
       let replyTo: MessageRow | undefined;
       if (raw.replyTo !== undefined && raw.replyTo !== null) {
         if (typeof raw.replyTo !== 'number' || !Number.isSafeInteger(raw.replyTo)) fail(400, 'bad_request');
@@ -860,15 +879,18 @@ export function createCommunities(deps: Deps) {
     }],
     ['POST', route(`/${ID}/channels/${ID}/messages/${MID}/edit`), async (req, [id, ch, raw]) => {
       const me = authed(req);
+      const text = cleanText((await body(req)).text);
       const { m } = membership(id, me);
       if (m.mutedUntil > Date.now()) fail(403, 'community_muted');
       deps.limitEdits(me);
       const old = store.message(id, Number(raw));
       if (!old || old.channel !== ch) fail(404, 'not_found');
-      const channel = readable(id, ch, actorOf(id, m));
+      const a = actorOf(id, m);
+      const channel = readable(id, ch, a);
+      // a channel made read-only since: no more changes there either
+      if (!canPost(a, channel)) fail(403, 'read_only_channel');
       const refusal = editRefusal({ ...old!, deleted: !!old!.deletedAt }, me, media.special(old!.id) || looksLikeGif(old!.text), Date.now(), editWindow());
       if (refusal) fail(...refusal);
-      const text = cleanText((await body(req)).text);
       // a text does not become a GIF by editing (its addresses were never checked)
       if (looksLikeGif(text)) fail(400, 'not_editable');
       store.editMessage(old!.id, text, mentionsIn(id, text, channel));
@@ -1030,7 +1052,9 @@ export function createCommunities(deps: Deps) {
     // -- the site's admins (moderation) --
     ['GET', /^\/v1\/admin\/communities$/, (req, _p, url) => {
       deps.admin(req);
-      return { communities: store.all(query(url)).map((c) => ({ ...c, slug: c.tag || c.id, ...logoField(c.id), ...extras(c) })), limits: L };
+      const list = store.all(query(url));
+      const of = extrasOf(list);
+      return { communities: list.map((c) => ({ ...c, slug: c.tag || c.id, ...of(c) })), limits: L };
     }],
     ['GET', /^\/v1\/admin\/communities\/reports$/, (req) => {
       deps.admin(req);

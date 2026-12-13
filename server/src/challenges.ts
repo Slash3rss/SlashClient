@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type http from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
-import { ICONS, SPRAY_COUNT_GAP_MS, DAY_MIN_SECONDS, serverRule } from './achievements.ts';
+import { ICONS, SPRAY_COUNT_GAP_MS, DAY_MIN_SECONDS, TICK_BATCH, breather, serverRule } from './achievements.ts';
 import { inTransaction, type Wallet } from './economy.ts';
 import type { SettingDef, SettingValue } from './settings.ts';
 
@@ -484,8 +484,8 @@ export function createChallenges(deps: Deps) {
     for (const key of keys(now)) store.add(uuid, key, counter, n);
   }
 
-  /** Once per tick (achievements.ts): the play time of everyone in a game. */
-  function played(credits: Map<string, PlayCredit>, now = Date.now()) {
+  /** Once per tick (achievements.ts): the play time of everyone in a game, in batches like the tick. */
+  async function played(credits: Map<string, PlayCredit>, now = Date.now()) {
     if (!on()) return;
     const today = localDay(now);
     if (prunedOn !== today) {
@@ -494,7 +494,9 @@ export function createChallenges(deps: Deps) {
     }
     const [daily, weekly] = keys(now);
     const rules = [...new Set(registry.all().filter((c) => c.enabled && c.metric === 'server_minutes' && c.server).map((c) => c.server!))];
+    let n = 0;
     for (const [uuid, p] of credits) {
+      if (++n % TICK_BATCH === 0) await breather();
       if (p.seconds > 0) {
         const { before, after } = store.add(uuid, daily, 'play_minutes', p.seconds);
         store.add(uuid, weekly, 'play_minutes', p.seconds);

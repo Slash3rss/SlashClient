@@ -173,6 +173,10 @@ describe('communities over HTTP', () => {
     assert.equal((await call('POST', `/v1/communities/${asked.id}/join`, p.token)).body.error, 'already_requested');
     await ws.waitFor((e) => e.type === 'community' && e.request);
     assert.equal((await call('GET', '/v1/communities/mine', p.token)).body.requests.length, 1);
+    // the directory's page knows it too (its ties are read for the whole page at once)
+    const states = (await call('GET', '/v1/communities/discover?q=', p.token)).body.communities;
+    assert.equal(states.find((c: any) => c.id === open.id).state, 'member');
+    assert.equal(states.find((c: any) => c.id === asked.id).state, 'requested');
     const reqs = (await call('GET', `/v1/communities/${asked.id}/requests`, owner.token)).body.requests;
     assert.deepEqual(reqs.map((r: any) => r.id), [p.user.id]);
     assert.equal((await call('GET', `/v1/communities/${asked.id}/requests`, p.token)).status, 404);
@@ -225,7 +229,10 @@ describe('communities over HTTP', () => {
     assert.equal((await call('POST', `/v1/communities/${c.id}/invites`, member.token, { handle: stranger.user.handle })).status, 403);
     assert.equal((await call('DELETE', `/v1/communities/${c.id}/members/${mod.user.id}`, member.token)).status, 403);
     assert.equal((await call('POST', `/v1/communities/${c.id}/settings`, member.token, { name: 'Nowa nazwa' })).status, 403);
-    // a moderator: invites and mutes members, but not admins, and no bans or roles
+    // a moderator: invites and mutes members, but not admins, and no bans or roles (nor invites who blocked them)
+    app.db.block(stranger.user.id, mod.user.id);
+    assert.equal((await call('POST', `/v1/communities/${c.id}/invites`, mod.token, { handle: stranger.user.handle })).body.error, 'blocked');
+    app.db.unblock(stranger.user.id, mod.user.id);
     assert.equal((await call('POST', `/v1/communities/${c.id}/invites`, mod.token, { handle: stranger.user.handle })).status, 200);
     assert.equal((await call('POST', `/v1/communities/${c.id}/members/${member.user.id}/mute`, mod.token, { minutes: 10 })).status, 200);
     assert.equal((await call('POST', `/v1/communities/${c.id}/members/${admin.user.id}/mute`, mod.token, { minutes: 10 })).status, 403);
@@ -304,7 +311,11 @@ describe('communities over HTTP', () => {
     // announcements: only admins and the owner write
     assert.equal((await post(c, c.news, member, 'ogłaszam')).body.error, 'read_only_channel');
     assert.equal((await post(c, c.news, mod, 'ogłaszam')).body.error, 'read_only_channel');
-    assert.equal((await post(c, c.news, admin, 'Turniej w sobotę')).status, 200);
+    const news = (await post(c, c.news, admin, 'Turniej w sobotę')).body.message;
+    // nor do they edit there once no longer an admin
+    await call('POST', `/v1/communities/${c.id}/members/${admin.user.id}/role`, owner.token, { role: 'moderator' });
+    assert.equal((await call('POST', `/v1/communities/${c.id}/channels/${c.news}/messages/${news.id}/edit`, admin.token, { text: 'Turniej w niedzielę' })).body.error, 'read_only_channel');
+    await call('POST', `/v1/communities/${c.id}/members/${admin.user.id}/role`, owner.token, { role: 'admin' });
     // pages of history, and a newcomer sees what came before (not end-to-end encrypted: a forum)
     for (let i = 0; i < 3; i++) await post(c, c.general, member, `wiadomość ${i}`);
     const page1 = (await call('GET', `/v1/communities/${c.id}/channels/${c.general}/messages?limit=2`, mod.token)).body;

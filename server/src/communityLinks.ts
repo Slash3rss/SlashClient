@@ -131,9 +131,16 @@ CREATE TABLE IF NOT EXISTS community_extras (community_id TEXT PRIMARY KEY REFER
   // ---------- verified, the game server ----------
 
   extras(community: string): { verified: boolean; server: string; serverVersion: string } {
-    const r = this.sql.prepare('SELECT verified, server, server_version AS serverVersion FROM community_extras WHERE community_id = ?').get(community) as
-      { verified: number; server: string; serverVersion: string } | undefined;
-    return { verified: !!r?.verified, server: r?.server ?? '', serverVersion: r?.serverVersion ?? '' };
+    return this.extrasOf([community]).get(community) ?? { verified: false, server: '', serverVersion: '' };
+  }
+
+  /** Those of a page of communities in one query; the ones with none set are left out. */
+  extrasOf(communities: string[]): Map<string, { verified: boolean; server: string; serverVersion: string }> {
+    const ids = [...new Set(communities)];
+    if (!ids.length) return new Map();
+    const rows = this.sql.prepare(`SELECT community_id AS id, verified, server, server_version AS serverVersion FROM community_extras WHERE community_id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as { id: string; verified: number; server: string; serverVersion: string }[];
+    return new Map(rows.map((r) => [r.id, { verified: !!r.verified, server: r.server, serverVersion: r.serverVersion }]));
   }
 
   setVerified(community: string, verified: boolean, by: string, now = Date.now()) {
@@ -185,12 +192,15 @@ export function createCommunityLinks(deps: Deps) {
   const urlOf = (code: string) => `${deps.publicUrl.replace(/\/+$/, '')}/c/${code}`;
 
   // every summary (lists, the directory, the public page) says whether it is verified and where its members play
-  communities.extend((c: CommunityRow) => {
-    const x = links.extras(c.id);
-    return {
-      ...(x.verified ? { verified: true } : {}),
-      ...(x.server ? { server: { address: x.server, ...(x.serverVersion ? { version: x.serverVersion } : {}), playing: deps.playingOn(store.memberSet(c.id), serverKeyOf(x.server)) } } : {}),
-    };
+  communities.extend((list: CommunityRow[]) => {
+    const all = links.extrasOf(list.map((c) => c.id));
+    return new Map(list.map((c) => {
+      const x = all.get(c.id);
+      return [c.id, x ? {
+        ...(x.verified ? { verified: true } : {}),
+        ...(x.server ? { server: { address: x.server, ...(x.serverVersion ? { version: x.serverVersion } : {}), playing: deps.playingOn(store.memberSet(c.id), serverKeyOf(x.server)) } } : {}),
+      } : {}];
+    }));
   });
 
   /** A member who may manage the links (or the server), and the community; 404 or 403 otherwise. */

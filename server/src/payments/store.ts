@@ -369,6 +369,11 @@ CREATE TABLE IF NOT EXISTS support_prefs (user TEXT PRIMARY KEY, wall INTEGER NO
     this.sql.prepare('UPDATE support_grants SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked_at = 0').run(this.now(), reason, id);
   }
 
+  /** Gives back a grant taken for this reason (one taken by hand for another stays taken). */
+  unrevokeGrant(id: number, reason: string) {
+    this.sql.prepare("UPDATE support_grants SET revoked_at = 0, revoked_reason = '' WHERE id = ? AND revoked_at != 0 AND revoked_reason = ?").run(id, reason);
+  }
+
   /** Accounts with any grant, newest first (the admin's list of supporters). */
   grantedUsers(limit: number): string[] {
     return (this.sql.prepare('SELECT user, MAX(created_at) AS last FROM support_grants GROUP BY user ORDER BY last DESC LIMIT ?').all(limit) as { user: string }[]).map((r) => r.user);

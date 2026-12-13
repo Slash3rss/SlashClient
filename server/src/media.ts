@@ -468,12 +468,14 @@ export function mediaRoutes(ctx: MediaContext) {
 
   const removeFiles = (m: { id: string; kind: MediaKind; store: string }) => storage.remove(m.store, keysOf(m.id, m.kind));
 
+  /** Uploads of an account being stored right now (their bytes each): they count towards its limits until saved. */
+  const uploading = new Map<string, { bytes: number }[]>();
+
   const routes: [string, RegExp, Handler][] = [
     ['POST', /^\/v1\/media$/, async (req, _p, url) => {
       const me = ctx.authed(req);
       ctx.limitUploads(`media:${me}`);
-      const mine = store.ofOwner(me);
-      if (mine.length >= limitsOf(me).maxActive) {
+      if (store.ofOwner(me).length >= limitsOf(me).maxActive) {
         req.resume();
         ctx.fail(409, 'media_limit');
       }
@@ -482,7 +484,11 @@ export function mediaRoutes(ctx: MediaContext) {
       if (!info) ctx.fail(400, 'bad_media');
       if (data.length > (info.kind === 'image' ? limits.imageBytes : limits.clipBytes)) ctx.fail(413, 'too_large');
       if (!info.width || !info.height || info.width > MAX_SIDE || info.height > MAX_SIDE) ctx.fail(400, 'bad_media');
-      if (mine.reduce((sum, m) => sum + m.size, 0) + data.length > limitsOf(me).quotaBytes) ctx.fail(409, 'media_quota');
+      // checked again now that the file is here, with the uploads sent at once and still being stored
+      const mine = store.ofOwner(me);
+      const others = uploading.get(me) ?? [];
+      if (mine.length + others.length >= limitsOf(me).maxActive) ctx.fail(409, 'media_limit');
+      if (mine.reduce((sum, m) => sum + m.size, 0) + others.reduce((sum, o) => sum + o.bytes, 0) + data.length > limitsOf(me).quotaBytes) ctx.fail(409, 'media_quota');
       let id: string;
       do id = randomBytes(8).toString('base64url').replace(/[-_]/g, '').padEnd(10, 'x').slice(0, 10);
       while (store.exists(id));
@@ -490,11 +496,19 @@ export function mediaRoutes(ctx: MediaContext) {
       // on a backend with room (storage.ts); the row is saved before that room is let go
       const objects = [{ key: `media/${id}`, data, type: info.type }];
       if (info.poster) objects.push({ key: `media/${id}.poster.jpg`, data: info.poster, type: 'image/jpeg' });
-      await storage.place(objects, (where) => store.add({
-        id, owner: me, kind: info.kind, type: info.type, size: data.length, width: info.width, height: info.height, frames: info.frames,
-        durationMs: info.durationMs, title: cleanTitle(url.searchParams.get('title')), createdAt: now, expiresAt: now + limits.days * 86_400_000,
-        store: where, posterSize: info.poster?.length ?? 0,
-      }));
+      const upload = { bytes: data.length };
+      uploading.set(me, [...others, upload]);
+      try {
+        await storage.place(objects, (where) => store.add({
+          id, owner: me, kind: info.kind, type: info.type, size: data.length, width: info.width, height: info.height, frames: info.frames,
+          durationMs: info.durationMs, title: cleanTitle(url.searchParams.get('title')), createdAt: now, expiresAt: now + limits.days * 86_400_000,
+          store: where, posterSize: info.poster?.length ?? 0,
+        }));
+      } finally {
+        const left = (uploading.get(me) ?? []).filter((o) => o !== upload);
+        if (left.length) uploading.set(me, left);
+        else uploading.delete(me);
+      }
       return { media: view(store.get(id)!) };
     }],
     // the player's own links, with what is left of the quota
