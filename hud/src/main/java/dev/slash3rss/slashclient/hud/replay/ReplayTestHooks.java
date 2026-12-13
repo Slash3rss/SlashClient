@@ -37,6 +37,26 @@ public final class ReplayTestHooks {
 		if (p != null) p.setYRot(p.getYRot() + degrees);
 	}
 
+	/** Frames of half the size into the buffer, as if the window was made smaller while recording. */
+	public static void addSmallFrames(int count) {
+		var all = Clips.recent(600);
+		if (all.isEmpty()) return;
+		int w = Math.max(2, all.get(all.size() - 1).width() / 2), h = Math.max(2, all.get(all.size() - 1).height() / 2);
+		var image = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) image.setRGB(x, y, (x * 255 / w) << 16 | (y * 255 / h) << 8 | 0x80);
+		try {
+			for (int i = 0; i < count; i++) Clips.keep(image, w, h, System.nanoTime());
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	/** See ReplayScreen.shownSizes; "none" when the viewer is not open. */
+	public static String shownSizes() {
+		ReplayScreen s = screen();
+		return s == null ? "none" : s.shownSizes();
+	}
+
 	public static void open() {
 		Replay.open(Minecraft.getInstance());
 	}

@@ -123,6 +123,29 @@ public class GameReplay implements FabricClientGameTest {
 			if (Integer.parseInt(later.split(" ")[0]) <= closedAt && Integer.parseInt(later.split(" ")[0]) < 400)
 				throw new AssertionError("Recording did not go on after the replay closed: " + closedAt + " -> " + later);
 
+			// the window made smaller while recording: the viewer takes only the frames of the new size (Clips.recent), shown at their size
+			context.runOnClient(mc -> {
+				ReplayTestHooks.addSmallFrames(15);
+				ReplayTestHooks.open();
+			});
+			context.waitTicks(5);
+			boolean sawSmall = false;
+			for (double at : new double[] { 0.05, 0.97, 0.985, 1.0, 0.05 }) {
+				context.runOnClient(mc -> ReplayTestHooks.seek(at));
+				waitShown(context);
+				String sizes = context.computeOnClient(mc -> ReplayTestHooks.shownSizes());
+				System.out.println("SlashClient replay smaller window at " + at + ": " + sizes + " (" + context.computeOnClient(mc -> ReplayTestHooks.state()) + ")");
+				String[] two = sizes.split(" ");
+				if (two.length != 2 || !two[0].equals(two[1])) throw new AssertionError("A frame shown in a texture of another size: " + sizes + " at " + at);
+				int frameW = Integer.parseInt(two[1].split("x")[0]);
+				int fullW = Integer.parseInt(buffer.split(" ")[3].split("x")[0]);
+				if (frameW < fullW) sawSmall = true;
+				if (at == 1.0) context.takeScreenshot("replay-smaller-window");
+			}
+			if (!sawSmall) throw new AssertionError("The smaller frames were never shown");
+			context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
+			context.waitTicks(5);
+
 			// the settings card
 			context.runOnClient(mc -> ReplayTestHooks.settingsCard());
 			context.waitTicks(10);

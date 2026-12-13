@@ -273,7 +273,7 @@ public final class Clips {
 	}
 
 	/** The squeezed frame into the buffer, the oldest beyond the seconds kept dropped. */
-	private static void keep(BufferedImage rgb, int w, int h, long at) throws java.io.IOException {
+	static void keep(BufferedImage rgb, int w, int h, long at) throws java.io.IOException {
 		byte[] jpeg = jpeg(rgb);
 		long keep = Math.max(SlashHud.config.clips ? SlashHud.config.clipSeconds : 0, Replay.seconds()) * 1_000_000_000L;
 		synchronized (frames) {
