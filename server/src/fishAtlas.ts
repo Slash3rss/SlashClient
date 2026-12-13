@@ -19,9 +19,10 @@ export const FISH_ATLAS_SETTING_DEFS: SettingDef[] = ([
   { key: 'fishAtlas.uploadsPerMinute', label: 'Wysyłki atlasu na minutę', labelEn: 'Atlas uploads per minute', description: 'Na konto: gra wysyła atlas po zmianie, najwyżej co kilka minut (duży atlas w kilku częściach).', type: 'int', default: 12, min: 1, max: 600, unit: '/min' },
   { key: 'fishAtlas.maxCatches', label: 'Najwięcej połowów w jednej wysyłce', labelEn: 'Most catches per upload', description: 'Reszta jest pomijana (gra i tak wysyła je w częściach).', type: 'int', default: 200, min: 1, max: 2000 },
   { key: 'fishAtlas.keepPerSpecies', label: 'Połowy gracza na gatunek', labelEn: 'Catches kept per player and species', description: 'Starsze połowy gracza danego gatunku ponad tę liczbę są usuwane.', type: 'int', default: 500, min: 10, max: 100_000 },
+  { key: 'fishAtlas.maxSpecies', label: 'Gatunki gracza', labelEn: 'Species per player', description: 'Nowe gatunki (i ich połowy) ponad tę liczbę są pomijane; te, które gracz już ma, dalej się aktualizują.', descriptionEn: 'New species (and their catches) past this number are skipped; the ones the player already has keep updating.', type: 'int', default: 300, min: 10, max: 10_000 },
 ] as Omit<SettingDef, 'category'>[]).map((d) => ({ ...d, category: 'fishAtlas' as const }));
 
-export interface FishAtlasSettings { enabled: boolean; maxCatches: number; keepPerSpecies: number }
+export interface FishAtlasSettings { enabled: boolean; maxCatches: number; keepPerSpecies: number; maxSpecies: number }
 
 export interface SpeciesSummary { key: string; name: string; caught: number; recordGrams: number; recordSize: string; recordPrice: number; maxGrams: number; fact: string }
 export interface FishCatch { species: string; at: number; grams: number; size: string; quality: string; price: number }
@@ -85,17 +86,24 @@ CREATE INDEX IF NOT EXISTS fish_catches_species ON fish_catches (species, grams)
   }
 
   /** The player's summaries in place of the old ones, and their new catches (ones already there stay). */
-  save(uuid: string, upload: ReturnType<typeof cleanUpload>, keepPerSpecies: number, now = Date.now()) {
+  save(uuid: string, upload: ReturnType<typeof cleanUpload>, { keepPerSpecies, maxSpecies }: Pick<FishAtlasSettings, 'keepPerSpecies' | 'maxSpecies'>, now = Date.now()) {
     this.sql.exec('BEGIN');
     try {
+      // a game sending made-up species would grow the tables without end: past the limit only the ones it has are kept
+      const known = new Set((this.sql.prepare('SELECT species FROM fish_atlas WHERE uuid = ? UNION SELECT species FROM fish_catches WHERE uuid = ?')
+        .all(uuid, uuid) as { species: string }[]).map((r) => r.species));
+      const fits = (species: string) => {
+        if (!known.has(species) && known.size < maxSpecies) known.add(species);
+        return known.has(species);
+      };
       const put = this.sql.prepare(`INSERT INTO fish_atlas (uuid, species, name, caught, record_grams, record_size, record_price, max_grams, fact, at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid, species) DO UPDATE SET name = excluded.name, caught = excluded.caught,
         record_grams = excluded.record_grams, record_size = excluded.record_size, record_price = excluded.record_price,
         max_grams = excluded.max_grams, fact = excluded.fact, at = excluded.at`);
-      for (const f of upload.species) put.run(uuid, f.key, f.name, f.caught, f.recordGrams, f.recordSize, f.recordPrice, f.maxGrams, f.fact, now);
+      for (const f of upload.species) if (fits(f.key)) put.run(uuid, f.key, f.name, f.caught, f.recordGrams, f.recordSize, f.recordPrice, f.maxGrams, f.fact, now);
       const add = this.sql.prepare('INSERT OR IGNORE INTO fish_catches (uuid, species, at, grams, size, quality, price) VALUES (?, ?, ?, ?, ?, ?, ?)');
       let added = 0;
-      for (const c of upload.catches) added += Number(add.run(uuid, c.species, c.at, c.grams, c.size, c.quality, c.price).changes);
+      for (const c of upload.catches) if (fits(c.species)) added += Number(add.run(uuid, c.species, c.at, c.grams, c.size, c.quality, c.price).changes);
       const trim = this.sql.prepare(`DELETE FROM fish_catches WHERE uuid = ? AND species = ? AND at NOT IN
         (SELECT at FROM fish_catches WHERE uuid = ? AND species = ? ORDER BY at DESC LIMIT ?)`);
       for (const species of new Set(upload.catches.map((c) => c.species))) trim.run(uuid, species, uuid, species, keepPerSpecies);
@@ -202,7 +210,7 @@ export function fishAtlasRoutes(deps: Deps) {
       if (!s.enabled) return { enabled: false };
       limitUploads(me);
       const upload = cleanUpload(await body(req), s);
-      const added = store.save(me, upload, s.keepPerSpecies);
+      const added = store.save(me, upload, s);
       return { enabled: true, species: upload.species.length, catches: added };
     }],
     ['GET', /^\/v1\/admin\/fish-atlas$/, (req) => {

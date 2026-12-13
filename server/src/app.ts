@@ -1081,7 +1081,7 @@ export function createApp(cfg: Config) {
   // the SkyUp fish atlases from the game, seen only in the admin panel (fishAtlas.ts)
   const fishAtlas = fishAtlasRoutes({
     sql: db.sql, authed, admin, body,
-    settings: () => ({ enabled: settings.bool('fishAtlas.enabled'), maxCatches: settings.num('fishAtlas.maxCatches'), keepPerSpecies: settings.num('fishAtlas.keepPerSpecies') }),
+    settings: () => ({ enabled: settings.bool('fishAtlas.enabled'), maxCatches: settings.num('fishAtlas.maxCatches'), keepPerSpecies: settings.num('fishAtlas.keepPerSpecies'), maxSpecies: settings.num('fishAtlas.maxSpecies') }),
     limitUploads: limiter('fishAtlas.uploadsPerMinute'),
     fail: (status, code) => {
       throw new HttpError(status, code);

@@ -112,6 +112,23 @@ describe('fish atlas', () => {
     app.settings.set({ 'fishAtlas.keepPerSpecies': 500 }, 'test');
   });
 
+  it('takes no new species past the limit, but still updates the ones there', async () => {
+    app.settings.set({ 'fishAtlas.maxSpecies': 10 }, 'test');
+    const ola = await login('Ola');
+    const fish = (n: number) => ({ ...PIKE, key: `ryba${n}`, name: `Ryba ${n}` });
+    const res = await call('POST', '/v1/mc/fish-atlas', ola.token, {
+      species: Array.from({ length: 12 }, (_, i) => fish(i)),
+      catches: [{ ...pike(NOON, 500), species: 'ryba0' }, { ...pike(NOON, 500), species: 'ryba11' }, { ...pike(NOON, 500), species: 'nowa' }],
+    });
+    assert.equal(res.body.catches, 1);
+    await call('POST', '/v1/mc/fish-atlas', ola.token, { species: [{ ...fish(3), caught: 99 }] });
+    const keys = (await call('GET', '/v1/admin/fish-atlas', szef.token)).body.species.map((s: any) => s.key);
+    assert.ok(keys.includes('ryba9') && !keys.includes('ryba10') && !keys.includes('nowa'), keys.join());
+    const ryba3 = (await call('GET', '/v1/admin/fish-atlas/ryba3', szef.token)).body;
+    assert.equal(ryba3.players.find((p: any) => p.handle === 'Ola').caught, 99);
+    app.settings.set({ 'fishAtlas.maxSpecies': 300 }, 'test');
+  });
+
   it('tells the game to stop when switched off, and limits uploads', async () => {
     app.settings.set({ 'fishAtlas.enabled': false }, 'test');
     assert.deepEqual((await call('POST', '/v1/mc/fish-atlas', ala.token, { species: [PIKE] })).body, { enabled: false });
