@@ -1110,6 +1110,7 @@ const EN: Record<string, string> = {
   'Twój nick to teraz @{0}.': 'Your nick is now @{0}.',
   'Kolejna zmiana od {0}': 'Next change from {0}',
   'Tamto konto ma zrzuty, klipy, zdjęcia w czacie albo profile w chmurze. Zaloguj się na nie i najpierw je usuń albo podepnij tam inny sposób logowania.': 'That account has screenshots, clips, chat pictures or cloud profiles. Sign in to it and delete them first, or link another way to sign in there.',
+  'Tamto konto ma aktywne wsparcie miesięczne. Zaloguj się na nie i najpierw anuluj subskrypcję albo podepnij tam inny sposób logowania.': 'That account has an active monthly support subscription. Sign in to it and cancel the subscription first, or link another way to sign in there.',
   'Tamto konto jest zablokowane, więc tego logowania nie da się przenieść.': 'That account is banned, so this login cannot be moved.',
   'Tamto konto jest adminem z konfiguracji serwera, więc tego logowania nie da się przenieść.': 'That account is an admin by the server\'s configuration, so this login cannot be moved.',
   'Konto @{0}: {1} znajomych': 'Account @{0}: {1} friends',

@@ -12,6 +12,7 @@ const ERRORS = {
   handle_reserved: () => 'Ten nick należy do admina z konfiguracji serwera (ADMIN_HANDLES).',
   config_admin: () => 'To admin z konfiguracji serwera (ADMIN_HANDLES): tego nie można zmienić w panelu.',
   self: () => 'Tego nie zrobisz na własnym koncie.',
+  has_subscription: () => 'To konto ma aktywne wsparcie miesięczne: najpierw anuluj subskrypcję (u dostawcy płatności), bo inaczej płatności szłyby dalej.',
   last_provider: () => 'To jedyny sposób logowania: po odłączeniu nikt nie otworzyłby konta.',
   bad_cape: (d) => `Gracz nie ma peleryny ${d.item ?? ''} (nie kupił jej, nie dostał ani nie jest darmowa).`,
   bad_item: (d) => `Gracz nie może założyć ${d.item ?? 'tego przedmiotu'} (nie ma go ani nie jest darmowy).`,

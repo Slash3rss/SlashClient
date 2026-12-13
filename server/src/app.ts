@@ -303,6 +303,11 @@ export function createApp(cfg: Config) {
     return media.ofOwner(uuid).length || cloud.list(uuid).length || images.ofOwner(uuid, 1).some((i) => i.removedAt === null) ? 'move_has_files' : '';
   }
 
+  /** A monthly support the provider keeps charging: removing the account would not stop it (nothing cancels it then). */
+  function hasSubscription(uuid: string): boolean {
+    return support.store.subscriptionsOf(uuid).some((s) => ['active', 'trialing', 'past_due'].includes(s.status));
+  }
+
   /** What the player sees before moving a login: the other account, and whether it goes (its only login) or stays. */
   function moveOffer(ticket: string, provider: ProviderId, from: string) {
     const other = db.user(from)!;
@@ -311,7 +316,7 @@ export function createApp(cfg: Config) {
       ticket, provider, handle: other.handle, name: other.name, friends: db.friends(from).length,
       minecraft: db.minecraftAccounts(from).map((m) => m.name), removes,
       // a banned account keeps its logins (its ban stays where the admin put it)
-      blocked: configAdmins.has(other.handle.toLowerCase()) ? 'config_admin' : other.banned ? 'move_banned' : removes ? filesKeepAccount(from) : '',
+      blocked: configAdmins.has(other.handle.toLowerCase()) ? 'config_admin' : other.banned ? 'move_banned' : removes ? filesKeepAccount(from) || (hasSubscription(from) ? 'move_has_support' : '') : '',
     };
   }
 
@@ -2169,7 +2174,11 @@ export function createApp(cfg: Config) {
     ...accounts.routes,
     ...adminRoutes({
       db, admin, body, kick, configAdmins, cosmeticsChanged, supporterLevel: (id) => support.cosmeticsLevel(id), badge: wearOf,
-      deleteAccount: (id, by) => accounts.remove(id, by),
+      deleteAccount: (id, by) => {
+        // the provider would go on charging a deleted account: the admin cancels the subscription first
+        if (hasSubscription(id)) throw new HttpError(409, 'has_subscription');
+        return accounts.remove(id, by);
+      },
       setRank: (id, rank, by) => ranks.setOnly(id, rank, by),
       ranksOf: (id) => {
         const u = db.user(id);
