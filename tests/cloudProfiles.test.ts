@@ -83,9 +83,27 @@ describe('profiles on the account: local changes and links', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  it('saves links set at the same moment and keeps an unreadable file aside', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-links-'));
+    const file = path.join(dir, 'cloud-profiles.json');
+    const links = new CloudLinks(file);
+    await Promise.all(['p1', 'p2', 'p3', 'p4'].map((id, i) => links.set(id, link(i))));
+    assert.deepEqual(Object.keys(await new CloudLinks(file).all()).sort(), ['p1', 'p2', 'p3', 'p4']);
+    assert.deepEqual(await fs.readdir(dir), ['cloud-profiles.json']);
+
+    await fs.writeFile(file, '{ "p1": { broken');
+    const broken = new CloudLinks(file);
+    assert.deepEqual(await broken.all(), {});
+    await broken.set('p5', link(1));
+    const kept = (await fs.readdir(dir)).find((n) => n.startsWith('cloud-profiles.json.broken-'));
+    assert.ok(kept);
+    assert.equal(await fs.readFile(path.join(dir, kept), 'utf8'), '{ "p1": { broken');
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
   it('replaces mods and configs with the account copy and takes its settings', async () => {
     const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-restore-'));
-    for (const [rel, text] of [['mods/deleted-elsewhere.jar', 'x'], ['config/old.json', '{}'], ['saves/World/level.dat', 'w'], ['resourcepacks/mine.zip', 'r']]) {
+    for (const [rel, text] of [['mods/deleted-elsewhere.jar', 'x'], ['config/old.json', '{}'], ['saves/World/level.dat', 'w'], ['resourcepacks/mine.zip', 'r'], ['.slashclient/modpack-files.json', '["mods/pack.jar"]']]) {
       await fs.mkdir(path.dirname(path.join(game, rel)), { recursive: true });
       await fs.writeFile(path.join(game, rel), text);
     }
@@ -105,6 +123,8 @@ describe('profiles on the account: local changes and links', () => {
     assert.deepEqual(await ls('config'), ['slashclient-hud.json']);
     assert.deepEqual(await ls('saves'), ['World']);
     assert.deepEqual(await ls('resourcepacks'), ['mine.zip']);
+    // the modpack's own list of files is not swapped for the account's mods (an update would delete them)
+    assert.equal(await fs.readFile(path.join(game, '.slashclient', 'modpack-files.json'), 'utf8'), '["mods/pack.jar"]');
     assert.equal(profile.versionId, '1.21.4');
     assert.equal(profile.loader, 'fabric');
     assert.equal(profile.name, 'Survival PC');

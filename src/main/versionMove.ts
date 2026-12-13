@@ -243,11 +243,13 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
   const { plan, target } = opts.checked;
   const download = opts.download ?? ((tasks, onProgress) => downloadAll(tasks, onProgress, { verifyHash: true }).then(() => {}));
   const files = await modFiles(gameDir);
-  const byName = new Map(files.map((f) => [f.filename, f]));
+  // a jar there both on and off counts as on
+  const byName = new Map<string, ModFile>();
+  for (const f of files) if (!byName.get(f.filename)?.enabled) byName.set(f.filename, f);
   const manifest = await readManifest(gameDir);
   const ready = plan.items.filter((i) => i.status === 'ready');
   // every new version is downloaded aside first: one failed download leaves the profile as it was, not half moved
-  const swaps: { item: MoveItem; f: ModFile; next: MoveVersion; filename: string; tmp: string }[] = [];
+  const swaps: { item: MoveItem; f: ModFile; next: MoveVersion; filename: string; tmp: string; extra?: boolean }[] = [];
   try {
     for (const [done, item] of ready.entries()) {
       opts.onProgress?.(t('Pobieranie nowych wersji modów'), done, ready.length);
@@ -258,6 +260,11 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
       if (!file) continue;
       const filename = path.basename(file.filename);
       const tmp = path.join(gameDir, 'mods', `.move-${filename}`);
+      // two old files of one mod (two versions, or one both on and off) become the same new file: it comes once
+      if (swaps.some((s) => s.tmp === tmp)) {
+        swaps.push({ item, f, next, filename, tmp, extra: true });
+        continue;
+      }
       swaps.push({ item, f, next, filename, tmp });
       await download([{ url: file.url, dest: tmp, sha1: file.hashes.sha1, size: file.size }]);
     }
@@ -267,12 +274,21 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
   }
   const moved: MoveVersion[] = [];
   try {
-    for (const { item, f, next, filename, tmp } of swaps) {
+    for (const { item, f, next, filename, tmp, extra } of swaps) {
       const dest = contentFile(gameDir, 'mod', filename);
       const old = contentFile(gameDir, 'mod', item.filename);
+      if (extra) {
+        // the new version is already in place: only the other old file goes
+        if (item.filename === filename) continue;
+        await fs.rm(old, { force: true });
+        await fs.rm(`${old}.disabled`, { force: true });
+        for (let at; (at = manifest.findIndex((m) => m.type === 'mod' && m.filename === item.filename)) >= 0;) manifest.splice(at, 1);
+        continue;
+      }
       await fs.rm(old, { force: true });
       await fs.rm(`${old}.disabled`, { force: true });
-      const on = f.enabled || !!opts.enable?.has(item.filename);
+      // on when any of the old files it replaces was on
+      const on = swaps.some((s) => s.tmp === tmp && (s.f.enabled || !!opts.enable?.has(s.item.filename)));
       await fs.rename(tmp, on ? dest : `${dest}.disabled`);
       const entry: ManifestEntry = {
         type: 'mod', filename, projectId: next.project_id.replace(/^cf:/, ''), versionId: next.id, versionNumber: next.version_number,

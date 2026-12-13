@@ -40,7 +40,7 @@ import { registerJavaCompare } from './javaCompare';
 import type { JavaChoice } from './javaVendors';
 import { effectiveJavaVendor, type JavaVendor } from '../shared/javaVendors';
 import { paths } from './paths';
-import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, storeRecovered, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
+import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, storeReadOnly, storeRecovered, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
 import { LOADER_NAMES, loaderVersions, type Loader } from './loaders';
 import {
   checkUpdates, contentFile, datapackFile, downloadModpack, identifyModpack, installMrpack, installProject, latestModpackVersion, listContentVersions,
@@ -651,7 +651,8 @@ let recoveredAtStart = 0;
 handle('profiles:recovered', () => {
   const n = recoveredAtStart;
   recoveredAtStart = 0;
-  return n;
+  // the list is locked by another program: nothing is saved this time, which the page says (as a negative number)
+  return storeReadOnly ? -1 : n;
 });
 handle('profiles:orphans', async () => (await orphanProfiles(store.profiles)).length);
 /** The folders that could come back, with what helps tell them apart (version, mods, worlds, last change). */
@@ -1387,22 +1388,28 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
   if (snapshotBusy.has(profile.id)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   const task = startTask(t('Aktualizowanie modpacka: {0}', pack.title), undefined);
   updating.add(profile.id);
+  /** The snapshot taken just before the files were replaced, while they are being replaced. */
+  let replacing: { id: string } | undefined;
   try {
     const source: Source = pack.source ?? 'modrinth';
     const { file, version } = await downloadPack(source, pack.projectId, task, versionId);
     // mods and config as they are now, so a broken update is one click from undone
     task.progress(t('Zapisywanie migawki profilu'), 0, 1);
-    await withSnapshotLock(profile, () => createSnapshot({
+    replacing = await withSnapshotLock(profile, () => createSnapshot({
       dir: snapshotsDirOf(profile), gameDir: profileGameDir(profile), profile, reason: 'update', label: `${pack.versionNumber} → ${version?.versionNumber ?? '?'}`,
     }));
     const { info, manual } = await installPackFile(profile, file, true, task.progress);
+    replacing = undefined;
     applyPack(profile, info, version, pack.title, source);
     const memoryNote = await fitPackMemory(profile, true);
     await persist();
     task.finish(true, t('Modpack {0} ma teraz wersję {1}.', pack.title, version!.versionNumber) + memoryNote + manualNote(manual), profile.id, manual.length);
   } catch (err) {
-    task.finish(false, t('Nie udało się zaktualizować modpacka: {0}', (err as Error).message));
-    throw err;
+    // the old version's files were already removed when a download failed: the snapshot puts them back
+    const restored = !!replacing && await restoreBefore(profile, replacing.id).then(() => true, () => false);
+    const message = (err as Error).message + (restored ? ` ${t('Poprzednie mody i konfiguracja wróciły z migawki.')}` : '');
+    task.finish(false, t('Nie udało się zaktualizować modpacka: {0}', message));
+    throw restored ? new Error(message) : err;
   } finally {
     updating.delete(profile.id);
   }
@@ -1832,10 +1839,16 @@ handle('snapshots:create', async (profileId: string) => {
 handle('snapshots:restore', async (profileId: string, id: string) => {
   const profile = profileById(profileId);
   if (profileBusy(profile.id)) throw new Error(t('Zamknij grę przed przywróceniem migawki.'));
-  const info = await withSnapshotLock(profile, () => restoreSnapshot(snapshotsDirOf(profile), id, profileGameDir(profile)));
-  applySnapshot(profile, info);
-  await persist();
-  return info;
+  // a settings save meanwhile would replace this profile object and lose the restored version and loader
+  updating.add(profile.id);
+  try {
+    const info = await withSnapshotLock(profile, () => restoreSnapshot(snapshotsDirOf(profile), id, profileGameDir(profile)));
+    applySnapshot(profile, info);
+    await persist();
+    return info;
+  } finally {
+    updating.delete(profile.id);
+  }
 });
 handle('snapshots:delete', (profileId: string, id: string) => deleteSnapshot(snapshotsDirOf(profileById(profileId)), id));
 
@@ -1843,11 +1856,15 @@ handle('snapshots:delete', (profileId: string, id: string) => deleteSnapshot(sna
 
 const snapshotBefore = (profile: Profile, label: string) =>
   withSnapshotLock(profile, () => createSnapshot({ dir: snapshotsDirOf(profile), gameDir: profileGameDir(profile), profile, reason: 'manual', label }));
+/** Puts a snapshot's mods, config and pack fields back (after a replacement that failed halfway). */
+async function restoreBefore(profile: Profile, id: string) {
+  applySnapshot(profile, await withSnapshotLock(profile, () => restoreSnapshot(snapshotsDirOf(profile), id, profileGameDir(profile))));
+}
 const cloudProfiles = registerCloudProfiles({
   handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
   startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!store.settings.socialToken,
   pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage),
-  snapshot: snapshotBefore, defaults: newMemory,
+  snapshot: snapshotBefore, restore: restoreBefore, defaults: newMemory,
   hold: (profileId, on) => void (on ? updating.add(profileId) : updating.delete(profileId)),
   add: (profile) => {
     store.profiles.push(profile);

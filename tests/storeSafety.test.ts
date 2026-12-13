@@ -66,5 +66,47 @@ describe('the list of profiles is never lost', () => {
     // launcher.json of an older version: the plain token is read as it is
     await fs.writeFile(file, JSON.stringify({ ...data, accounts: [msa] }));
     assert.deepEqual((await store.loadStore()).accounts, [msa]);
+    // encrypted by a keychain this start has not got: renewed at the next use, never sent as garbage
+    await fs.writeFile(file, JSON.stringify({ ...data, accounts: [{ ...msa, accessToken: 'enc:AAAA', tokenExpiresAt: 999 }] }));
+    const locked = (await store.loadStore()).accounts[0];
+    assert.equal(locked.type === 'msa' && locked.accessToken, '');
+    assert.equal(locked.type === 'msa' && locked.expiresAt, 0);
+  });
+
+  it('keeps an unreadable list as it is and saves nothing over it, but sets a broken one aside', async () => {
+    process.env.SLASHCLIENT_HOME ??= await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-store-'));
+    const store = await import('../src/main/store.js');
+    const { paths } = await import('../src/main/paths.js');
+    const file = path.join(paths.config, 'launcher.json');
+    const data = await store.loadStore();
+    data.profiles = [store.newProfile({ id: 'kept', name: 'Kept' })];
+    await store.saveStore(data);
+    await store.saveStore(data);
+    const brokenFiles = async () => (await fs.readdir(paths.config)).filter((n) => n.includes('.broken-')).length;
+    const before = await brokenFiles();
+
+    // a file that cannot be read at all (here a folder in its place, as a lock would): left alone, the
+    // backup is used, and saves do nothing until the next start
+    await fs.rm(file);
+    await fs.mkdir(file);
+    const readOnly = await store.loadStore();
+    assert.equal(store.storeReadOnly, true);
+    assert.equal(readOnly.profiles[0].id, 'kept');
+    readOnly.profiles = [];
+    await store.saveStore(readOnly);
+    assert.ok((await fs.stat(file)).isDirectory());
+    assert.equal(JSON.parse(await fs.readFile(`${file}.bak`, 'utf8')).profiles[0].id, 'kept');
+    assert.equal(await brokenFiles(), before);
+
+    // bad content is set aside, and saving works again
+    await fs.rm(file, { recursive: true });
+    await fs.writeFile(file, '{ "profiles": [ broken');
+    await store.loadStore();
+    assert.equal(store.storeReadOnly, false);
+    assert.equal(await brokenFiles(), before + 1);
+    // read, but not a list of profiles: set aside too, so two saves cannot replace it and its .bak
+    await fs.writeFile(file, '{ "accounts": 5 }');
+    await store.loadStore();
+    assert.equal(await brokenFiles(), before + 2);
   });
 });
