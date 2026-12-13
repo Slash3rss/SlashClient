@@ -169,6 +169,18 @@ describe('friend suggestions', () => {
     for (const w of open) w.close();
   });
 
+  it('never suggests a blocked player, whoever blocked whom', async () => {
+    const a = await player('Blk');
+    const b = await player('Blk');
+    const c = await player('Blk');
+    const open = await Promise.all([a, b, c].map((p) => connect(p.token, onServer('block1.pl'))));
+    play(20);
+    app.db.block(a.user.id, b.user.id);
+    assert.deepEqual(await ids(a.token), [c.user.handle]);
+    assert.deepEqual(await ids(b.token), [c.user.handle]);
+    for (const w of open) w.close();
+  });
+
   it('hides a dismissed player both ways, for the admin\'s number of days', async () => {
     const a = await player('Dis');
     const b = await player('Dis');

@@ -161,6 +161,9 @@ describe('voting for a server on the list from the launcher', () => {
     assert.equal(missing.body.error, 'server_not_found');
     assert.equal((await call('POST', '/v1/servers/bad%20id/vote', ewa.token, {})).status, 404);
     assert.equal((await call('POST', '/v1/servers/voted', ewa.token, { ids: ['a/b'] })).status, 400);
+    // dots first would be a step up in the list's address
+    assert.equal((await call('POST', '/v1/servers/voted', ewa.token, { ids: ['..'] })).status, 400);
+    assert.equal((await call('POST', '/v1/servers/.x/vote', ewa.token, {})).status, 404);
     await call('POST', '/v1/admin/settings', admin.token, { values: { 'serverList.voteKey': 'wrong-key-0000' } });
     const wrong = await call('POST', '/v1/servers/def/vote', ewa.token, {});
     assert.equal(wrong.status, 503);

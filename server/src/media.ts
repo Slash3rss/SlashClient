@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { addColumn, sendObject, type Storage } from './storage.ts';
 import { withDefaults } from './settings.ts';
+import { uploadSlots } from './uploadSlots.ts';
 
 /**
  * Screenshots and clips shared by link, like logs: a signed-in player uploads a picture (PNG or
@@ -453,6 +454,9 @@ export function mediaRoutes(ctx: MediaContext) {
     }
   };
 
+  /** Two uploads of an account read at once at most (uploadSlots.ts). */
+  const slot = uploadSlots(2, ctx.fail);
+
   /** The upload, up to the largest kind; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readUpload(req: http.IncomingMessage, max: number): Promise<Buffer> {
     if (Number(req.headers['content-length']) > max) {
@@ -491,7 +495,7 @@ export function mediaRoutes(ctx: MediaContext) {
         req.resume();
         ctx.fail(409, 'media_limit');
       }
-      const data = await readUpload(req, Math.max(limits.imageBytes, limits.clipBytes));
+      const data = await slot(me, req, () => readUpload(req, Math.max(limits.imageBytes, limits.clipBytes)));
       const info = inspectMedia(data);
       if (!info) ctx.fail(400, 'bad_media');
       if (data.length > (info.kind === 'image' ? limits.imageBytes : limits.clipBytes)) ctx.fail(413, 'too_large');
