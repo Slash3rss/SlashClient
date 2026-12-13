@@ -6,6 +6,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 import { DiscordPresence, presenceFromLog } from '../src/main/discord';
 import { downloadAll } from '../src/main/download';
@@ -105,6 +106,44 @@ describe('worlds', () => {
     // the temporary unpack folder is gone
     assert.deepEqual(await fs.readdir(path.join(dir, 'backups')), [path.basename(backup.file)]);
     await assert.rejects(backupWorld(dir, '../Deep'), /Nieprawidłowa nazwa/);
+  });
+
+  it('skips a file the game removed during a backup and cleans up after a read error', async () => {
+    const dir = await tmp();
+    const world = path.join(dir, 'saves', 'Busy');
+    await fs.mkdir(world, { recursive: true });
+    await fs.writeFile(path.join(world, 'level.dat'), levelDat('Busy', 0));
+    await fs.writeFile(path.join(world, 'level.dat_old'), 'old');
+    const { readdir, open } = fs;
+    try {
+      // the game swaps level.dat_old right after the launcher listed the folder
+      (fs as any).readdir = async (...a: any[]) => { const r = await (readdir as any)(...a); await fs.rm(path.join(world, 'level.dat_old')); return r; };
+      const backup = await backupWorld(dir, 'Busy');
+      (fs as any).readdir = readdir;
+      const restored = await restoreBackup(dir, path.basename(backup.file));
+      assert.deepEqual(await fs.readdir(path.join(dir, 'saves', restored)), ['level.dat']);
+      // a file that cannot be read fails the backup instead of hanging, and leaves nothing behind
+      (fs as any).open = async () => ({ createReadStream: () => new Readable({ read() { this.destroy(new Error('EIO')); } }) });
+      await assert.rejects(backupWorld(dir, 'Busy'), /EIO/);
+      assert.deepEqual(await fs.readdir(path.join(dir, 'backups')), [path.basename(backup.file)]);
+    } finally {
+      Object.assign(fs, { readdir, open });
+    }
+  });
+
+  it('keeps both backups made in the same second', async () => {
+    const dir = await tmp();
+    const world = path.join(dir, 'saves', 'Twice');
+    await fs.mkdir(world, { recursive: true });
+    await fs.writeFile(path.join(world, 'level.dat'), levelDat('Twice', 0));
+    await fs.writeFile(path.join(world, 'r.mca'), Buffer.alloc(500_000, 3));
+    const [a, b] = await Promise.all([backupWorld(dir, 'Twice'), backupWorld(dir, 'Twice')]);
+    assert.notEqual(a.file, b.file);
+    assert.equal((await fs.readdir(path.join(dir, 'backups'))).length, 2);
+    for (const backup of [a, b]) {
+      const restored = await restoreBackup(dir, path.basename(backup.file));
+      assert.deepEqual(await fs.readFile(path.join(dir, 'saves', restored, 'r.mca')), Buffer.alloc(500_000, 3));
+    }
   });
 
   it('still restores backups made by older launchers', async () => {
