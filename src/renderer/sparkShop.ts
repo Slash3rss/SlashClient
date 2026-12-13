@@ -16,12 +16,6 @@ export interface ShopDeps {
   errorText: (err: unknown) => string;
 }
 
-/** The player's balance now (0 when signed out or the server is older). */
-export async function balanceOf(api: any): Promise<number> {
-  const w: { balance?: number } | undefined = await api.socialApi('GET', '/v1/wallet').catch(() => undefined);
-  return w?.balance ?? 0;
-}
-
 /** What a missing amount reads as, or '' when the balance covers the price. */
 export function shortBy(price: number, balance: number): string {
   return balance >= price ? '' : t('Brakuje Ci {0}.', sparks(price - balance));

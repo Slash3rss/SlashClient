@@ -1,5 +1,5 @@
 import { backupDevice, openBackup, passwordProblem, PasswordTries, sealBackup, SCRYPT, type ScryptParams } from './chatBackup.ts';
-import { envelopeDevices, fingerprint, messageKey, newDeviceKey, openWithKey, rewrap, type DeviceKey, type ExtraWrap } from './chatCrypto.ts';
+import { envelopeDevices, fingerprint, messageKey, newDeviceKey, openWithKey, rewrap, senderKey, type DeviceKey, type ExtraWrap } from './chatCrypto.ts';
 
 /**
  * The chat's history on a new device (server/src/chatKeys.ts has the whole picture and the threat
@@ -117,6 +117,28 @@ export class ChatKeys {
   open(text: string, aad: string, ref?: WrapRef): string | undefined {
     const key = this.key(text, aad, ref);
     return key && openWithKey(text, key, aad);
+  }
+
+  /**
+   * The same, and whether it surely comes from `from`: the envelope's sender key is one of `senders` (their
+   * devices' keys, or this launcher's own keys for its own messages), and a key handed over later came from
+   * a device of this account. A message that fails this is not shown as the friend's.
+   */
+  openVerified(text: string, aad: string, from: string, senders: ReadonlySet<string>, ref?: WrapRef): { text: string; verified: boolean } | undefined {
+    const ring = this.ring();
+    for (const k of ring) {
+      const extra = ref ? this.wraps.get(refKey(k.device, ref)) : undefined;
+      const direct = messageKey(text, k, aad);
+      const key = direct ?? (extra && messageKey(text, k, aad, extra));
+      if (!key) continue;
+      const plain = openWithKey(text, key, aad);
+      if (plain === undefined) return undefined;
+      const own = new Set([...ring.map((r) => r.publicKey), ...(this.server?.devices ?? []).map((d) => d.pub), ...(this.server?.backup ? [this.server.backup.pub] : [])]);
+      const sender = senderKey(text) ?? '';
+      const fromSender = senders.has(sender) || (from === this.deps.me() && own.has(sender));
+      return { text: plain, verified: fromSender && (!!direct || own.has(extra!.pub)) };
+    }
+    return undefined;
   }
 
   view(): ChatKeysView {

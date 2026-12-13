@@ -175,11 +175,49 @@ export async function unpackZip(zip: string, into: string): Promise<void> {
   }
 }
 
+/** An executable's Authenticode signature as Windows sees it ("Valid", "NotSigned", "HashMismatch"…) and its signer's certificate. */
+export interface ExeSignature { status: string; thumbprint?: string }
+
+/** Reads a file's signature with PowerShell; undefined when it cannot be read (not Windows, PowerShell missing). */
+export function readSignature(file: string): Promise<ExeSignature | undefined> {
+  if (process.platform !== 'win32') return Promise.resolve(undefined);
+  const script = [
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+    `$s = Get-AuthenticodeSignature -LiteralPath ${psQuote(file)}`,
+    'ConvertTo-Json -Compress -InputObject @{ status = [string]$s.Status; thumbprint = [string]$s.SignerCertificate.Thumbprint }',
+  ].join('; ');
+  return new Promise((resolve) => {
+    execFile(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 30_000, encoding: 'utf8' }, (err, stdout) => {
+      if (err) return resolve(undefined);
+      try {
+        const s = JSON.parse(stdout.trim()) as { status?: unknown; thumbprint?: unknown };
+        resolve(typeof s.status === 'string' ? { status: s.status, ...(typeof s.thumbprint === 'string' && s.thumbprint ? { thumbprint: s.thumbprint } : {}) } : undefined);
+      } catch {
+        resolve(undefined);
+      }
+    });
+  });
+}
+
+/**
+ * Why the new version's SlashClient.exe is not trusted, or undefined when it is. The SHA-512 comes from the
+ * same server as the file, so it proves only that the download is whole; the signature proves who built it:
+ * valid, and by the same certificate as the running launcher. A launcher that is not signed itself (a
+ * development build) has nothing to compare with and skips this.
+ * shortcut: an update with only the resources folder keeps the signed exe and its app.asar is not signed, upgrade when asar integrity is on.
+ */
+export function signatureProblem(running: ExeSignature | undefined, next: ExeSignature | undefined): string | undefined {
+  if (running?.status !== 'Valid' || !running.thumbprint) return undefined;
+  if (next?.status !== 'Valid') return t('Nowa wersja launchera nie ma ważnego podpisu cyfrowego, więc nie zostanie zainstalowana.');
+  if (next.thumbprint?.toUpperCase() !== running.thumbprint.toUpperCase()) return t('Nowa wersja launchera jest podpisana innym certyfikatem niż ta, więc nie zostanie zainstalowana.');
+  return undefined;
+}
+
 /**
  * Builds the new version's folder next to the installed one (<folder>.new): the whole app from the
  * zip, or a copy of the installed one with the new resources folder. The uninstaller comes along.
  */
-export async function stageWinUpdate(install: WinInstall, zip: string, appOnly: boolean): Promise<string> {
+export async function stageWinUpdate(install: WinInstall, zip: string, appOnly: boolean, readSig = readSignature): Promise<string> {
   const { next } = workDirs(install.dir);
   await fs.rm(next, { recursive: true, force: true });
   const resources = path.join(install.dir, 'resources');
@@ -188,6 +226,8 @@ export async function stageWinUpdate(install: WinInstall, zip: string, appOnly: 
   await unpackZip(zip, next);
   const exe = path.basename(install.exe);
   await fs.access(path.join(next, exe)).catch(() => { throw new Error(t('W aktualizacji nie ma {0}.', exe)); });
+  const problem = signatureProblem(await readSig(install.exe), await readSig(path.join(next, exe)));
+  if (problem) throw new Error(problem);
   await fs.access(path.join(next, 'resources', 'app.asar')).catch(() => { throw new Error(t('W aktualizacji nie ma aplikacji.')); });
   const uninstaller = path.join(next, install.uninstaller);
   if (!(await fs.access(uninstaller).then(() => true, () => false))) await fs.copyFile(path.join(install.dir, install.uninstaller), uninstaller);

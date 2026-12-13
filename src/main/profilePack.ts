@@ -77,9 +77,11 @@ const num = (v: unknown, min: number, max: number) => (typeof v === 'number' && 
 /**
  * Takes the settings from a pack file into a profile. The file comes from someone else, so
  * every field is checked and anything odd is left as it was (the game version and loader come
- * from the pack's index, not from here).
+ * from the pack's index, not from here). JVM arguments can run any program on this computer, so
+ * they come along only from the player's own copy (`own`: the account's cloud profile), never
+ * from a file or a code someone shared.
  */
-export function applySettings(profile: Profile, raw: unknown): void {
+export function applySettings(profile: Profile, raw: unknown, own = false): void {
   if (!raw || typeof raw !== 'object') return;
   const s = raw as Record<string, unknown>;
   const name = str(s.name, 40)?.trim();
@@ -91,7 +93,7 @@ export function applySettings(profile: Profile, raw: unknown): void {
   profile.memoryMb = num(s.memoryMb, 512, 65536) ?? profile.memoryMb;
   profile.width = num(s.width, 320, 16384) ?? profile.width;
   profile.height = num(s.height, 240, 16384) ?? profile.height;
-  const jvmArgs = str(s.jvmArgs);
+  const jvmArgs = own ? str(s.jvmArgs) : undefined;
   if (jvmArgs !== undefined) profile.jvmArgs = jvmArgs;
   if (PRESETS.includes(s.jvmPreset as Profile['jvmPreset'])) profile.jvmPreset = s.jvmPreset as Profile['jvmPreset'];
   // the source profile followed the newest stable loader: the index pins one version for other launchers, the profile keeps following
@@ -257,7 +259,8 @@ export async function writeProfilePack(opts: {
   if (parts.includes('worlds')) await addOverride(zip, gameDir, 'saves', skip);
   if (parts.includes('settings') && opts.settings) {
     if (opts.settings.icon === 'custom') for (const icon of ICONS) await addOverride(zip, gameDir, icon);
-    const settings: ProfileSettings = { ...opts.settings, ...(manualFiles.length ? { manualFiles } : {}) };
+    // the player left the settings file out of a share (its JVM arguments looked like they hold a password): the rest still goes
+    const settings: ProfileSettings = { ...opts.settings, ...(skip.has(PROFILE_FILE) ? { jvmArgs: '' } : {}), ...(manualFiles.length ? { manualFiles } : {}) };
     zip.addFile(PROFILE_FILE, Buffer.from(JSON.stringify({ format: 1, parts, ...settings }, null, 2)));
   }
 

@@ -56,14 +56,27 @@ describe('Microsoft sign-in', () => {
     const slash = msa('a2', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
     const offline = { id: 'a3', type: 'offline' as const, name: 'Guardes', uuid: '11111111-2222-3333-4444-555555555555' };
     const accounts = [offline, guardes, slash];
+    const playing = new Set(['a1', 'a2', 'a3']);
     // the game on Guardes asks while the last game started plays as Slash3rss
-    assert.equal(gameSessionAccount(accounts, '11111111222233334444555555555555', 'a2'), guardes);
-    assert.equal(gameSessionAccount(accounts, 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE', 'a1'), slash);
+    assert.equal(gameSessionAccount(accounts, '11111111222233334444555555555555', 'a2', playing), guardes);
+    assert.equal(gameSessionAccount(accounts, 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE', 'a1', playing), slash);
     // an account the launcher does not have: nothing, not another account's token
-    assert.equal(gameSessionAccount(accounts, '99999999-2222-3333-4444-555555555555', 'a1'), undefined);
+    assert.equal(gameSessionAccount(accounts, '99999999-2222-3333-4444-555555555555', 'a1', playing), undefined);
     // an older game says nothing: the last started game's account, as before
-    assert.equal(gameSessionAccount(accounts, undefined, 'a2'), slash);
-    assert.equal(gameSessionAccount(accounts, undefined, undefined), undefined);
+    assert.equal(gameSessionAccount(accounts, undefined, 'a2', playing), slash);
+    assert.equal(gameSessionAccount(accounts, undefined, undefined, playing), undefined);
+  });
+
+  it('never hands out the token of an account no running game plays as', () => {
+    const msa = (id: string, uuid: string) => ({ id, type: 'msa', name: id, uuid, accessToken: 't', refreshToken: 'r', xuid: '', expiresAt: 0 }) as unknown as MicrosoftAccount;
+    const playingOne = msa('a1', '11111111-2222-3333-4444-555555555555');
+    const other = msa('a2', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    const accounts = [playingOne, other];
+    // a mod asking for the launcher's other account by its uuid gets nothing
+    assert.equal(gameSessionAccount(accounts, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'a1', new Set(['a1'])), undefined);
+    assert.equal(gameSessionAccount(accounts, '11111111-2222-3333-4444-555555555555', 'a1', new Set(['a1'])), playingOne);
+    // no game running: nothing at all
+    assert.equal(gameSessionAccount(accounts, undefined, 'a1', new Set()), undefined);
   });
 
   it('keeps a token with enough time left and refreshes one with too little', async () => {

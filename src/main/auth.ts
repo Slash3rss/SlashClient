@@ -195,9 +195,12 @@ export type Account = MicrosoftAccount | OfflineAccount;
 /**
  * The account a running game plays as, for its session renewal. A game says its own player's UUID (HUD
  * 0.9.68+): with two games on two accounts, each must get its own token, not the last started one's.
- * Older games say nothing and get the account of the last game started, as before.
+ * Older games say nothing and get the account of the last game started, as before. Only accounts in
+ * `playing` (what this launcher's games were started with, or switched to with the player's yes) ever
+ * come back: any mod can ask the bridge, and the launcher's other accounts are not theirs to take.
  */
-export function gameSessionAccount(accounts: Account[], uuid: string | undefined, lastGameAccountId: string | undefined): Account | undefined {
+export function gameSessionAccount(all: Account[], uuid: string | undefined, lastGameAccountId: string | undefined, playing: ReadonlySet<string>): Account | undefined {
+  const accounts = all.filter((a) => playing.has(a.id));
   if (uuid === undefined) return accounts.find((a) => a.id === lastGameAccountId);
   const plain = (u: string) => u.replace(/-/g, '').toLowerCase();
   const wanted = plain(uuid);

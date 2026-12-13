@@ -37,6 +37,29 @@ describe('friends client', () => {
     await assert.rejects(client.call('GET', '/v1/me'), (e: SocialError) => e.code === 'unauthorized');
   });
 
+  it('a late 401 from the old session does not sign out the new one', async () => {
+    let token: string | undefined = 'old';
+    let answer: () => void = () => {};
+    const client = new SocialClient({
+      url: () => 'http://social.test', token: () => token, saveToken: async (t) => {
+        token = t;
+      }, status: () => 'online', emit: () => {},
+      fetchImpl: async (_input, init) => {
+        const auth = (init?.headers as Record<string, string>).Authorization;
+        if (auth === 'Bearer old') await new Promise<void>((r) => (answer = r));
+        return auth === 'Bearer old' ? Response.json({ error: 'unauthorized' }, { status: 401 }) : Response.json({ ok: true });
+      },
+    });
+    const late = client.call('GET', '/v1/me');
+    await new Promise((r) => setImmediate(r));
+    // signed in again while the old request was on its way
+    token = 'new';
+    answer();
+    await assert.rejects(late, (e: SocialError) => e.code === 'unauthorized');
+    assert.equal(token, 'new');
+    assert.deepEqual(await client.call('GET', '/v1/me'), { ok: true });
+  });
+
   it('waits 1–5 s before the first reconnect, then about twice as long each time, ±30%, at most about a minute', () => {
     assert.equal(retryDelay(0, () => 0), 1000);
     assert.equal(retryDelay(0, () => 1), 5000);

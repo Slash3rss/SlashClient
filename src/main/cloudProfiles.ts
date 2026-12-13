@@ -253,7 +253,7 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
   const info = await installMrpack(file, gameDir, onStage, includePath(CLOUD_PARTS));
   Object.assign(profile, { versionId: info.gameVersion, loader: info.loader, loaderVersion: info.loaderVersion });
   if (summary.settings) {
-    applySettings(profile, summary.settings);
+    applySettings(profile, summary.settings, true);
     if (profile.icon === 'custom') profile.iconVersion = Date.now();
   }
   if (!summary.settings?.name) profile.name = summary.name.slice(0, 40);

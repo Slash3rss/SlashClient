@@ -44,4 +44,24 @@ describe('the list of profiles is never lost', () => {
 
     await fs.rm(root, { recursive: true, force: true });
   });
+
+  it('keeps the Minecraft token encrypted on disk and still reads a plain one from before', async () => {
+    process.env.SLASHCLIENT_HOME ??= await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-store-'));
+    const store = await import('../src/main/store.js');
+    const { paths } = await import('../src/main/paths.js');
+    const file = path.join(paths.config, 'launcher.json');
+    const msa = { id: 'a1', type: 'msa' as const, name: 'Steve', uuid: 'u', xuid: '1', accessToken: 'eyJhbGciOi.payload.sig', expiresAt: 123, refreshToken: 'b64:cg==' };
+    const data = await store.loadStore();
+    data.accounts = [msa];
+    await store.saveStore(data);
+    const onDisk = JSON.parse(await fs.readFile(file, 'utf8')).accounts[0];
+    assert.notEqual(onDisk.accessToken, msa.accessToken);
+    assert.match(onDisk.accessToken, /^(enc|b64):/);
+    // in memory it stays usable, and comes back from disk as it was
+    assert.equal(data.accounts[0].type === 'msa' && data.accounts[0].accessToken, msa.accessToken);
+    assert.deepEqual((await store.loadStore()).accounts, [msa]);
+    // launcher.json of an older version: the plain token is read as it is
+    await fs.writeFile(file, JSON.stringify({ ...data, accounts: [msa] }));
+    assert.deepEqual((await store.loadStore()).accounts, [msa]);
+  });
 });

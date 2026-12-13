@@ -84,6 +84,9 @@ describe('game bridge', () => {
     bridge.push({ type: 'communities', id: 'c1' });
     const got = await (await req('/events?after=0')).json();
     assert.deepEqual(got.events.map((e: { type: string }) => e.type), ['community-message', 'communities']);
+    // a garbled `after` reads as 0: the events come at once instead of after a 25-second wait
+    const garbled = await (await req('/events?after=abc')).json();
+    assert.equal(garbled.events.length, 2);
     bridge.stop();
   });
 

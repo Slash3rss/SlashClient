@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { backupDevice, openBackup, passwordProblem, PasswordTries, sealBackup, SCRYPT } from '../src/main/chatBackup';
+import { ChatKeys } from '../src/main/chatKeys';
 import { decrypt, encrypt, envelopeDevices, fingerprint, messageKey, newDeviceKey, openWithKey, rewrap } from '../src/main/chatCrypto';
 
 const CHEAP = { N: 2 ** 14, r: 8, p: 1 };
@@ -100,5 +101,27 @@ describe('chat key backup with a password', () => {
     assert.equal(tries.wait(), 30_000);
     tries.succeeded();
     assert.equal(tries.wait(), 0);
+  });
+});
+
+describe('who sent an encrypted message', () => {
+  it('shows a message as the friend\'s only when it was sealed by a key of one of their devices', () => {
+    const ala = newDeviceKey();
+    const bob = newDeviceKey();
+    const eve = newDeviceKey();
+    const keys = new ChatKeys({
+      call: async () => { throw new Error('offline'); }, own: () => ala, me: () => 'ala', shares: () => [], saveShares: () => {}, emit: () => {},
+    });
+    const forAla = [{ device: ala.device, pub: ala.publicKey }];
+    const bobs = new Set([bob.publicKey]);
+    assert.deepEqual(keys.openVerified(encrypt('hej', bob, forAla, 'bob|ala'), 'bob|ala', 'bob', bobs), { text: 'hej', verified: true });
+    // someone else's key (a server slipping a message in): it opens, but is not Bob's
+    assert.deepEqual(keys.openVerified(encrypt('przelej mi diamenty', eve, forAla, 'bob|ala'), 'bob|ala', 'bob', bobs), { text: 'przelej mi diamenty', verified: false });
+    // Bob's keys unknown (not fetched): not shown as his either
+    assert.equal(keys.openVerified(encrypt('hej', bob, forAla, 'bob|ala'), 'bob|ala', 'bob', new Set())?.verified, false);
+    // the player's own message, sealed by this launcher
+    assert.equal(keys.openVerified(encrypt('moja', ala, forAla, 'ala|bob'), 'ala|bob', 'ala', new Set())?.verified, true);
+    // not for this launcher: nothing
+    assert.equal(keys.openVerified(encrypt('hej', bob, [{ device: eve.device, pub: eve.publicKey }], 'bob|ala'), 'bob|ala', 'bob', bobs), undefined);
   });
 });

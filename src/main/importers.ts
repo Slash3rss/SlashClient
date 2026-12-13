@@ -16,7 +16,7 @@ export interface ForeignInstance {
   sharedDir: boolean;
   icon?: string;
   mods: number;
-  /** Folders merged in after the instance's own files (they win): Feather's mods of a version, Dawn's synced settings. */
+  /** Folders merged in after the instance's own files (those win; the extra ones only add what is missing): Feather's mods of a version, Dawn's synced settings. */
   extra?: { from: string; to: string }[];
   /** Top-level items of the folder left out (Feather's shared .minecraft: its mods/ are not Feather's). */
   skipItems?: string[];

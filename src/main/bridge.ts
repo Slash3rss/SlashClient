@@ -27,11 +27,14 @@ export interface BridgeOptions {
   lanHost?: (port: number | undefined) => void;
   /** A port on this computer that leads into a friend's LAN world. */
   lanJoin?: (host: string) => Promise<number>;
-  /** The session for one account, picked in the game's menu (a fresh token for Microsoft). */
-  useAccount?: (id: string) => Promise<{ name: string; uuid: string; accessToken: string; xuid: string; type: string }>;
+  /**
+   * The session for one account, picked in the game's menu (a fresh token for Microsoft), once the player
+   * confirmed it in the launcher (any mod can reach this bridge); `game` is the profile asking, from -Dslashclient.game.
+   */
+  useAccount?: (id: string, game?: string) => Promise<{ name: string; uuid: string; accessToken: string; xuid: string; type: string }>;
   /**
    * The running game's own session, so it renews its token without a restart: `{ type: 'offline' }` for an
-   * offline account, nothing when the launcher started no game. Refreshed through Microsoft when under
+   * offline account, nothing when the launcher started no game or no game of it plays as that account. Refreshed through Microsoft when under
    * two hours are left, or at once with `force` (a server refused the session).
    */
   session?: (force: boolean, uuid?: string) => Promise<{ type: 'msa'; name: string; uuid: string; accessToken: string; xuid: string; expiresAt: number } | { type: 'offline' } | undefined>;
@@ -304,7 +307,7 @@ export class GameBridge {
       const { id } = ((await this.body(req)) ?? {}) as { id?: unknown };
       if (typeof id !== 'string' || !this.opts.useAccount) return this.send(res, 400, { error: 'bad_request' });
       try {
-        return this.send(res, 200, await this.opts.useAccount(id));
+        return this.send(res, 200, await this.opts.useAccount(id, gameOf(req)));
       } catch (err) {
         return this.fail(res, 502, err);
       }
@@ -522,7 +525,8 @@ export class GameBridge {
     }
 
     if (method === 'GET' && url.startsWith('/events')) {
-      const after = Number(new URL(url, 'http://x').searchParams.get('after') ?? 0);
+      // a missing or garbled `after` counts as 0: NaN matched no event and the game waited out every poll
+      const after = Number(new URL(url, 'http://x').searchParams.get('after')) || 0;
       const pending = () => this.events.filter((e) => e.seq > after);
       // a new launcher run starts counting from 0 again: the game catches up from there
       if (after > this.seq) return this.send(res, 200, { seq: this.seq, events: [] });

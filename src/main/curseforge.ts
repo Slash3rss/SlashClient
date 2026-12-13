@@ -257,11 +257,11 @@ export async function installCurseForgeProject(
       // a dependency that is already there under the same file name (e.g. from Modrinth)
     } else {
       let keepDisabled = false;
-      for (const old of manifest.filter((m) => m.source === 'curseforge' && m.projectId === id && m.filename !== filename)) {
-        keepDisabled ||= await fs.access(`${contentFile(gameDir, old.type, old.filename)}.disabled`).then(() => true, () => false);
-        await removeContent(gameDir, old.type, old.filename).catch(() => {});
-      }
+      const previous = manifest.filter((m) => m.source === 'curseforge' && m.projectId === id && m.filename !== filename);
+      for (const old of previous) keepDisabled ||= await fs.access(`${contentFile(gameDir, old.type, old.filename)}.disabled`).then(() => true, () => false);
       await downloadAll([taskOf(file, dest)], onProgress, { verifyHash: true });
+      // dropped only now: a failed download leaves the player the version they had
+      for (const old of previous) await removeContent(gameDir, old.type, old.filename).catch(() => {});
       // a dependency the profile already has under another file (another version, from the modpack): not twice
       if (type === 'mod' && id !== projectId && await presentMods.duplicateOf(filename)) {
         await fs.rm(dest, { force: true });
