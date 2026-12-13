@@ -109,9 +109,10 @@ if (failover && leader) {
 }
 // stopped by systemd (a restart, a deploy): a last copy of the database first, so the spare has everything
 process.once('SIGTERM', async () => {
-  replica?.stop();
   leader?.stop();
-  await Promise.race([replica?.copyDb(true), new Promise((r) => setTimeout(r, 10_000))]).catch(() => undefined);
+  // after the copy going on, not alongside it (they share one snapshot file); said in the log when it fails
+  await Promise.race([replica?.final(), new Promise((r) => setTimeout(r, 10_000))])
+    .catch((err) => console.error(`Awaryjność: ostatnia kopia bazy nie wyszła: ${(err as Error).message}`));
   await close().catch(() => undefined);
   process.exit(0);
 });

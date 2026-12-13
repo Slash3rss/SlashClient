@@ -1473,7 +1473,7 @@ export function createApp(cfg: Config) {
       }
       // a new player, or the account this Minecraft account belongs to (someone else's: the launcher switches to it)
       if (!owner) registrationOpen();
-      const session = newSession(db.signIn('minecraft', profile.id, { handle: profile.name, name: profile.name, avatar: '' }, profile.name));
+      const session = newSession(db.signIn('minecraft', profile.id, { handle: profile.name, name: profile.name, avatar: '' }, profile.name, configAdmins));
       return { ...session, user: meWithProviders(session.user.id), switched: !!me };
     }],
     // with a session this links the provider to the account instead of signing in

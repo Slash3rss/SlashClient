@@ -6,7 +6,7 @@ import { PAYPAL_API, capturePayPalOrder, createPayPalOrder, minorUnits, paypalCl
 import { PaymentInfoStore, historyRoutes } from './history.ts';
 import { REFUND_WINDOW_DAYS, refundRoutes } from './refunds.ts';
 import { CURRENCIES, SupportStore, type Currency, type Grant, type Kind, type Payment, type Subscription, type Tier } from './store.ts';
-import { STRIPE_API, ProviderError, TAX_CODE, createStripeCheckout, scrub, stripeClient, stripePortal, testStripe, verifyStripeSignature } from './stripe.ts';
+import { STRIPE_API, ProviderError, TAX_CODE, createStripeCheckout, expireStripeCheckout, scrub, stripeClient, stripePortal, testStripe, verifyStripeSignature } from './stripe.ts';
 
 /**
  * Supporting SlashClient with money: the "Wesprzyj" page's checkouts, the providers' webhooks, the
@@ -708,6 +708,13 @@ export function supportRoutes(ctx: SupportContext) {
       // an unregistered business may not bring in more than its limit in a quarter
       const limit = limitState(p.mode);
       if (limit.on && limit.taken + inPln(amount, currency, limit.eurGrosze) > limit.stopAt) fail(409, 'limit_reached');
+      // a subscription checkout still open (another tab, a second click) is closed first: paying both would charge twice a month
+      if (kind === 'monthly') {
+        for (const old of store.paymentsOf(me).filter((x) => x.kind === 'monthly' && x.status === 'pending' && x.provider === 'stripe' && x.mode === p.mode && x.ref)) {
+          if (!(await expireStripeCheckout(stripeOf(p.mode), old.ref))) fail(409, 'already_subscribed');
+          store.updatePayment(old.id, { status: 'expired' });
+        }
+      }
       const days = kind === 'one_time' ? tier.days * quantity : 0;
       const customer = providerId === 'stripe' ? store.customer(me, 'stripe', p.mode) : '';
       const pay = store.newPayment({ provider: providerId, ref: '', user: me, tier: tier.id, kind, quantity, days, amount, currency, mode: p.mode, customer, consentAt: now() });

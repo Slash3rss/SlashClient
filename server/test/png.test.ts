@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { decodePng, encodePng, faceOf } from '../src/png.ts';
+import { deflateSync } from 'node:zlib';
 
 /** A 64×64 skin: the face red, its top-left hat pixel blue, the rest of the hat see-through. */
 export function testSkin(): Buffer {
@@ -31,5 +32,24 @@ describe('avatar pictures', () => {
     for (let y = 8; y < 16; y++) for (let x = 8; x < 16; x++) old.set([238, 180, 159, 255], (y * 64 + x) * 4);
     const notch = faceOf(decodePng(encodePng({ width: 64, height: 32, rgba: old })));
     assert.deepEqual([...notch.rgba.subarray(0, 4)], [238, 180, 159, 255]);
+  });
+
+  it('stops a small picture that unpacks to far more than its size says', () => {
+    const chunk = (kind: string, body: Buffer) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(body.length, 0);
+      head.write(kind, 4, 'latin1');
+      return Buffer.concat([head, body, Buffer.alloc(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(64, 0);
+    ihdr.writeUInt32BE(64, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    // 64×64 needs 16 KB; this unpacks to 50 MB from about 50 KB
+    const bomb = Buffer.concat([encodePng({ width: 1, height: 1, rgba: Buffer.alloc(4) }).subarray(0, 8), chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(Buffer.alloc(50 << 20))), chunk('IEND', Buffer.alloc(0))]);
+    assert.ok(bomb.length < 100_000);
+    assert.throws(() => decodePng(bomb), RangeError);
   });
 });
