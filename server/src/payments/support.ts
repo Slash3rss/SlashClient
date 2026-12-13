@@ -255,6 +255,9 @@ export function supportRoutes(ctx: SupportContext) {
     return true;
   }
 
+  /** The supporters wall as last built (GET /v1/support/wall). */
+  let wallCache: { at: number; body: { supporters: unknown[] } } | undefined;
+
   // ---------- Stripe's events ----------
 
   type Outcome = 'done' | 'ignored' | 'retry';
@@ -690,8 +693,9 @@ export function supportRoutes(ctx: SupportContext) {
       const paused = providers.length > 0 && limitReached(providers.some((p) => p.test) ? 'test' : 'live');
       return { tiers: store.tiers().filter((t) => t.enabled && (t.oneTimePln || t.oneTimeEur || t.monthlyPln || t.monthlyEur)).map(publicTier), providers, test: providers.some((p) => p.test), paused };
     }],
-    // the supporters wall: only players who chose to be on it
+    // the supporters wall: only players who chose to be on it; kept for a minute (each player costs a few queries)
     ['GET', /^\/v1\/support\/wall$/, () => {
+      if (wallCache && now() - wallCache.at < 60_000) return wallCache.body;
       const out = [];
       for (const id of store.wallUsers()) {
         const u = ctx.user(id);
@@ -701,7 +705,8 @@ export function supportRoutes(ctx: SupportContext) {
         else if (pastSupporter(id)) out.push({ name: u.name, handle: u.handle, active: false, tier: '', tierName: '', tierNameEn: '', color: '', level: 0, since: sinceOf(store.grantsOf(id)) });
       }
       out.sort((a, b) => b.level - a.level || a.since - b.since);
-      return { supporters: out.slice(0, 500) };
+      wallCache = { at: now(), body: { supporters: out.slice(0, 500) } };
+      return wallCache.body;
     }],
     // the player's own: tier, grants, payments, subscriptions, choices
     ['GET', /^\/v1\/me\/support$/, (req) => {
@@ -720,7 +725,10 @@ export function supportRoutes(ctx: SupportContext) {
       const me = ctx.authed(req);
       const b = await ctx.body(req);
       const was = store.prefs(me);
-      store.setPrefs(me, { wall: typeof b.wall === 'boolean' ? b.wall : was.wall, profile: typeof b.profile === 'boolean' ? b.profile : was.profile });
+      // only who supported can be on the wall: anyone else would only make it longer to build
+      const wall = typeof b.wall === 'boolean' ? b.wall && pastSupporter(me) : was.wall;
+      store.setPrefs(me, { wall, profile: typeof b.profile === 'boolean' ? b.profile : was.profile });
+      if (wall !== was.wall) wallCache = undefined;
       return { prefs: store.prefs(me) };
     }],
     // one payment of the player's: the thank-you page asks until the webhook has come
