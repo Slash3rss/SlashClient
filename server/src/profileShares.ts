@@ -5,6 +5,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import type { Db, ProfileShare } from './db.ts';
 import { withDefaults } from './settings.ts';
+import { uploadSlots } from './uploadSlots.ts';
 
 /**
  * Profiles shared by code. A signed-in player uploads a profile exported by the launcher (a
@@ -101,6 +102,9 @@ export function profileShareRoutes(ctx: ShareContext) {
   /** What the owner's list and the importing player see (the owner's id stays here). */
   const view = ({ owner: _owner, ...s }: ProfileShare) => s;
 
+  /** Two uploads of an account read at once at most (uploadSlots.ts). */
+  const slot = uploadSlots(2, ctx.fail);
+
   /** The upload, up to the limit; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readPack(req: http.IncomingMessage): Promise<Buffer> {
     const declared = Number(req.headers['content-length']);
@@ -127,7 +131,7 @@ export function profileShareRoutes(ctx: ShareContext) {
         req.resume();
         ctx.fail(409, 'share_limit');
       }
-      const data = await readPack(req);
+      const data = await slot(me, req, () => readPack(req));
       const names = zipEntryNames(data);
       if (!names?.includes('modrinth.index.json')) ctx.fail(400, 'not_a_pack');
       if (mine.reduce((sum, s) => sum + s.size, 0) + data.length > limits.quotaBytes) ctx.fail(409, 'share_quota');

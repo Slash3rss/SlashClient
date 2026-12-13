@@ -333,6 +333,14 @@ describe('social server', () => {
     const offer2 = (await link('wybrany', mover2.token)).move;
     assert.equal(offer2.handle, 'Wybrany_Nick');
     assert.equal(offer2.removes, true);
+    // a monthly support still being charged keeps the account: removing it would not stop the payments
+    const sub = { id: 'sub_move', provider: 'stripe', user: app.db.userByHandle('Wybrany_Nick')!.id, tier: 'supporter', status: 'active', amount: 1000, currency: 'PLN' as const,
+      periodEnd: 0, cancelAtPeriodEnd: false, customer: '', payment: '', mode: 'live' as const, createdAt: 1, updatedAt: 1 };
+    app.support.store.saveSubscription(sub);
+    assert.equal((await call('POST', '/v1/me/move-login', mover2.token, { ticket: offer2.ticket })).body.error, 'move_has_support');
+    const boss = await login('Tomek');
+    assert.equal((await call('DELETE', `/v1/admin/users/${sub.user}`, boss.token)).body.error, 'has_subscription');
+    app.support.store.saveSubscription({ ...sub, status: 'canceled', updatedAt: 2 });
     const moved2 = (await call('POST', '/v1/me/move-login', mover2.token, { ticket: offer2.ticket })).body;
     assert.deepEqual(moved2.moved, { from: 'Wybrany_Nick', removed: true });
     assert.equal((await call('GET', '/v1/profiles/Wybrany_Nick', mover2.token)).status, 404);

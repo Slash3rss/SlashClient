@@ -130,6 +130,7 @@ export function socialErrorText(code: string): string {
     handle_reserved: t('Tego nicku nie można wybrać.'),
     handle_cooldown: t('Nick możesz zmienić dopiero później.'),
     move_has_files: t('Tamto konto ma zrzuty, klipy, zdjęcia w czacie albo profile w chmurze. Zaloguj się na nie i najpierw je usuń albo podepnij tam inny sposób logowania.'),
+    move_has_support: t('Tamto konto ma aktywne wsparcie miesięczne. Zaloguj się na nie i najpierw anuluj subskrypcję albo podepnij tam inny sposób logowania.'),
     move_banned: t('Tamto konto jest zablokowane, więc tego logowania nie da się przenieść.'),
     config_admin: t('Tamto konto jest adminem z konfiguracji serwera, więc tego logowania nie da się przenieść.'),
     too_many: t('Za dużo osób naraz (maks. 7 znajomych).'),
