@@ -1,7 +1,8 @@
 import { backup, type DatabaseSync } from 'node:sqlite';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gunzipSync, gzip as gzipCb } from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { S3Backend } from './s3.ts';
 import type { ListedObject } from './storage.ts';
 
@@ -18,6 +19,9 @@ import type { ListedObject } from './storage.ts';
  * clips on the server's disk, logs, chat pictures) as they change. The spare, taking over, restores
  * both from there (failoverRestore.ts) and starts.
  */
+
+/** Packing the database off the main thread: the copy every 30 s must not hold up players' requests. */
+const gzip = promisify(gzipCb);
 
 /** What failover asks of the bucket (S3Backend; the tests' fake S3 answers the same). */
 export interface FailoverStore {
@@ -232,7 +236,7 @@ export class Replica {
     await backup(this.o.db, tmp);
     let data: Buffer;
     try {
-      data = gzipSync(await fs.readFile(tmp));
+      data = await gzip(await fs.readFile(tmp));
     } finally {
       await fs.rm(tmp, { force: true });
     }

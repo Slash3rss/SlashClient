@@ -416,6 +416,12 @@ CREATE TABLE IF NOT EXISTS achievement_custom (id TEXT PRIMARY KEY, data TEXT NO
 export const TICK_MS = 60_000;
 /** A tick late by more than this (the server was busy or asleep) credits only this much. */
 const MAX_CREDIT_MS = 2 * TICK_MS;
+/**
+ * Players handled in one go by a tick before the server catches its breath (other requests are answered in
+ * between): with a crowd online a tick takes a few seconds of queries. Fewer than this run at once, unpaused.
+ */
+export const TICK_BATCH = 100;
+export const breather = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** Minutes a day must have to count for the streak. */
 export const DAY_MIN_SECONDS = 10 * 60;
 /** More than this a day is not counted (a game left running all night). */
@@ -887,7 +893,7 @@ interface Deps {
   areFriends: (a: string, b: string) => boolean;
   fail: (status: number, code: string) => never;
   /** After each tick: what each player in a game was credited, and where (the challenges count it too: challenges.ts). */
-  played?: (credits: Map<string, { seconds: number; server?: string; stayed: boolean; ticks: number }>, now: number) => void;
+  played?: (credits: Map<string, { seconds: number; server?: string; stayed: boolean; ticks: number }>, now: number) => void | Promise<void>;
 }
 
 export function createAchievements(deps: Deps) {
@@ -974,29 +980,39 @@ export function createAchievements(deps: Deps) {
     return true;
   }
 
-  /** Once a minute: play time for everyone in a game (see the top of this file). */
-  function tick(now = Date.now()) {
+  /**
+   * Once a minute: play time for everyone in a game (see the top of this file). Up to TICK_BATCH players
+   * it is all done before it returns; past that it pauses between batches (await it to know it ended).
+   */
+  async function tick(now = Date.now()) {
     const playing = deps.playing(now);
     for (const id of last.keys()) if (!playing.has(id)) last.delete(id);
     const credits = new Map<string, { seconds: number; server?: string; stayed: boolean; ticks: number }>();
+    let n = 0;
     for (const [userId, address] of playing) {
-      const server = serverKey(address);
-      const before = last.get(userId);
-      const ticks = before && before.server === server ? before.ticks + 1 : 1;
-      last.set(userId, { at: now, server, ticks });
-      // the first tick only starts the clock: nothing is known about the time before it
-      if (!before) continue;
-      const credited = store.addPlay(userId, dayOf(now), Math.min(MAX_CREDIT_MS, Math.max(0, now - before.at)) / 1000);
-      credits.set(userId, { seconds: credited, server, stayed: !!server && before.server === server, ticks });
-      // the time since the last tick goes to the server only when the player was there then too (not singleplayer, not a LAN world)
-      if (server && before.server === server) store.addServerPlay(userId, server, dayOf(now), credited);
-      if (server && ticks >= SERVER_MIN_TICKS) store.addServer(userId, server, now);
-      const hour = new Date(now).getUTCHours();
-      if (hour < NIGHT_UNTIL_HOUR && !store.counter(userId, 'night')) store.bump(userId, 'night');
-      if (hour >= EARLY_FROM_HOUR && hour < EARLY_UNTIL_HOUR && !store.counter(userId, 'early')) store.bump(userId, 'early');
-      check(userId, now);
+      if (++n % TICK_BATCH === 0) await breather();
+      // one player's broken data must not cost everyone else their minute (nor stop the server)
+      try {
+        const server = serverKey(address);
+        const before = last.get(userId);
+        const ticks = before && before.server === server ? before.ticks + 1 : 1;
+        last.set(userId, { at: now, server, ticks });
+        // the first tick only starts the clock: nothing is known about the time before it
+        if (!before) continue;
+        const credited = store.addPlay(userId, dayOf(now), Math.min(MAX_CREDIT_MS, Math.max(0, now - before.at)) / 1000);
+        credits.set(userId, { seconds: credited, server, stayed: !!server && before.server === server, ticks });
+        // the time since the last tick goes to the server only when the player was there then too (not singleplayer, not a LAN world)
+        if (server && before.server === server) store.addServerPlay(userId, server, dayOf(now), credited);
+        if (server && ticks >= SERVER_MIN_TICKS) store.addServer(userId, server, now);
+        const hour = new Date(now).getUTCHours();
+        if (hour < NIGHT_UNTIL_HOUR && !store.counter(userId, 'night')) store.bump(userId, 'night');
+        if (hour >= EARLY_FROM_HOUR && hour < EARLY_UNTIL_HOUR && !store.counter(userId, 'early')) store.bump(userId, 'early');
+        check(userId, now);
+      } catch (err) {
+        console.error('osiągnięcia (czas gry):', userId, (err as Error).message);
+      }
     }
-    deps.played?.(credits, now);
+    await deps.played?.(credits, now);
   }
 
   /**

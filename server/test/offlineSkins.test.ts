@@ -208,6 +208,19 @@ describe('offline skins in the game', () => {
     assert.equal(seen.cosmetics[uuid], undefined);
   });
 
+  it('gives nothing when games on two addresses report the same nick', async () => {
+    const mal = await login('Malwina');
+    app.db.grant(mal.user.id, 'aurora');
+    app.db.setCape(mal.user.id, 'aurora');
+    const uuid = offlineUuid('Kolo');
+    await online(mal.token, 'mc.example.pl');
+    // the real Kolo plays from home, and someone else's game says it is Kolo from elsewhere too
+    await heartbeat(uuid, '192.0.2.40');
+    await heartbeat(uuid, '192.0.2.41');
+    assert.equal((await call('POST', '/v1/mc/link', { token: mal.token, body: { uuid, name: 'Kolo', offline: true }, ip: '192.0.2.41' })).status, 200);
+    assert.equal((await lookup(uuid, 'mc.example.pl')).cosmetics[uuid], undefined);
+  });
+
   it('tells the launchers on the server when the skin changes', async () => {
     const p = await login('Piotr');
     const ws = await online(p.token, 'skins.example.pl');
