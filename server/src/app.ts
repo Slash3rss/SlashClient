@@ -204,6 +204,7 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest('
  */
 function rateLimiter(rate: number | (() => number)) {
   const buckets = new Map<string, { tokens: number; at: number }>();
+  let swept = 0;
   return (key: string) => {
     const perMinute = typeof rate === 'function' ? rate() : rate;
     const now = Date.now();
@@ -213,8 +214,12 @@ function rateLimiter(rate: number | (() => number)) {
     if (b.tokens < 1) throw new HttpError(429, 'rate_limited');
     b.tokens--;
     buckets.set(key, b);
-    // keyed by address too: buckets full again (a minute untouched) are forgotten, so the map does not grow for good
-    if (buckets.size > 10_000) for (const [k, v] of buckets) if (now - v.at > 60_000) buckets.delete(k);
+    // keyed by address too: buckets full again (a minute untouched) are forgotten, so the map does not grow for good;
+    // at most once a minute, or a map of many busy keys would be walked on every call
+    if (buckets.size > 10_000 && now - swept > 60_000) {
+      swept = now;
+      for (const [k, v] of buckets) if (now - v.at > 60_000) buckets.delete(k);
+    }
   };
 }
 
@@ -824,13 +829,17 @@ export function createApp(cfg: Config) {
    * all its connections together: opening more of them does not buy more.
    */
   const socketBudget = new Map<string, { at: number; n: number }>();
+  let budgetSwept = 0;
   function socketLimit(userId: string): boolean {
     const now = Date.now();
     const b = socketBudget.get(userId);
     if (!b || now - b.at > 10_000) {
       socketBudget.set(userId, { at: now, n: 1 });
-      // accounts quiet for a while are forgotten, so the map does not grow for good
-      if (socketBudget.size > 10_000) for (const [k, v] of socketBudget) if (now - v.at > 10_000) socketBudget.delete(k);
+      // accounts quiet for a while are forgotten, so the map does not grow for good (looked through at most once a minute)
+      if (socketBudget.size > 10_000 && now - budgetSwept > 60_000) {
+        budgetSwept = now;
+        for (const [k, v] of socketBudget) if (now - v.at > 10_000) socketBudget.delete(k);
+      }
       return true;
     }
     return ++b.n <= settings.num('security.socketMessagesPer10s');
