@@ -79,8 +79,28 @@ public final class KeptPacks {
 	 * Kept "for good", a current copy that was switched off is switched on again.
 	 */
 	public static boolean covers(ServerData server, ServerPacks.Mode mode, String url, String hash) {
+		return covers(null, server, mode, url, hash);
+	}
+
+	/** The connection whose first pack is kept, and that pack (url and hash). */
+	private static java.lang.ref.WeakReference<Object> keptFor = new java.lang.ref.WeakReference<>(null);
+	private static String keptOffer = "";
+
+	/**
+	 * As above, for an offer on `connection`: only its first pack is kept. A server sending several packs
+	 * would otherwise have them all saved under the one file name, each overwriting the last at every join;
+	 * the others are taken as the server's own.
+	 */
+	public static boolean covers(Object connection, ServerData server, ServerPacks.Mode mode, String url, String hash) {
 		String name = fileFor(server, mode);
 		if (name == null) return false;
+		if (connection != null) {
+			String offer = url + " " + hash;
+			if (keptFor.get() != connection) {
+				keptFor = new java.lang.ref.WeakReference<>(connection);
+				keptOffer = offer;
+			} else if (!keptOffer.equals(offer)) return false;
+		}
 		boolean keep = mode == ServerPacks.Mode.KEEP;
 		if (!current(name, url, hash)) {
 			fetch(name, url, hash, keep);
@@ -119,14 +139,14 @@ public final class KeptPacks {
 		offers.clear();
 		if (!yes || !forGood || asked.isEmpty()) return;
 		ServerPacks.keep(asked.get(0).server());
-		for (Offer o : asked) {
-			String name = fileFor(o.server(), ServerPacks.Mode.KEEP);
-			if (name == null) continue;
-			if (current(name, o.url(), o.hash())) selectQuietly(name);
-			else {
-				quietly.add(name);
-				fetch(name, o.url(), o.hash(), false);
-			}
+		// only one pack is kept (one file per server, see covers): the one covers took as the connection's, else the first
+		Offer o = asked.stream().filter(a -> keptOffer.equals(a.url() + " " + a.hash())).findFirst().orElse(asked.get(0));
+		String name = fileFor(o.server(), ServerPacks.Mode.KEEP);
+		if (name == null) return;
+		if (current(name, o.url(), o.hash())) selectQuietly(name);
+		else {
+			quietly.add(name);
+			fetch(name, o.url(), o.hash(), false);
 		}
 	}
 

@@ -9,7 +9,6 @@ import net.minecraft.resources.Identifier;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -79,11 +78,11 @@ public final class ChatImages {
 		}
 	}
 
-	/** One of the player's screenshots (a PNG file). */
+	/** One of the player's screenshots (a PNG file), shrunk: the picker shows six, at full size that was hundreds of MB. */
 	public static synchronized Texture file(File png) {
-		return get("file:" + png.getAbsolutePath() + ":" + png.lastModified(), () -> {
+		return image("file:" + png.getAbsolutePath() + ":" + png.lastModified(), () -> {
 			try {
-				return Files.readAllBytes(png.toPath());
+				return dev.slash3rss.slashclient.hud.replay.Shots.thumbnail(png.toPath());
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
@@ -98,16 +97,22 @@ public final class ChatImages {
 	}
 
 	private static Texture get(String key, Supplier<byte[]> load) {
+		return image(key, () -> {
+			try (InputStream in = new ByteArrayInputStream(load.get())) {
+				return NativeImage.read(in);
+			} catch (java.io.IOException e) {
+				throw new java.io.UncheckedIOException(e);
+			}
+		});
+	}
+
+	private static Texture image(String key, Supplier<NativeImage> load) {
 		Texture t = textures.get(key);
 		if (t != null) return t;
 		textures.put(key, LOADING);
 		Thread.ofVirtual().start(() -> {
 			try {
-				byte[] png = load.get();
-				NativeImage img;
-				try (InputStream in = new ByteArrayInputStream(png)) {
-					img = NativeImage.read(in);
-				}
+				NativeImage img = load.get();
 				Minecraft.getInstance().execute(() -> {
 					synchronized (ChatImages.class) {
 						register(key, img);

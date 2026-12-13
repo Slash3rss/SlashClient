@@ -146,6 +146,22 @@ public final class HudConfig {
 		}
 	}
 
+	/**
+	 * Tabs from a share code or a file edited by hand, made safe to use: ones without a name dropped and
+	 * missing lists made empty, or every chat line would crash the game on them.
+	 */
+	public static List<ChatTab> cleanTabs(Iterable<ChatTab> tabs) {
+		List<ChatTab> out = new ArrayList<>();
+		for (ChatTab t : tabs) {
+			if (t == null || t.name == null || t.name.isBlank()) continue;
+			if (t.patterns == null) t.patterns = new ArrayList<>();
+			t.patterns.removeIf(java.util.Objects::isNull);
+			t.excludes().removeIf(java.util.Objects::isNull);
+			out.add(t);
+		}
+		return out;
+	}
+
 	public Map<String, Placement> modules = new LinkedHashMap<>();
 	public List<ChatTab> chatTabs = new ArrayList<>();
 	/** Cards starred in the settings window (their ids): shown first in every list they are in. */
@@ -933,7 +949,7 @@ public final class HudConfig {
 		// the game's parts start where they were (the old offset sliders), not at the defaults' places
 		GameParts.defaults(read);
 		for (var e : defaults.modules.entrySet()) read.modules.putIfAbsent(e.getKey(), e.getValue());
-		if (read.chatTabs == null) read.chatTabs = defaults.chatTabs;
+		read.chatTabs = read.chatTabs == null ? defaults.chatTabs : cleanTabs(read.chatTabs);
 		if (read.crosshair == null) read.crosshair = defaults.crosshair;
 		if (read.crosshairLast == null) read.crosshairLast = defaults.crosshairLast;
 		if (read.nickAlias == null) read.nickAlias = defaults.nickAlias;
