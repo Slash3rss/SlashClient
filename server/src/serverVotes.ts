@@ -32,8 +32,11 @@ export interface ServerVotesContext {
 
 type Handler = (req: http.IncomingMessage, params: string[], url: URL) => Promise<unknown> | unknown;
 
-/** A server on the list: its id (or address, the list takes both). */
-const SERVER_ID = /^[\w.:-]{1,100}$/;
+/**
+ * A server on the list: its id (or address, the list takes both). A letter or digit first: "." or ".." would
+ * become a step up in the vote API's address (encodeURIComponent keeps dots).
+ */
+const SERVER_ID = /^\w[\w.:-]{0,99}$/;
 const NICK = /^\w{3,16}$/;
 const DAY = 86_400_000;
 /** How long an answer of /voted/:nick is kept (a vote here updates it at once). */
@@ -122,7 +125,7 @@ export function serverVoteRoutes(ctx: ServerVotesContext): [string, RegExp, Hand
     }],
 
     // { nick? }: votes as the account's (verified) Minecraft name from the player's address
-    ['POST', /^\/v1\/servers\/([\w.:-]{1,100})\/vote$/, async (req, [id]) => {
+    ['POST', /^\/v1\/servers\/(\w[\w.:-]{0,99})\/vote$/, async (req, [id]) => {
       const me = ctx.authed(req);
       ctx.limitVotes(me);
       const b = await ctx.body(req);
