@@ -62,6 +62,7 @@ public final class WaypointKeys {
 				if (Files.exists(FILE)) settings = GSON.fromJson(Files.readString(FILE), Settings.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: waypoint keys: {}", e.toString());
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			if (settings == null) settings = new Settings();
 			if (settings.split == null) settings.split = new LinkedHashMap<>();

@@ -18,7 +18,6 @@ import net.minecraft.world.phys.Vec3;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -309,17 +308,12 @@ public final class SessionStats {
 	}
 
 	private static synchronized void write(String text) {
-		Path file = file(), tmp = file.resolveSibling(file.getFileName() + ".tmp");
+		Path file = file();
 		try {
 			Files.createDirectories(file.getParent());
-			Files.writeString(tmp, text);
-			Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(file, text);
 		} catch (Exception e) {
-			try {
-				Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-			} catch (Exception again) {
-				SlashHud.LOG.warn("SlashClient: could not write the session summary: {}", again.toString());
-			}
+			SlashHud.LOG.warn("SlashClient: could not write the session summary: {}", e.toString());
 		}
 	}
 

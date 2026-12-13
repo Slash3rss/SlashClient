@@ -418,9 +418,7 @@ public final class DungeonRun {
 
 	private static void save() {
 		try {
-			Path tmp = FILE.resolveSibling(FILE.getFileName() + ".tmp");
-			Files.writeString(tmp, GSON.toJson(history));
-			Files.move(tmp, FILE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(history));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: dungeon history: {}", e.toString());
 		}

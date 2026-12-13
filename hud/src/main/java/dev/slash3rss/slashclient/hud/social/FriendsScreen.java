@@ -835,15 +835,16 @@ public class FriendsScreen extends Screen {
 
 	/** A picture in a community's chat (not encrypted, so no lock); a click shows it big. Returns the new y and the height used. */
 	private int[] drawCommunityPicture(GuiGraphicsExtractor g, Communities.Message m, Communities.Image img, boolean mine, Component name, int nameColor, int cx, int cw, int maxBubble, int y, int top, int bottom, int mx, int my) {
-		ChatImages.Texture tex = img.expired() ? null : ChatImages.community(m.community(), img.id());
-		boolean ready = tex != null && tex.ready();
-		int w0 = ready ? tex.w() : img.w(), h0 = ready ? tex.h() : img.h();
-		int[] size = ChatImages.fit(w0, h0, Math.min(maxBubble - 8, 150), 96);
+		// sized from the message, not the picture: the same before and after it loads, and one out of sight is never asked
+		// for (asking for every one each frame pushed the others out of the cache, and they loaded again and again)
+		int[] size = ChatImages.fit(img.w(), img.h(), Math.min(maxBubble - 8, 150), 96);
 		int nameH = name != null ? 11 : 0, reactH = m.reactions().isEmpty() ? 0 : 14;
 		int bw = size[0] + 8, bh = size[1] + 8 + 11;
 		y -= bh + 4 + nameH + reactH;
 		int used = bh + 4 + nameH + reactH;
 		if (y > bottom || y + used < top) return new int[] { y, used };
+		ChatImages.Texture tex = img.expired() ? null : ChatImages.community(m.community(), img.id());
+		boolean ready = tex != null && tex.ready();
 		int bx = mine ? cx + cw - 10 - bw : cx + 10;
 		if (name != null) Ui.draw(g, Ui.fit(name, maxBubble), bx + 2, y, nameColor);
 		int by = y + nameH;
@@ -1262,12 +1263,12 @@ public class FriendsScreen extends Screen {
 
 	/** A picture as a thumbnail (it loads through the launcher); a click shows it big. Returns the new y and the height used. */
 	private int[] drawPicture(GuiGraphicsExtractor g, Social.Image img, long at, String fromName, boolean mine, int cx, int cw, int maxBubble, int y, int top, int bottom, int mx, int my) {
-		ChatImages.Texture tex = ChatImages.chat(img.id());
-		int w0 = tex.ready() ? tex.w() : img.w(), h0 = tex.ready() ? tex.h() : img.h();
-		int[] size = ChatImages.fit(w0, h0, Math.min(maxBubble - 8, 150), 96);
+		// sized from the message, so a picture out of sight is never asked for (see drawCommunityPicture)
+		int[] size = ChatImages.fit(img.w(), img.h(), Math.min(maxBubble - 8, 150), 96);
 		int bw = size[0] + 8, bh = size[1] + 8 + 11;
 		y -= bh + 4;
 		if (y > bottom || y + bh < top) return new int[] { y, bh + 4 };
+		ChatImages.Texture tex = ChatImages.chat(img.id());
 		int bx = mine ? cx + cw - 10 - bw : cx + 10;
 		lastCard = visible(bx, y, bw, bh, top, bottom);
 		Ui.round(g, bx, y, bw, bh, 5, mine ? Ui.ACCENT_DARK : Ui.CARD);
