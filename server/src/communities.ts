@@ -670,6 +670,8 @@ export function createCommunities(deps: Deps) {
       if (!allowed(actorOf(id, m), 'invite')) fail(403, 'not_allowed');
       const other = userFrom(await body(req));
       if (other.id === me) fail(400, 'self');
+      // they blocked us: no invite reaches them, as with a friend request
+      if (db.isBlocked(other.id, me)) fail(403, 'blocked');
       if (store.member(id, other.id)) fail(409, 'already_member');
       if (store.isBanned(id, other.id)) fail(409, 'banned_user');
       if (store.sentInvites(id).length >= L.invites) fail(400, 'too_many');

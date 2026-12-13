@@ -165,6 +165,23 @@ describe('time on a server', () => {
     assert.equal(onServer(ola, 'skyup.pl').seconds, 180 + 30);
   });
 
+  it('credits a crowd in batches, and one broken player costs nobody else their minute', async () => {
+    const { playing, ach } = ticker();
+    const t0 = Date.UTC(2026, 9, 21, 12, 0);
+    const ids = Array.from({ length: 250 }, (_, i) => `tlum-${i}`);
+    for (const id of ids) sql().prepare('INSERT INTO users (uuid, handle, handle_lower, name, avatar, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, id, id, id, '', t0, t0);
+    // an address that is not text: its player throws, ahead of everyone
+    playing.set('zepsuty', 42 as unknown as string);
+    for (const id of ids) playing.set(id, undefined);
+    await ach.tick(t0);
+    const second = ach.tick(t0 + 60_000);
+    // the first batch is done at once, the rest after a breather
+    assert.equal(ach.store.stats(ids[0], t0).todaySeconds, 60);
+    assert.equal(ach.store.stats(ids[249], t0).todaySeconds, 0);
+    await second;
+    for (const id of ids) assert.equal(ach.store.stats(id, t0).todaySeconds, 60, id);
+  });
+
   it('counts only a game in a world with the launcher connected, once per account however many launchers', async () => {
     const mc = '7'.repeat(32);
     const ala = await player('AlaChmury', mc);

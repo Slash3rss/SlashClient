@@ -405,6 +405,15 @@ export function createApp(cfg: Config) {
   const sockets = new Map<string, Set<WebSocket>>();
   /** Who has a world open to LAN for friends (their launcher said so). */
   const lanHosts = new Set<string>();
+  /** The connections that opened it: a launcher that closes takes its world along, not one still open elsewhere. */
+  const lanSockets = new WeakSet<WebSocket>();
+  /** Recounts lanHosts from the player's connections; true when that changed. */
+  const settleLan = (userId: string) => {
+    const was = lanHosts.has(userId);
+    if ([...(sockets.get(userId) ?? [])].some((ws) => lanSockets.has(ws))) lanHosts.add(userId);
+    else lanHosts.delete(userId);
+    return was !== lanHosts.has(userId);
+  };
   const presences = new Map<string, Presence>();
   const limitMessages = limiter('chat.messagesPerMinute');
   /** On top of that, a few in a row per conversation (chatLimits.ts): throws 429 'slow_down' with the seconds to wait. */
@@ -471,6 +480,8 @@ export function createApp(cfg: Config) {
   const inGame = new Map<string, number>();
   /** Address → the uuids it reported in game lately (/v1/mc/heartbeat), so one address cannot speak for crowds. */
   const gameReporters = new Map<string, Map<string, number>>();
+  /** The other way round: uuid (as reported) → the addresses whose games reported it lately. */
+  const uuidReporters = new Map<string, Map<string, number>>();
   /** Minecraft uuid (lower case) → the SlashClient account playing as it, from the launcher. */
   /** uuid in game → the SlashClient account and which of its Minecraft accounts (no dashes) plays. */
   const linked = new Map<string, { user: string; at: number; character?: string }>();
@@ -693,7 +704,12 @@ export function createApp(cfg: Config) {
     if (now - l.at >= IN_GAME_TTL_MS) return false;
     const seen = gameReporters.get(l.ip);
     const at = seen?.get(uuid) ?? seen?.get(uuid.replace(/-/g, ''));
-    return at !== undefined && now - at < IN_GAME_TTL_MS;
+    if (at === undefined || now - at >= IN_GAME_TTL_MS) return false;
+    // a game on another address playing as that nick too: no telling whose it is, so nobody's set shows on it
+    for (const key of [uuid, uuid.replace(/-/g, '')]) {
+      for (const [ip, t] of uuidReporters.get(key) ?? []) if (ip !== l.ip && now - t < IN_GAME_TTL_MS) return false;
+    }
+    return true;
   }
 
   function pushCosmetics(userId: string) {
@@ -908,13 +924,7 @@ export function createApp(cfg: Config) {
   });
   const achievements = createAchievements({
     sql: db.sql, wallet, push, authed, areFriends: (a, b) => db.areFriends(a, b),
-    played: (credits, now) => {
-      try {
-        challenges.played(credits, now);
-      } catch (err) {
-        console.error('wyzwania:', (err as Error).message);
-      }
-    },
+    played: (credits, now) => challenges.played(credits, now).catch((err) => console.error('wyzwania:', (err as Error).message)),
     fail: (status, code) => {
       throw new HttpError(status, code);
     },
@@ -1784,6 +1794,9 @@ export function createApp(cfg: Config) {
       if (!mine.has(key) && mine.size >= settings.num('security.gamePlayersPerAddress')) throw new HttpError(429, 'rate_limited');
       mine.set(key, now);
       gameReporters.set(ip, mine);
+      const from = uuidReporters.get(key) ?? new Map<string, number>();
+      from.set(ip, now);
+      uuidReporters.set(key, from);
       inGame.set(key, now);
       return { ok: true, ttl: IN_GAME_TTL_MS };
     }],
@@ -1978,8 +1991,8 @@ export function createApp(cfg: Config) {
       const message = picture ? { ...plain, image: picture } : plain;
       push(other, { type: 'message', message });
       push(me, { type: 'message', message }); // the player's other launchers
-      achievements.store.messages.count(me);
-      achievements.check(me);
+      // past the day's count nothing an achievement looks at has changed
+      if (achievements.store.messages.count(me)) achievements.check(me);
       return { message };
     }],
     // the author changes their text within EDIT_WINDOW_MS, encrypted again like a new one (not pictures, invites or waypoints)
@@ -2682,22 +2695,22 @@ export function createApp(cfg: Config) {
 
   // two WebSocket endpoints on one server: each upgrade goes to its own
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
-  const lanWss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+  // a paired tunnel carries the game's socket reads (at most 64 KB each), so a quarter of a MB is plenty
+  const lanWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   /** New live connections per address: a launcher refused here simply tries again a little later. */
   const limitSocketConnects = limiter('security.socketConnectsPerMinute');
   server.on('upgrade', (req, socket, head) => {
     const at = new URL(req.url ?? '/', 'http://x').pathname;
     const to = at === '/v1/ws' ? wss : at === '/v1/lan' ? lanWss : undefined;
     if (!to) return socket.destroy();
-    // the LAN relay has its own limits (lan.joinsPerMinute, lan.tunnels), checked once it knows the account
-    if (to === wss) {
-      try {
-        limitSocketConnects(`ws:${clientIp(req)}`);
-      } catch {
-        const body = JSON.stringify({ error: 'rate_limited' });
-        socket.end(`HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 60\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
-        return;
-      }
+    // the LAN relay also has its own limits (lan.joinsPerMinute, lan.tunnels), checked once it knows the account;
+    // this one stops a flood of sockets that never sign in
+    try {
+      limitSocketConnects(`${to === wss ? 'ws' : 'lan'}:${clientIp(req)}`);
+    } catch {
+      const body = JSON.stringify({ error: 'rate_limited' });
+      socket.end(`HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 60\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
+      return;
     }
     to.handleUpgrade(req, socket, head, (ws) => to.emit('connection', ws, req));
   });
@@ -2795,10 +2808,9 @@ export function createApp(cfg: Config) {
         settlePresence(me);
         broadcastPresence(me);
       } else if (msg.type === 'lan' && typeof msg.open === 'boolean') {
-        const was = lanHosts.has(me);
-        if (msg.open) lanHosts.add(me);
-        else lanHosts.delete(me);
-        if (was !== msg.open) broadcastPresence(me);
+        if (msg.open) lanSockets.add(ws);
+        else lanSockets.delete(ws);
+        if (settleLan(me)) broadcastPresence(me);
       } else if (msg.type === 'typing' && typeof msg.to === 'string' && db.areFriends(me, msg.to)) {
         push(msg.to, { type: 'typing', from: me });
       }
@@ -2814,9 +2826,10 @@ export function createApp(cfg: Config) {
         lanHosts.delete(me);
         db.touch(me);
         broadcastPresence(me);
-      } else if (socketPresence.has(ws)) {
-        settlePresence(me);
-        broadcastPresence(me);
+      } else {
+        const lanChanged = lanSockets.has(ws) && settleLan(me);
+        if (socketPresence.has(ws)) settlePresence(me);
+        if (lanChanged || socketPresence.has(ws)) broadcastPresence(me);
       }
     });
   });
@@ -2952,6 +2965,10 @@ export function createApp(cfg: Config) {
     for (const [ticket, m] of moves) if (Date.now() - m.at > LOGIN_TTL_MS) moves.delete(ticket);
     for (const [uuid, at] of inGame) if (Date.now() - at > IN_GAME_TTL_MS) inGame.delete(uuid);
     for (const [ip, seen] of gameReporters) if ([...seen.values()].every((at) => Date.now() - at > IN_GAME_TTL_MS)) gameReporters.delete(ip);
+    for (const [uuid, from] of uuidReporters) {
+      for (const [ip, at] of from) if (Date.now() - at > IN_GAME_TTL_MS) from.delete(ip);
+      if (!from.size) uuidReporters.delete(uuid);
+    }
     for (const [uuid, l] of linked) if (Date.now() - l.at > IN_GAME_TTL_MS) linked.delete(uuid);
     for (const [key, l] of offlineLinked) if (Date.now() - l.at > IN_GAME_TTL_MS) offlineLinked.delete(key);
     for (const [user, at] of offlinePlaying) if (Date.now() - at > IN_GAME_TTL_MS) offlinePlaying.delete(user);
@@ -2959,7 +2976,8 @@ export function createApp(cfg: Config) {
     activity.sample(now.online, now.inGame);
   }, 30_000);
   const playTick = setInterval(() => {
-    achievements.tick();
+    // an uncaught error here would end the whole server
+    achievements.tick().catch((err) => console.error('osiągnięcia:', (err as Error).message));
     // launchers left on past midnight count the new day too
     try {
       for (const uuid of sockets.keys()) challenges.online(uuid);

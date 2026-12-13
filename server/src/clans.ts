@@ -383,6 +383,8 @@ export function createClans(deps: Deps) {
       const other = typeof id === 'string' ? db.user(id) : typeof handle === 'string' ? db.userByHandle(handle.trim().replace(/^@/, '')) : undefined;
       if (!other) fail(404, 'not_found');
       if (other!.id === me) fail(400, 'self');
+      // they blocked us: no invite reaches them, as with a friend request
+      if (db.isBlocked(other!.id, me)) fail(403, 'blocked');
       if (store.membership(other!.id)?.clan === clan.id) fail(409, 'already_member');
       if (store.members(clan.id).length >= limits.members) fail(400, 'clan_full');
       if (store.sentInvites(clan.id).length >= limits.invites) fail(400, 'too_many');

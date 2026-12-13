@@ -356,6 +356,20 @@ describe('Stripe webhooks', () => {
     assert.equal((await call('POST', '/v1/me', carol.token, { cape: 'supporter_heart' })).body.error, 'bad_cape');
   });
 
+  it('gives back what a chargeback took once the seller wins it', async () => {
+    const spornik = await login('Spornik');
+    const c = await stripeCheckout(spornik.token);
+    await sendStripe(paidSession(c.session, c.payment, 1500));
+    const dispute = (status: string) => ({ id: 'dp_1', object: 'dispute', payment_intent: `pi_${c.session}`, status });
+    await sendStripe(stripeEvent('charge.dispute.created', dispute('needs_response')));
+    assert.equal((await mySupport(spornik.token)).supporter, null);
+    assert.equal((await sendStripe(stripeEvent('charge.dispute.closed', dispute('won')))).status, 200);
+    const mine = await mySupport(spornik.token);
+    assert.equal(mine.payments[0].status, 'paid');
+    assert.ok(!mine.grants[0].revokedAt);
+    assert.ok(mine.supporter);
+  });
+
   it('keeps a monthly tier while the subscription is paid, with grace days, until it is cancelled', async () => {
     const dave = await login('Davey');
     const res = await call('POST', '/v1/support/checkout', dave.token, { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true });

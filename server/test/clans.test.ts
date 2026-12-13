@@ -129,8 +129,11 @@ describe('clan permissions', () => {
     const { id, owner, officer, member } = await clanOf('Perm', 'PERM');
     const outsider = await login('PermOut');
     const other = await login('PermOther');
-    // members cannot invite; officers can
+    // members cannot invite; officers can, unless the player blocked them
     assert.equal((await call('POST', '/v1/clans/invites', member.token, { handle: outsider.user.handle })).body.error, 'not_allowed');
+    app.db.block(outsider.user.id, officer.user.id);
+    assert.equal((await call('POST', '/v1/clans/invites', officer.token, { handle: outsider.user.handle })).body.error, 'blocked');
+    app.db.unblock(outsider.user.id, officer.user.id);
     assert.equal((await call('POST', '/v1/clans/invites', officer.token, { handle: outsider.user.handle })).status, 200);
     // an outsider has no clan to act on
     assert.equal((await call('POST', '/v1/clans/invites', outsider.token, { handle: other.user.handle })).body.error, 'no_clan');

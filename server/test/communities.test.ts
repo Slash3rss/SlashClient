@@ -225,7 +225,10 @@ describe('communities over HTTP', () => {
     assert.equal((await call('POST', `/v1/communities/${c.id}/invites`, member.token, { handle: stranger.user.handle })).status, 403);
     assert.equal((await call('DELETE', `/v1/communities/${c.id}/members/${mod.user.id}`, member.token)).status, 403);
     assert.equal((await call('POST', `/v1/communities/${c.id}/settings`, member.token, { name: 'Nowa nazwa' })).status, 403);
-    // a moderator: invites and mutes members, but not admins, and no bans or roles
+    // a moderator: invites and mutes members, but not admins, and no bans or roles (nor invites who blocked them)
+    app.db.block(stranger.user.id, mod.user.id);
+    assert.equal((await call('POST', `/v1/communities/${c.id}/invites`, mod.token, { handle: stranger.user.handle })).body.error, 'blocked');
+    app.db.unblock(stranger.user.id, mod.user.id);
     assert.equal((await call('POST', `/v1/communities/${c.id}/invites`, mod.token, { handle: stranger.user.handle })).status, 200);
     assert.equal((await call('POST', `/v1/communities/${c.id}/members/${member.user.id}/mute`, mod.token, { minutes: 10 })).status, 200);
     assert.equal((await call('POST', `/v1/communities/${c.id}/members/${admin.user.id}/mute`, mod.token, { minutes: 10 })).status, 403);
