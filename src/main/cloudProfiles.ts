@@ -282,6 +282,8 @@ export interface CloudDeps {
   signedIn: () => boolean;
   /** Writes the profile as a .mrpack with these parts (the same as export and share codes). */
   pack: (profile: Profile, out: string, parts: PackPart[], onStage: Stage) => Promise<{ gameVersion: string }>;
+  /** Marks the profile as having its files replaced (no Play meanwhile), and unmarks it. */
+  hold?: (profileId: string, on: boolean) => void;
   /** Takes a snapshot of mods and config before the account's copy replaces them. */
   snapshot: (profile: Profile, label: string) => Promise<unknown>;
   /** Settings a new profile starts with (the default memory). */
@@ -376,6 +378,7 @@ export function registerCloudProfiles(deps: CloudDeps) {
     await locked(profileId, async () => {
       const task = deps.startTask(t('Pobieranie z konta: {0}', profile.name));
       const file = await tempFile();
+      deps.hold?.(profileId, true);
       try {
         task.progress(t('Pobieranie z serwera'), 0, 1);
         const revision = await downloadCloud(server, token, link.cloudId, file);
@@ -389,6 +392,7 @@ export function registerCloudProfiles(deps: CloudDeps) {
         task.finish(false, t('Nie udało się pobrać profilu z konta: {0}', (err as Error).message));
         throw err;
       } finally {
+        deps.hold?.(profileId, false);
         await fs.rm(file, { force: true }).catch(() => {});
       }
     });

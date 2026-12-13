@@ -6,7 +6,7 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  contentFile, dependencyMark, FOLDERS, mergeManifest, packSnapshot, readManifest, removeContent, safeJoin, writeManifest,
+  contentFile, dependencyMark, FOLDERS, mergeManifest, readManifest, readPackSnapshot, removeContent, safeJoin, writeManifest, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
 import type { ManualFile } from './manualFiles';
@@ -506,7 +506,7 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
 
   // remember what this pack version installed, so an update can remove files it no longer ships
   await fs.mkdir(path.join(gameDir, '.slashclient'), { recursive: true });
-  await fs.writeFile(packSnapshot(gameDir), JSON.stringify(placed));
+  await writePackSnapshot(gameDir, placed);
 
   return {
     name: manifest.name, gameVersion: manifest.gameVersion, loader: manifest.loader, loaderVersion: manifest.loaderVersion, manual,
@@ -520,7 +520,7 @@ export async function updateCurseForgePack(zipFile: string, gameDir: string, onS
   const wanted = manifest.files.filter((f) => f.required);
   const files = wanted.length ? await bulk<CfFile>('/mods/files', 'fileIds', wanted.map((f) => f.fileID)) : [];
   const keep = new Set(files.map((f) => path.basename(f.fileName)));
-  const previous: string[] = JSON.parse(await fs.readFile(packSnapshot(gameDir), 'utf8').catch(() => '[]'));
+  const previous = await readPackSnapshot(gameDir);
   for (const rel of previous) {
     if (keep.has(path.basename(rel))) continue;
     const file = safeJoin(gameDir, rel);
