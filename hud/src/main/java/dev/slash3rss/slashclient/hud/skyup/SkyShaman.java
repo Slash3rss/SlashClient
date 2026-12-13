@@ -219,7 +219,7 @@ public final class SkyShaman {
 	private static void save() {
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(data()));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(data()));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: SkyUp shamanism: {}", e.toString());
 		}

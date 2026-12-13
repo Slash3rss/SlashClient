@@ -82,8 +82,8 @@ public final class ServerPacks {
 
 	private static void save() {
 		try {
-			Files.writeString(FILE, GSON.toJson(new ArrayList<>(ignored)), StandardCharsets.UTF_8);
-			Files.writeString(KEEP_FILE, GSON.toJson(new ArrayList<>(kept)), StandardCharsets.UTF_8);
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(new ArrayList<>(ignored)));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(KEEP_FILE, GSON.toJson(new ArrayList<>(kept)));
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: server packs: {}", e.toString());
 		}

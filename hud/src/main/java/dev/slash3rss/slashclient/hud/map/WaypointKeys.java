@@ -74,7 +74,7 @@ public final class WaypointKeys {
 	private static void saveSettings() {
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(settings()));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(settings()));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: waypoint keys: {}", e.toString());
 		}

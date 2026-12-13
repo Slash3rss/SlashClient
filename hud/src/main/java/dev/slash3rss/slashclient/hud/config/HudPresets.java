@@ -86,7 +86,7 @@ public final class HudPresets {
 	private static void save() {
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(store()));
+			SafeFiles.write(FILE, GSON.toJson(store()));
 		} catch (IOException e) {
 			SlashHud.LOG.warn("Nie udało się zapisać {}: {}", FILE, e.toString());
 		}
