@@ -46,7 +46,7 @@ abstract class ResourcePackPushMixin {
 	private void slashclient$packMode(net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket packet, CallbackInfo ci) {
 		ServerPacks.Mode mode = ServerPacks.forConnection(serverData);
 		// the pack kept in the player's resource packs, current and switched on: nothing to download or ask
-		if (dev.slash3rss.slashclient.hud.servers.KeptPacks.covers(serverData, mode, packet.url(), packet.hash())) {
+		if (dev.slash3rss.slashclient.hud.servers.KeptPacks.covers(connection, serverData, mode, packet.url(), packet.hash())) {
 			ServerPacks.decided(ServerPacks.Mode.KEEP);
 			slashclient$answer(packet.id(), net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.ACCEPTED);
 			slashclient$answer(packet.id(), net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.DOWNLOADED);

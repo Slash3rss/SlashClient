@@ -79,6 +79,7 @@ public final class HudPresets {
 			}
 		} catch (IOException | JsonParseException e) {
 			SlashHud.LOG.warn("Nie udało się wczytać {}: {}", FILE, e.toString());
+			SafeFiles.keepAside(FILE);
 		}
 		return store;
 	}

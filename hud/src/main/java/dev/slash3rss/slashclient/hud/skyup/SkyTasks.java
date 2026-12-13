@@ -169,11 +169,7 @@ public final class SkyTasks {
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp tasks: {}", e.toString());
 				// a file that cannot be read is kept aside, not overwritten by the next save: the progress can be got back
-				try {
-					Files.copy(from, from.resolveSibling(from.getFileName() + ".broken-" + System.currentTimeMillis()));
-				} catch (Exception again) {
-					SlashHud.LOG.warn("SlashClient: SkyUp tasks: {}", again.toString());
-				}
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(from);
 			}
 			if (data == null) data = new Data();
 			if (data.tasks == null) data.tasks = new LinkedHashMap<>();

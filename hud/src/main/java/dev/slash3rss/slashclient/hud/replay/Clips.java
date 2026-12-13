@@ -70,6 +70,10 @@ public final class Clips {
 	record Frame(byte[] jpeg, int width, int height, long at) {}
 
 	private static final ArrayDeque<Frame> frames = new ArrayDeque<>();
+	/** The JPEG bytes of all frames in `frames` (guarded by it). */
+	private static long framesBytes;
+	/** At most a quarter of the game's memory for the buffer: a minute at 1440p could take gigabytes and crash it. */
+	private static final long MAX_BYTES = Runtime.getRuntime().maxMemory() / 4;
 	private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "SlashClient clips");
 		t.setDaemon(true);
@@ -102,6 +106,7 @@ public final class Clips {
 		if (!capturing() || mc.level == null) {
 			if (!frames.isEmpty() && !capturing()) synchronized (frames) {
 				frames.clear();
+				framesBytes = 0;
 			}
 			return;
 		}
@@ -275,7 +280,9 @@ public final class Clips {
 			// switched off while this frame was on its way
 			if (!capturing()) return;
 			frames.addLast(new Frame(jpeg, w, h, at));
-			while (!frames.isEmpty() && at - frames.getFirst().at() > keep) frames.removeFirst();
+			framesBytes += jpeg.length;
+			// the oldest out beyond the seconds kept, and while the buffer is over its memory (fewer seconds then)
+			while (!frames.isEmpty() && (at - frames.getFirst().at() > keep || framesBytes > MAX_BYTES)) framesBytes -= frames.removeFirst().jpeg().length;
 		}
 	}
 

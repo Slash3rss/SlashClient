@@ -58,6 +58,7 @@ public final class SkyWardrobe {
 				if (Files.exists(FILE)) saved = GSON.fromJson(Files.readString(FILE), Saved.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp wardrobe: {}", e.toString());
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			if (saved == null) saved = new Saved();
 			if (saved.worn == null) saved.worn = new ArrayList<>();

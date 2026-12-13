@@ -143,6 +143,7 @@ public final class SkyPlan {
 				if (Files.exists(FILE)) plan = fromSaved(GSON.fromJson(Files.readString(FILE), Data.class));
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp plan of the week: {}", e.toString());
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			if (plan == null || plan.isEmpty()) plan = BUILT_IN;
 		}
