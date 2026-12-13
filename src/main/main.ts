@@ -2984,6 +2984,11 @@ const historyKeys = new ChatKeys({
   own: () => chatKey(),
   retired: retiredChatKeys,
   me: () => social.state().user?.id,
+  // a player who is no longer a friend has no keys to show: what they sent is not handed over as theirs
+  senders: (user) => keysOf(user).then(() => seenKeys.get(user) ?? new Set<string>(), (err) => {
+    if ((err as SocialError).httpStatus === 403 || (err as SocialError).httpStatus === 404) return new Set<string>();
+    throw err;
+  }),
   shares: () => store.settings.chatShares ?? [],
   saveShares: (list) => {
     store.settings.chatShares = list;
@@ -3048,20 +3053,26 @@ const chatKeys = new Map<string, { at: number; keys: PublicDevice[] }>();
 async function keysOf(userId: string): Promise<PublicDevice[]> {
   const hit = chatKeys.get(userId);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.keys;
-  const { keys } = await social.call<{ keys: PublicDevice[] }>('GET', `/v1/keys/${userId}`);
+  // `past` (servers 0.9.84+): keys of devices removed or replaced since, only for checking who sent older messages
+  const { keys, past } = await social.call<{ keys: PublicDevice[]; past?: string[] }>('GET', `/v1/keys/${userId}`);
   chatKeys.set(userId, { at: Date.now(), keys });
   const seen = seenKeys.get(userId) ?? new Set<string>();
-  for (const k of keys) seen.add(k.pub);
+  for (const k of [...keys.map((d) => d.pub), ...(past ?? [])]) seen.add(k);
   seenKeys.set(userId, seen);
   return keys;
 }
 /** Every device key seen for a player in this run: a message is checked against its sender's keys (a device removed meanwhile still counts). */
 const seenKeys = new Map<string, Set<string>>();
+/** Players whose keys could not be fetched just now: their messages are not marked unverified for that (fetched again with the next one). */
+const keysMissed = new Set<string>();
 /** Fetches the senders' keys of these messages first (kept a while), so opening them can check who sent them. */
 async function knowSenders(messages: { from?: unknown }[]): Promise<void> {
   const users = new Set(messages.map((m) => m.from).filter((f): f is string => typeof f === 'string' && /^[\w-]{1,64}$/.test(f)));
-  await Promise.all([...users].map((u) => keysOf(u).catch(() => undefined)));
+  // tried twice: one dropped request should not cost a friend's messages their sender
+  await Promise.all([...users].map((u) => keysOf(u).catch(() => keysOf(u)).then(() => keysMissed.delete(u), () => keysMissed.add(u))));
 }
+/** Who a message is checked against; undefined while the sender's keys could not be fetched. */
+const senderOf = (from: string) => (keysMissed.has(from) ? undefined : { from, senders: seenKeys.get(from) ?? new Set<string>() });
 
 /**
  * The text as it goes to the server: encrypted for the friend's launchers and ours. A friend whose
@@ -3085,10 +3096,11 @@ function openMessage(m: ChatMessage): ChatMessage {
 }
 function openMessageText(m: ChatMessage): ChatMessage {
   const ref = (field: WrapRef['field']): WrapRef | undefined => (typeof m.id === 'number' ? { kind: 'm', id: m.id, field } : undefined);
-  const sender = { from: m.from, senders: seenKeys.get(m.from) ?? new Set<string>() };
+  const sender = senderOf(m.from);
   if (m.image) m = { ...m, image: openImageKey(m.image, `${m.from}|${m.to}`, ref('image'), sender) };
   if (!isEncrypted(m.text)) return m;
-  const opened = historyKeys.openVerified(m.text, `${m.from}|${m.to}`, sender.from, sender.senders, ref('text'));
+  const text = sender ? undefined : historyKeys.open(m.text, `${m.from}|${m.to}`, ref('text'));
+  const opened = sender ? historyKeys.openVerified(m.text, `${m.from}|${m.to}`, sender.from, sender.senders, ref('text')) : text === undefined ? undefined : { text, verified: true };
   if (!opened) return { ...m, text: t('Wiadomość zaszyfrowana dla innego urządzenia.'), encrypted: true, unreadable: true };
   // opened, but with a key that is none of the sender's devices: not shown as the friend's words
   return opened.verified ? { ...m, text: opened.text, encrypted: true } : { ...m, text: t('[Nie można potwierdzić nadawcy] {0}', opened.text), encrypted: true, unverified: true };
