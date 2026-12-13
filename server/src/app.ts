@@ -1122,6 +1122,7 @@ export function createApp(cfg: Config) {
       return db.owner('minecraft', hex);
     },
     serverName: (server) => statusRules.nameFor(server),
+    blocked: (a, b) => db.isBlocked(a, b) || db.isBlocked(b, a),
     limitList: limiter('suggestions.listPerMinute'), limitDismiss: limiter('suggestions.dismissPerMinute'), limitNearby: limiter('suggestions.nearbyPerMinute'),
     fail: (status, code) => {
       throw new HttpError(status, code);
