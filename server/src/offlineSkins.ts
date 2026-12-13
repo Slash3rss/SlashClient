@@ -115,7 +115,12 @@ export function offlineSkinRoutes(ctx: OfflineSkinContext) {
   const { fail } = ctx;
   const view = (s: OfflineSkin) => ({ name: s.name, hash: s.hash, slim: s.slim });
   const nameOr400 = (raw: string) => {
-    const name = decodeURIComponent(raw);
+    let name = '';
+    try {
+      name = decodeURIComponent(raw);
+    } catch {
+      // a lone '%' in the address: a bad name, not a server error
+    }
     if (!OFFLINE_NAME.test(name)) fail(400, 'bad_name');
     return name;
   };

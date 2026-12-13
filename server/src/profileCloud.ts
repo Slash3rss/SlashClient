@@ -202,7 +202,9 @@ export function profileCloudRoutes(ctx: CloudContext) {
       const others = saving.get(me) ?? [];
       if (others.some((o) => o.ids.has(id))) ctx.fail(409, 'cloud_conflict');
       const saved = store.list(me);
-      const adding = new Set(others.flatMap((o) => [...o.ids]));
+      // only new profiles take a place: another save of one already there does not
+      const savedIds = new Set(saved.map((p) => p.id));
+      const adding = new Set(others.flatMap((o) => [...o.ids]).filter((other) => !savedIds.has(other)));
       if (!now && saved.length + adding.size >= limitsOf(me).maxProfiles) ctx.fail(409, 'cloud_limit');
       const used = saved.reduce((sum, p) => sum + p.size, 0) - (now?.size ?? 0) + others.reduce((sum, o) => sum + o.bytes, 0);
       if (used + data.length > limitsOf(me).quotaBytes) ctx.fail(409, 'cloud_quota');

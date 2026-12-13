@@ -73,6 +73,8 @@ describe('offline skins: the account\'s list', () => {
     const put = (name: string, body: unknown) => call('PUT', `/v1/me/offline-skins/${name}`, { token, body });
     assert.equal((await put('bad-nick', { png: b64(skin()), slim: false })).status, 400);
     assert.equal((await put('a'.repeat(17), { png: b64(skin()), slim: false })).status, 400);
+    // a lone '%' cannot be decoded: a bad name, not a server error
+    assert.equal((await call('DELETE', '/v1/me/offline-skins/Ste%ve', { token })).body.error, 'bad_name');
     assert.equal((await put('Steve', { png: b64(Buffer.from('not a png')), slim: false })).status, 400);
     assert.equal((await put('Steve', { png: b64(encodePng({ width: 32, height: 32, rgba: Buffer.alloc(32 * 32 * 4) })), slim: false })).status, 400);
     assert.equal((await put('Steve', { png: 42 })).status, 400);

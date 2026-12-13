@@ -1004,6 +1004,24 @@ describe('LAN worlds through the relay', () => {
     await new Promise((r) => setTimeout(r, 100));
   });
 
+  it('closes the world when the launcher that opened it goes, though another of the host\'s stays', async () => {
+    const host = await login('LanDwa');
+    const friend = await login('LanWidz');
+    await call('POST', '/v1/friends/requests', host.token, { handle: 'LanWidz' });
+    await call('POST', `/v1/friends/requests/${host.user.id}/accept`, friend.token);
+    const opener = await connect(host.token, { status: 'online', activity: { kind: 'singleplayer' } });
+    const other = await connect(host.token, { status: 'online' });
+    const friendWs = await connect(friend.token, { status: 'online' });
+    opener.ws.send(JSON.stringify({ type: 'lan', open: true }));
+    await friendWs.waitFor((e) => e.type === 'presence' && e.id === host.user.id && e.presence.lan === true);
+    opener.ws.close();
+    await friendWs.waitFor((e) => e.type === 'presence' && e.id === host.user.id && !e.presence.lan);
+    const late = await lan({ type: 'join', token: friend.token, host: host.user.id });
+    await late.until(() => late.closed() === 4003);
+    for (const c of [other, friendWs]) c.ws.close();
+    await new Promise((r) => setTimeout(r, 100));
+  });
+
   it('ends a tunnel past the day\'s share of an account, and lets no new one in that day', async () => {
     const boss = await login('Tomek');
     const host = await login('LanDzien');
@@ -1018,7 +1036,8 @@ describe('LAN worlds through the relay', () => {
     const ask = await hostWs.waitFor((e) => e.type === 'lan-connect' && e.from === friend.user.id);
     const hostSide = await lan({ type: 'accept', token: host.token, id: ask.id });
     await joiner.until(() => joiner.isOk());
-    for (let i = 0; i < 3; i++) joiner.ws.send(Buffer.alloc(500 * 1024, i));
+    // in pieces like a game's socket reads (a frame may be at most a quarter of a MB)
+    for (let i = 0; i < 15; i++) joiner.ws.send(Buffer.alloc(100 * 1024, i));
     await joiner.until(() => joiner.closed() === 4029);
     await hostSide.until(() => hostSide.closed() === 4029);
     const again = await lan({ type: 'join', token: friend.token, host: host.user.id });

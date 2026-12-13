@@ -356,6 +356,10 @@ describe('sharing screenshots and clips', () => {
     const { token: t2 } = await login('MediaMany');
     for (let i = 0; i < 4; i++) assert.equal((await call('POST', '/v1/media', t2, png(2, 2), 'image/png')).status, 200, `upload ${i}`);
     assert.equal((await call('POST', '/v1/media', t2, png(2, 2), 'image/png')).body.error, 'media_limit');
+    // nor several sent at once
+    const { token: t3 } = await login('MediaBurst');
+    const burst = await Promise.all(Array.from({ length: 6 }, () => call('POST', '/v1/media', t3, png(2, 2), 'image/png')));
+    assert.equal(burst.filter((r) => r.status === 200).length, 4, JSON.stringify(burst.map((r) => r.body.error)));
   });
 
   it('limits uploads per minute', async () => {
