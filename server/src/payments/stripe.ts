@@ -165,6 +165,22 @@ export async function createStripeCheckout(client: StripeClient, i: CheckoutInpu
   return { id: s.id, url: s.url };
 }
 
+/**
+ * Closes a checkout nobody paid yet, so a second tab cannot be paid too. False when it was paid meanwhile
+ * (or Stripe cannot say): a subscription is on its way.
+ */
+export async function expireStripeCheckout(client: StripeClient, id: string): Promise<boolean> {
+  const at = `/v1/checkout/sessions/${encodeURIComponent(id)}`;
+  try {
+    await client.call('POST', `${at}/expire`);
+    return true;
+  } catch {
+    // Stripe refuses one already closed: expired is fine, complete is paid
+    const s = await client.call<{ status?: string }>('GET', at).catch(() => ({ status: 'unknown' }));
+    return s.status === 'expired';
+  }
+}
+
 /** The customer portal: the player manages or cancels the subscription on Stripe's page. */
 export async function stripePortal(client: StripeClient, customer: string, returnUrl: string): Promise<string> {
   const s = await client.call<{ url: string }>('POST', '/v1/billing_portal/sessions', { customer, return_url: returnUrl });

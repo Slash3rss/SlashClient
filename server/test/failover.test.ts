@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { DB_KEY, LEASE_KEY, Leader, Replica, restore, type Lease } from '../src/failover.ts';
 import { S3Backend } from '../src/s3.ts';
@@ -113,6 +113,19 @@ describe('the copies the spare restores from', () => {
       await fs.writeFile(path.join(mainDir, 'logs', 'ab', 'log1.gz'), 'drugi, dłuższy');
       await fs.rm(path.join(mainDir, 'gone.txt'));
       assert.deepEqual(await replica.copyFiles(), { sent: 1, removed: 1 });
+      // a folder that cannot be read for a moment (too many open files): the round stops, its copies stay
+      const readdir = mock.method(fs, 'readdir', async () => {
+        throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+      });
+      try {
+        await assert.rejects(replica.copyFiles(), /EMFILE/);
+      } finally {
+        readdir.mock.restore();
+      }
+      assert.ok([...fake.objects.keys()].some((k) => k.endsWith('logs/ab/log1.gz')));
+      assert.deepEqual(await replica.copyFiles(), { sent: 0, removed: 0 });
+      // stopping: the last copy of the database goes out even with nothing changed
+      assert.equal(await replica.final(), true);
 
       // the spare: an old database of its own is kept aside, the copy put in its place
       const spareDir = tmp();

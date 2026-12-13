@@ -423,7 +423,11 @@ describe('payment history', () => {
     await ask(kim.token, payment);
     let row = (await call('GET', '/v1/me/support/payments', kim.token)).body.payments[0];
     assert.equal(row.refund.status, 'pending');
+    const quarter = async () => (await call('GET', '/v1/admin/support', admin.token)).body.quarter.taken;
+    const takenBefore = await quarter();
     await sendStripe(refunded(intent, { refunded: false, amount_refunded: 500, receipt_url: 'https://pay.stripe.test/receipts/r1', payment_method_details: { type: 'card' } }));
+    // the quarter's limit counts what was not given back (5 zł of the payment), not nothing
+    assert.equal(await quarter(), takenBefore - 500);
     row = (await call('GET', '/v1/me/support/payments', kim.token)).body.payments[0];
     assert.equal(row.status, 'partially_refunded');
     assert.equal(row.refundedAmount, 500);

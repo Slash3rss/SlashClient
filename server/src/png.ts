@@ -39,7 +39,8 @@ export function decodePng(data: Buffer): Picture {
   if (depth !== 8 || (type !== 6 && type !== 2) || interlace !== 0 || width < 1 || height < 1 || width > 1024 || height > 1024) throw new Error('unsupported_png');
   const channels = type === 6 ? 4 : 3;
   const stride = width * channels;
-  const raw = inflateSync(Buffer.concat(idat));
+  // no more than the picture needs: a tiny file can unpack to hundreds of MB and stop the server
+  const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: (stride + 1) * height + 1 });
   if (raw.length < (stride + 1) * height) throw new Error('short_png');
   const rows = Buffer.alloc(stride * height);
   // undo each row's filter, against the row above

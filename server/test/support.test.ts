@@ -32,6 +32,7 @@ let app: ReturnType<typeof createApp>;
 
 const stripeCalls: { method: string; path: string; params: URLSearchParams; auth: string; idem: string }[] = [];
 let sessions = 0;
+const paidSessions = new Set<string>();
 const fakeStripe = http.createServer(async (req, res) => {
   let raw = '';
   for await (const c of req) raw += c;
@@ -43,6 +44,12 @@ const fakeStripe = http.createServer(async (req, res) => {
   if (url.pathname === '/v1/checkout/sessions') {
     const n = ++sessions;
     return send(200, { id: `cs_test_${n}`, url: `https://checkout.stripe.test/c/${n}` });
+  }
+  // a checkout closed when another is opened; one already paid cannot be
+  const open = /^\/v1\/checkout\/sessions\/(cs_test_\d+)(\/expire)?$/.exec(url.pathname);
+  if (open) {
+    if (!open[2]) return send(200, { id: open[1], status: paidSessions.has(open[1]) ? 'complete' : 'expired' });
+    return paidSessions.has(open[1]) ? send(400, { error: { message: 'Only open sessions can be expired.' } }) : send(200, { id: open[1], status: 'expired' });
   }
   if (url.pathname === '/v1/billing_portal/sessions') return send(200, { url: 'https://billing.stripe.test/p/1' });
   if (url.pathname === '/v1/balance') return send(200, { livemode: false });
@@ -358,9 +365,17 @@ describe('Stripe webhooks', () => {
 
   it('keeps a monthly tier while the subscription is paid, with grace days, until it is cancelled', async () => {
     const dave = await login('Davey');
-    const res = await call('POST', '/v1/support/checkout', dave.token, { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true });
+    const monthly = { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true };
+    // a checkout opened twice (two tabs): the first one is closed at Stripe, so only one can be paid
+    const firstTab = await call('POST', '/v1/support/checkout', dave.token, monthly);
+    const res = await call('POST', '/v1/support/checkout', dave.token, monthly);
     assert.equal(res.status, 200);
     const session = `cs_test_${sessions}`;
+    assert.equal(stripeCalls.at(-2)!.path, `/v1/checkout/sessions/cs_test_${sessions - 1}/expire`);
+    assert.equal((await mySupport(dave.token)).payments.find((p: any) => p.id === firstTab.body.payment)?.status, 'expired');
+    // the second one paid but its webhook not here yet: a third checkout is refused
+    paidSessions.add(session);
+    assert.equal((await call('POST', '/v1/support/checkout', dave.token, monthly)).body.error, 'already_subscribed');
     const params = stripeCalls.filter((c) => c.path === '/v1/checkout/sessions').at(-1)!.params;
     assert.equal(params.get('mode'), 'subscription');
     assert.equal(params.get('line_items[0][price_data][recurring][interval]'), 'month');

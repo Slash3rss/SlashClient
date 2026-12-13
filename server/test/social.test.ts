@@ -79,7 +79,7 @@ async function connect(token: string, presence?: unknown) {
 }
 
 before(async () => {
-  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'http://localhost', allowDevLogin: true, loginsPerMinute: 1000, adminHandles: ['Tomek'], oauth: { discord: { clientId: 'id', clientSecret: 'secret' }, microsoft: { clientId: 'ms', clientSecret: '' }, google: { clientId: 'g', clientSecret: 's' }, github: { clientId: 'gh', clientSecret: 's' } }, fetchImpl: fakeFetch });
+  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'http://localhost', allowDevLogin: true, loginsPerMinute: 1000, adminHandles: ['Tomek', 'Szefowa'], oauth: { discord: { clientId: 'id', clientSecret: 'secret' }, microsoft: { clientId: 'ms', clientSecret: '' }, google: { clientId: 'g', clientSecret: 's' }, github: { clientId: 'gh', clientSecret: 's' } }, fetchImpl: fakeFetch });
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
@@ -129,6 +129,10 @@ describe('social server', () => {
   it('starts accounts with Minecraft, proven at Mojang, and links more Minecraft accounts', async () => {
     // not joined at Mojang: no account
     assert.equal((await minecraftLogin('Kasia', mcId(1), undefined, false)).body.error, 'not_verified');
+    // a name kept for an admin (ADMIN_HANDLES) with no account yet: a Minecraft account of that name gets another
+    const taken = (await minecraftLogin('Szefowa', mcId(7))).body;
+    assert.notEqual(taken.user.handle.toLowerCase(), 'szefowa');
+    assert.equal((await call('GET', '/v1/admin/users', taken.token)).status, 403);
     const kasia = (await minecraftLogin('Kasia', mcId(1))).body;
     assert.equal(kasia.user.handle, 'Kasia');
     assert.deepEqual(kasia.user.minecraft, [{ uuid: mcId(1), name: 'Kasia', loadout: null }]);

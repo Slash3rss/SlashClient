@@ -145,14 +145,20 @@ async function walk(dir: string, base = dir, out: Map<string, { size: number; mt
   let entries: import('node:fs').Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return out;
+  } catch (err) {
+    // a folder gone is gone; one that could not be read (too many open files) must not look emptied,
+    // or its copies in the bucket would be removed: the round stops and the next one tries again
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return out;
+    throw err;
   }
   for (const e of entries) {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) await walk(full, base, out);
     else if (e.isFile() && !SKIP.test(e.name)) {
-      const st = await fs.stat(full).catch(() => undefined);
+      const st = await fs.stat(full).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return undefined;
+        throw err;
+      });
       if (st) out.set(path.relative(base, full).split(path.sep).join('/'), { size: st.size, mtimeMs: Math.round(st.mtimeMs) });
     }
   }
@@ -179,6 +185,8 @@ export class Replica {
   private manifest?: Manifest;
   private timers: NodeJS.Timeout[] = [];
   private busy = false;
+  /** The copy going on, so the last one when stopping waits for it (both use the same snapshot file). */
+  private running: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
 
   private readonly o: ReplicaOptions;
@@ -210,10 +218,25 @@ export class Replica {
   private async once(fn: () => Promise<unknown>) {
     if (this.busy) return;
     this.busy = true;
+    this.running = (async () => {
+      try {
+        await fn();
+      } catch (err) {
+        this.o.log?.(`awaryjność: kopia do magazynu nie wyszła: ${(err as Error).message}`);
+      } finally {
+        this.busy = false;
+      }
+    })();
+    await this.running;
+  }
+
+  /** Stopping (a deploy): the copy going on finishes, then a last one of the database, never both at once. */
+  async final(): Promise<boolean> {
+    this.stop();
+    await this.running;
+    this.busy = true;
     try {
-      await fn();
-    } catch (err) {
-      this.o.log?.(`awaryjność: kopia do magazynu nie wyszła: ${(err as Error).message}`);
+      return await this.copyDb(true);
     } finally {
       this.busy = false;
     }
