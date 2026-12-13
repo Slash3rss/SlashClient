@@ -2664,26 +2664,37 @@ const playingAccounts = () => new Set([...games.values()].flatMap((g) => [...g.a
  * reach the bridge, so a token of the launcher's other accounts goes only with the player's yes. No answer
  * in 25 seconds counts as no (the game gives up waiting at 30).
  */
-async function confirmAccountSwitch(name: string): Promise<boolean> {
+/** The game's account questions waiting for the player's answer in the launcher's window, by their id. */
+const accountQuestions = new Map<string, (yes: boolean) => void>();
+/** How long the question waits: the HUD gives up after 30 s and the session still has to be fetched. */
+const ACCOUNT_QUESTION_MS = 25_000;
+
+async function confirmAccountSwitch(name: string, type: string): Promise<boolean> {
   // on macOS the launcher may run with its window closed: it opens again instead of a silent no
   focusWindow();
   if (!win) return false;
+  // a window just opened again has no page yet to ask in
+  if (win.webContents.isLoading()) await new Promise((resolve) => win!.webContents.once('did-finish-load', () => resolve(undefined)));
   // a full-screen game keeps Windows from giving the launcher focus: it comes on top and blinks in the taskbar
   win.moveTop();
   win.flashFrame(true);
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'question',
-    buttons: [t('Przełącz'), t('Anuluj')],
-    defaultId: 1,
-    cancelId: 1,
-    title: t('Zmiana konta w grze'),
-    message: t('Gra prosi o przełączenie na konto {0}.', name),
-    detail: t('Launcher przekaże grze sesję tego konta. Zgódź się tylko wtedy, gdy to Ty wybrałeś je w menu kont w grze.'),
+  const id = randomBytes(8).toString('hex');
+  const yes = await new Promise<boolean>((resolve) => {
     // closed as "Anuluj" after this, so a late click cannot hand over the account after the game stopped waiting
-    signal: AbortSignal.timeout(25_000),
-  }).finally(() => { if (win && !win.isDestroyed()) win.flashFrame(false); });
-  return response === 0;
+    const timer = setTimeout(() => answer(false), ACCOUNT_QUESTION_MS);
+    const answer = (value: boolean) => {
+      clearTimeout(timer);
+      accountQuestions.delete(id);
+      send('account:askClose', id);
+      resolve(value);
+    };
+    accountQuestions.set(id, answer);
+    send('account:ask', { id, name, type, seconds: ACCOUNT_QUESTION_MS / 1000 });
+  });
+  if (win && !win.isDestroyed()) win.flashFrame(false);
+  return yes;
 }
+handle('account:answer', (id: string, yes: boolean) => { accountQuestions.get(String(id))?.(yes === true); });
 
 /** The running game's session with a token that lasts (bridge `/session`); offline accounts need nothing. */
 async function gameSession(force: boolean, uuid?: string) {
@@ -2739,7 +2750,7 @@ const bridge = new GameBridge({
     // the game that asks (HUD 0.9.74+ says which), or else the last one started
     const game = (gameId && games.get(gameId)) || [...games.values()].at(-1);
     if (!game) throw new Error('no_game_account');
-    if (!game.accounts.has(id) && !(await confirmAccountSwitch(account.name))) throw new Error(t('Nie potwierdzono zmiany konta w launcherze.'));
+    if (!game.accounts.has(id) && !(await confirmAccountSwitch(account.name, account.type))) throw new Error(t('Nie potwierdzono zmiany konta w launcherze.'));
     game.accounts.add(id);
     const session = account.type === 'msa'
       ? await launchMsa(id).then((a) => ({ name: a.name, uuid: a.uuid, accessToken: a.accessToken, xuid: a.xuid, type: 'msa' }))

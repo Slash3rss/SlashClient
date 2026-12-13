@@ -1685,6 +1685,39 @@ function joinFromLink(target: { server: string; version?: string } | undefined) 
 }
 api.on('link:join', joinFromLink);
 
+// the game asks to play on another of the launcher's accounts: the player says yes here (bridge.ts), the
+// question closes by itself as a no when the game stops waiting
+const accountQuestions = new Map<string, () => void>();
+api.on('account:ask', ({ id, name, type, seconds }: { id: string; name: string; type: string; seconds: number }) => {
+  let answered = false;
+  const reply = (yes: boolean) => {
+    if (answered) return;
+    answered = true;
+    clearInterval(tick);
+    accountQuestions.delete(id);
+    close();
+    void api.answerAccountSwitch(id, yes);
+  };
+  const left = el('p', { className: 'muted' });
+  let remaining = seconds;
+  const show = () => { left.textContent = t('Pytanie zamknie się samo za {0} s.', String(remaining)); };
+  show();
+  const tick = setInterval(() => { remaining = Math.max(0, remaining - 1); show(); }, 1000);
+  const cancel = el('button', { type: 'button' }, t('Anuluj'));
+  const ok = el('button', { type: 'button', className: 'primary' }, el('i', { className: 'fa-solid fa-right-left' }), ' ', t('Przełącz'));
+  cancel.addEventListener('click', () => reply(false));
+  ok.addEventListener('click', () => reply(true));
+  const close = modalWindow(t('Zmiana konta w grze'), [
+    el('p', {}, t('Gra prosi o przełączenie na konto {0}.', '').replace(/\s*\.$/, ' '), el('strong', { textContent: name }),
+      ' ', el('span', { className: 'muted', textContent: type === 'msa' ? '(Microsoft)' : t('(offline)') })),
+    el('p', { className: 'muted', textContent: t('Launcher przekaże grze sesję tego konta. Zgódź się tylko wtedy, gdy to Ty wybrałeś je w menu kont w grze.') }),
+    left,
+  ], [cancel, ok], () => reply(false), 'confirm-box');
+  accountQuestions.set(id, () => { answered = true; clearInterval(tick); close(); });
+  ok.focus();
+});
+api.on('account:askClose', (id: string) => { accountQuestions.get(id)?.(); accountQuestions.delete(id); });
+
 $('#play-btn').addEventListener('click', () => (selectedRunning() ? void api.kill($<HTMLSelectElement>('#play-profile').value) : startGame()));
 
 interface CrashAnalysis { title: string; details: string[]; fix?: string; crashReport?: string; missing?: string[]; profileId?: string }
