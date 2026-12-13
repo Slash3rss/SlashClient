@@ -69,7 +69,7 @@ export function signStripe(raw: string | Buffer, secret: string, timestampS: num
 }
 
 export interface StripeClient {
-  call<T = Record<string, any>>(method: 'GET' | 'POST', path: string, params?: Record<string, unknown>, idempotencyKey?: string): Promise<T>;
+  call<T = Record<string, any>>(method: 'GET' | 'POST' | 'DELETE', path: string, params?: Record<string, unknown>, idempotencyKey?: string): Promise<T>;
 }
 
 export function stripeClient(o: { secretKey: string; apiBase?: string; fetchImpl?: typeof fetch }): StripeClient {

@@ -27,6 +27,7 @@ import { createCurseForge } from './curseforge.ts';
 import { createGifs, gifRoutes } from './gifs.ts';
 import { profileShareRoutes, type ShareLimits } from './profileShares.ts';
 import { profileCloudRoutes, type CloudLimits } from './profileCloud.ts';
+import { uploadSlots } from './uploadSlots.ts';
 import { createAchievements, serverKey, TICK_MS } from './achievements.ts';
 import { ActivityTracker, createAdminStats } from './adminStats.ts';
 import { achievementsAdminRoutes } from './achievementsAdmin.ts';
@@ -203,6 +204,7 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest('
  */
 function rateLimiter(rate: number | (() => number)) {
   const buckets = new Map<string, { tokens: number; at: number }>();
+  let swept = 0;
   return (key: string) => {
     const perMinute = typeof rate === 'function' ? rate() : rate;
     const now = Date.now();
@@ -212,8 +214,12 @@ function rateLimiter(rate: number | (() => number)) {
     if (b.tokens < 1) throw new HttpError(429, 'rate_limited');
     b.tokens--;
     buckets.set(key, b);
-    // keyed by address too: buckets full again (a minute untouched) are forgotten, so the map does not grow for good
-    if (buckets.size > 10_000) for (const [k, v] of buckets) if (now - v.at > 60_000) buckets.delete(k);
+    // keyed by address too: buckets full again (a minute untouched) are forgotten, so the map does not grow for good;
+    // at most once a minute, or a map of many busy keys would be walked on every call
+    if (buckets.size > 10_000 && now - swept > 60_000) {
+      swept = now;
+      for (const [k, v] of buckets) if (now - v.at > 60_000) buckets.delete(k);
+    }
   };
 }
 
@@ -823,13 +829,17 @@ export function createApp(cfg: Config) {
    * all its connections together: opening more of them does not buy more.
    */
   const socketBudget = new Map<string, { at: number; n: number }>();
+  let budgetSwept = 0;
   function socketLimit(userId: string): boolean {
     const now = Date.now();
     const b = socketBudget.get(userId);
     if (!b || now - b.at > 10_000) {
       socketBudget.set(userId, { at: now, n: 1 });
-      // accounts quiet for a while are forgotten, so the map does not grow for good
-      if (socketBudget.size > 10_000) for (const [k, v] of socketBudget) if (now - v.at > 10_000) socketBudget.delete(k);
+      // accounts quiet for a while are forgotten, so the map does not grow for good (looked through at most once a minute)
+      if (socketBudget.size > 10_000 && now - budgetSwept > 60_000) {
+        budgetSwept = now;
+        for (const [k, v] of socketBudget) if (now - v.at > 10_000) socketBudget.delete(k);
+      }
       return true;
     }
     return ++b.n <= settings.num('security.socketMessagesPer10s');
@@ -991,10 +1001,15 @@ export function createApp(cfg: Config) {
     },
   });
 
+  // one count for every kind of upload, so an account cannot read more at once by mixing them (uploadSlots.ts)
+  const uploadSlot = uploadSlots(() => settings.num('media.uploadsAtOnce'), (status, code) => {
+    throw new HttpError(status, code);
+  });
+
   const shares = profileShareRoutes({
     db, authed, clientIp, dir: cfg.sharesDir ?? path.join(path.dirname(cfg.dbFile), 'profiles'),
     limits: liveSettings(settings, { maxBytes: 'shares.maxBytes', days: 'shares.days', maxActive: 'shares.maxActive', quotaBytes: 'shares.quotaBytes' }),
-    limitUploads: limiter('shares.uploadsPerMinute'), limitDownloads: limiter('shares.downloadsPerMinute'),
+    limitUploads: limiter('shares.uploadsPerMinute'), limitDownloads: limiter('shares.downloadsPerMinute'), uploadSlot,
     fail: (status, code) => {
       throw new HttpError(status, code);
     },
@@ -1013,7 +1028,7 @@ export function createApp(cfg: Config) {
   const media = mediaRoutes({
     sql: db.sql, storage, webDir: cfg.webDir, publicUrl: cfg.publicUrl, limitFactor: (u) => support.limitFactor(u),
     limits: liveSettings(settings, { imageBytes: 'media.imageBytes', clipBytes: 'media.clipBytes', days: 'media.days', maxActive: 'media.maxActive', quotaBytes: 'media.quotaBytes' }),
-    authed, isAdmin, clientIp, limitUploads: limiter('media.uploadsPerMinute'), limitViews: limiter('media.viewsPerMinute'),
+    authed, isAdmin, clientIp, limitUploads: limiter('media.uploadsPerMinute'), limitViews: limiter('media.viewsPerMinute'), uploadSlot,
     audit: (who, action, target, detail) => db.log(who, action, target, detail),
     versioned: (html) => versioned(html, 'text/html'),
     fail: (status, code) => {
@@ -1025,7 +1040,7 @@ export function createApp(cfg: Config) {
   const cloud = profileCloudRoutes({
     sql: db.sql, authed, storage, limitFactor: (u) => support.limitFactor(u),
     limits: liveSettings(settings, { maxBytes: 'cloud.maxBytes', maxProfiles: 'cloud.maxProfiles', quotaBytes: 'cloud.quotaBytes' }),
-    limitUploads: limiter('cloud.uploadsPerMinute'), limitDownloads: limiter('cloud.downloadsPerMinute'),
+    limitUploads: limiter('cloud.uploadsPerMinute'), limitDownloads: limiter('cloud.downloadsPerMinute'), uploadSlot,
     fail: (status, code) => {
       throw new HttpError(status, code);
     },
@@ -1195,7 +1210,7 @@ export function createApp(cfg: Config) {
       dir: cfg.communityImagesDir ?? path.join(path.dirname(cfg.dbFile), 'community-images'),
       limits: liveSettings(settings, { imageBytes: 'communities.imageBytes', imagesPerDay: 'communities.imagesPerDay', imageDays: 'communities.imageDays' }),
       limitUploads: limiter('chatImages.uploadsPerMinute'), limitDownloads: limiter('chatImages.downloadsPerMinute'),
-      overrides: mediaOverrides, chatLimits: () => globalLimits((k) => settings.get(k), 'community'),
+      overrides: mediaOverrides, chatLimits: () => globalLimits((k) => settings.get(k), 'community'), uploadSlot,
     },
     fail: (status, code, retryAfter) => {
       throw new HttpError(status, code, retryAfter);
@@ -1233,7 +1248,7 @@ export function createApp(cfg: Config) {
     sql: db.sql, authed, areFriends: (a, b) => db.areFriends(a, b), isGroupMember: (group, uuid) => groups.store.isMember(group, uuid), dir: cfg.imagesDir ?? path.join(path.dirname(cfg.dbFile), 'chat-images'),
     limits: Object.assign(liveSettings(settings, { maxBytes: 'chatImages.maxBytes', perDay: 'chatImages.perDay', bytesPerDay: 'chatImages.bytesPerDay', days: 'chatImages.days' }),
       cfg.imageLimits?.orphanMs !== undefined ? { orphanMs: cfg.imageLimits.orphanMs } : {}),
-    limitUploads: limiter('chatImages.uploadsPerMinute'), limitDownloads: limiter('chatImages.downloadsPerMinute'), limitBurst, body,
+    limitUploads: limiter('chatImages.uploadsPerMinute'), limitDownloads: limiter('chatImages.downloadsPerMinute'), limitBurst, body, uploadSlot,
     // the Multimedia panel and the shared chats' limits (0.9.36+): a clan's chat has the clans' limits
     overrides: mediaOverrides,
     groupLimits: (group) => {
@@ -1982,9 +1997,10 @@ export function createApp(cfg: Config) {
     }],
     ['POST', /^\/v1\/messages\/([\w-]+)$/, async (req, [other]) => {
       const me = authed(req);
+      // the body first: a friend removed (or blocking) while it came in gets no message through
+      const { text, image } = await body(req);
       friendOrThrow(me, other);
       limitMessages(me);
-      const { text, image } = await body(req);
       // a picture's message was counted with its upload
       if (image === undefined) limitBurst(me, `d:${other}`);
       if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'empty');

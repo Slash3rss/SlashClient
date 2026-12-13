@@ -377,9 +377,10 @@ export function createClans(deps: Deps) {
     // an invite by handle (the player answers it); only owners and officers
     ['POST', /^\/v1\/clans\/invites$/, async (req) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const { handle, id } = await body(req);
       const { clan, role } = mine(me);
       if (!may(role, 'invite')) fail(403, 'not_allowed');
-      const { handle, id } = await body(req);
       const other = typeof id === 'string' ? db.user(id) : typeof handle === 'string' ? db.userByHandle(handle.trim().replace(/^@/, '')) : undefined;
       if (!other) fail(404, 'not_found');
       if (other!.id === me) fail(400, 'self');
@@ -495,9 +496,10 @@ export function createClans(deps: Deps) {
     // a new name and/or tag (the owner)
     ['POST', /^\/v1\/clans\/rename$/, async (req) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const raw = await body(req);
       const { clan, role } = mine(me);
       if (!may(role, 'rename')) fail(403, 'not_allowed');
-      const raw = await body(req);
       const tag = raw.tag === undefined ? clan.tag : raw.tag;
       const problem = tagProblem(tag);
       if (problem) fail(400, problem);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { addColumn, sendObject, type Storage } from './storage.ts';
 import { withDefaults } from './settings.ts';
-import { uploadSlots } from './uploadSlots.ts';
+import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
 
 /**
  * Screenshots and clips shared by link, like logs: a signed-in player uploads a picture (PNG or
@@ -418,6 +418,8 @@ export interface MediaContext {
   audit: (admin: string, action: string, target: string, detail?: string) => void;
   /** The page's HTML with the site's own links versioned (web.ts). */
   versioned: (html: string) => string;
+  /** The server's one count of uploads read at once per account (app.ts); its own of two when missing (tests). */
+  uploadSlot?: UploadSlot;
   fail: (status: number, code: string) => never;
 }
 
@@ -454,8 +456,8 @@ export function mediaRoutes(ctx: MediaContext) {
     }
   };
 
-  /** Two uploads of an account read at once at most (uploadSlots.ts). */
-  const slot = uploadSlots(2, ctx.fail);
+  /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
+  const slot = ctx.uploadSlot ?? uploadSlots(2, ctx.fail);
 
   /** The upload, up to the largest kind; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readUpload(req: http.IncomingMessage, max: number): Promise<Buffer> {
