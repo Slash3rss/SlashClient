@@ -462,8 +462,9 @@ export function createGroups(deps: Deps) {
     // any member may bring in their own friends
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/members$/, async (req, [id]) => {
       const me = authed(req);
-      plainGroup(me, id);
+      // the body first: a member taken out while it came in must not still add anyone
       const raw = await body(req);
+      plainGroup(me, id);
       const members = friendIds(me, raw.members).filter((m) => !store.isMember(id, m));
       if (!members.length) return { group: view(id, me) };
       if (store.memberIds(id).length + members.length > limits.size) fail(400, 'too_many');

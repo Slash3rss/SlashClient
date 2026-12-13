@@ -4,7 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { zipEntryNames } from './profileShares.ts';
 import { addColumn, sendObject, type Storage } from './storage.ts';
 import { withDefaults } from './settings.ts';
-import { uploadSlots } from './uploadSlots.ts';
+import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
 
 /**
  * Profiles kept on the player's account, so the same profile works on a second computer. The
@@ -110,6 +110,8 @@ export interface CloudContext {
   /** Throw (429) when this caller did it too often lately. */
   limitUploads: (key: string) => void;
   limitDownloads: (key: string) => void;
+  /** The server's one count of uploads read at once per account (app.ts); its own of two when missing (tests). */
+  uploadSlot?: UploadSlot;
   fail: (status: number, code: string) => never;
 }
 
@@ -141,8 +143,8 @@ export function profileCloudRoutes(ctx: CloudContext) {
   const view = ({ file: _file, store: _store, ...p }: CloudProfile & { file?: string; store?: string }): CloudProfile => p;
   const idOf = (raw: string) => validCloudId(raw) ?? ctx.fail(404, 'not_found');
 
-  /** Two uploads of an account read at once at most (uploadSlots.ts). */
-  const slot = uploadSlots(2, ctx.fail);
+  /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
+  const slot = ctx.uploadSlot ?? uploadSlots(2, ctx.fail);
 
   /** The upload, up to the limit; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readPack(req: http.IncomingMessage): Promise<Buffer> {

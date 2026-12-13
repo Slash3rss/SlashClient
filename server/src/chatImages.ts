@@ -5,6 +5,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { withDefaults } from './settings.ts';
+import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
 import { cleanOverrides, effective, type ChatMediaLimits, type LimitsView, type OverrideStore } from './chatMediaLimits.ts';
 
 /**
@@ -68,6 +69,8 @@ export interface ImageContext {
   limitDownloads: (key: string) => void;
   /** The burst limit of the conversation ("d:<friend>" or "g:<group>"): a picture counts as a message there. */
   limitBurst?: (user: string, conversation: string) => void;
+  /** The server's one count of uploads read at once per account (app.ts); its own of two when missing (tests). */
+  uploadSlot?: UploadSlot;
   fail: (status: number, code: string) => never;
   body?: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   /** A group chat's limits from the panel (a clan's chat has its own); undefined: no group media limits (tests of old). */
@@ -125,6 +128,9 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
     return { bytes: Number(r.bytes), count: Number(r.n) };
   }
 
+  /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
+  const slot = ctx.uploadSlot ?? uploadSlots(2, ctx.fail);
+
   async function readBlob(req: http.IncomingMessage, max: number): Promise<Buffer> {
     if (Number(req.headers['content-length']) > max) {
       req.resume();
@@ -160,7 +166,7 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
       req.resume();
       throw err;
     }
-    const data = await readBlob(req, chat ? Math.min(limits.maxBytes, chat.maxBytes) : limits.maxBytes);
+    const data = await slot(me, req, () => readBlob(req, chat ? Math.min(limits.maxBytes, chat.maxBytes) : limits.maxBytes));
     if (data.length < MIN_BYTES) ctx.fail(400, 'bad_request');
     const bytesToday = (sql.prepare('SELECT COALESCE(SUM(size), 0) AS bytes FROM chat_images WHERE owner = ? AND created_at > ?').get(me, since) as { bytes: number }).bytes;
     if (Number(bytesToday) + data.length > limits.bytesPerDay) ctx.fail(429, 'image_quota');

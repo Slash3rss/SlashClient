@@ -255,6 +255,9 @@ export function supportRoutes(ctx: SupportContext) {
     return true;
   }
 
+  /** The supporters wall as last built (GET /v1/support/wall). */
+  let wallCache: { at: number; body: { supporters: unknown[] } } | undefined;
+
   // ---------- Stripe's events ----------
 
   type Outcome = 'done' | 'ignored' | 'retry';
@@ -346,7 +349,15 @@ export function supportRoutes(ctx: SupportContext) {
           console.error(`wsparcie: ${event.type} bez znanej płatności (${intent || 'brak payment_intent'})`);
           return { outcome: 'ignored' };
         }
-        if (event.type === 'charge.refunded') info.note(p.id, { refundedAmount: Number(o.amount_refunded), receiptUrl: String(o.receipt_url ?? ''), method: String(o.payment_method_details?.type ?? '') });
+        if (event.type === 'charge.refunded') {
+          info.note(p.id, { refundedAmount: Number(o.amount_refunded), receiptUrl: String(o.receipt_url ?? ''), method: String(o.payment_method_details?.type ?? '') });
+          // only a part given back: the perks stay (the history shows it as partly refunded); Stripe marks the charge
+          // refunded once all of it is, and that event takes them back
+          if (o.refunded !== true) {
+            if (p.status === 'paid') refunds.refunded(p);
+            return { outcome: 'done', user: p.user };
+          }
+        }
         return { outcome: takeBack(p, event.type === 'charge.refunded' ? 'refunded' : 'disputed') ? 'done' : 'ignored', user: p.user };
       }
       case 'charge.dispute.closed': {
@@ -387,7 +398,15 @@ export function supportRoutes(ctx: SupportContext) {
         const capture = /\/captures\/([A-Z0-9]+)/i.exec(up)?.[1] ?? String(r.id ?? '');
         const p = store.paymentByIntent('paypal', capture) ?? (r.custom_id ? store.payment(String(r.custom_id)) : undefined);
         if (!p || p.provider !== 'paypal') return { outcome: 'ignored' };
-        if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED') info.note(p.id, { refundedAmount: (p.status === 'refunded' ? info.get(p.id).refundedAmount : 0) + (minorUnits(r.amount?.value) || 0) });
+        if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED') {
+          // each refund event names its own amount: added up, and the perks go only once all of the payment is back
+          const total = info.get(p.id).refundedAmount + (minorUnits(r.amount?.value) || p.amount);
+          info.note(p.id, { refundedAmount: total });
+          if (total < p.amount) {
+            if (p.status === 'paid') refunds.refunded(p);
+            return { outcome: 'done', user: p.user };
+          }
+        }
         return { outcome: takeBack(p, event.event_type === 'PAYMENT.CAPTURE.REFUNDED' ? 'refunded' : 'disputed') ? 'done' : 'ignored', user: p.user };
       }
       default:
@@ -416,6 +435,22 @@ export function supportRoutes(ctx: SupportContext) {
     }
     if (user) ctx.changed(user);
     return outcome;
+  }
+
+  /**
+   * Since Stripe's API 2025-03-31 an invoice no longer names its payment intent (only an expanded `payments`
+   * does, which a webhook never has): it is asked for, so a renewal's refund or dispute finds its payment.
+   * Without an answer the renewal is still recorded, as before.
+   */
+  async function invoiceIntent(o: Record<string, any> | undefined, mode: 'test' | 'live') {
+    if (!o?.id || !Number(o.amount_paid) || o.payment_intent || o.payments?.data?.[0]?.payment?.payment_intent) return;
+    try {
+      const r = await stripeOf(mode).call('GET', '/v1/invoice_payments', { invoice: String(o.id) });
+      const intent = r.data?.[0]?.payment?.payment_intent;
+      if (intent) o.payment_intent = intent;
+    } catch (err) {
+      console.error(`wsparcie: płatność faktury ${o.id}: ${scrub((err as Error).message)}`);
+    }
   }
 
   // ---------- raw requests: webhooks and PayPal's way back ----------
@@ -484,6 +519,7 @@ export function supportRoutes(ctx: SupportContext) {
           json(res, 200, { received: true, ignored: 'mode' });
           return true;
         }
+        if (event.type === 'invoice.paid') await invoiceIntent(event.data?.object, p.mode);
         outcome = once('stripe', event.id, event.type, () => stripeEvent(event, p.mode));
       } else {
         const text = raw.toString('utf8');
@@ -657,8 +693,9 @@ export function supportRoutes(ctx: SupportContext) {
       const paused = providers.length > 0 && limitReached(providers.some((p) => p.test) ? 'test' : 'live');
       return { tiers: store.tiers().filter((t) => t.enabled && (t.oneTimePln || t.oneTimeEur || t.monthlyPln || t.monthlyEur)).map(publicTier), providers, test: providers.some((p) => p.test), paused };
     }],
-    // the supporters wall: only players who chose to be on it
+    // the supporters wall: only players who chose to be on it; kept for a minute (each player costs a few queries)
     ['GET', /^\/v1\/support\/wall$/, () => {
+      if (wallCache && now() - wallCache.at < 60_000) return wallCache.body;
       const out = [];
       for (const id of store.wallUsers()) {
         const u = ctx.user(id);
@@ -668,7 +705,8 @@ export function supportRoutes(ctx: SupportContext) {
         else if (pastSupporter(id)) out.push({ name: u.name, handle: u.handle, active: false, tier: '', tierName: '', tierNameEn: '', color: '', level: 0, since: sinceOf(store.grantsOf(id)) });
       }
       out.sort((a, b) => b.level - a.level || a.since - b.since);
-      return { supporters: out.slice(0, 500) };
+      wallCache = { at: now(), body: { supporters: out.slice(0, 500) } };
+      return wallCache.body;
     }],
     // the player's own: tier, grants, payments, subscriptions, choices
     ['GET', /^\/v1\/me\/support$/, (req) => {
@@ -687,7 +725,10 @@ export function supportRoutes(ctx: SupportContext) {
       const me = ctx.authed(req);
       const b = await ctx.body(req);
       const was = store.prefs(me);
-      store.setPrefs(me, { wall: typeof b.wall === 'boolean' ? b.wall : was.wall, profile: typeof b.profile === 'boolean' ? b.profile : was.profile });
+      // only who supported can be on the wall: anyone else would only make it longer to build
+      const wall = typeof b.wall === 'boolean' ? b.wall && pastSupporter(me) : was.wall;
+      store.setPrefs(me, { wall, profile: typeof b.profile === 'boolean' ? b.profile : was.profile });
+      if (wall !== was.wall) wallCache = undefined;
       return { prefs: store.prefs(me) };
     }],
     // one payment of the player's: the thank-you page asks until the webhook has come
