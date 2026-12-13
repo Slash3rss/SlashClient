@@ -176,7 +176,7 @@ export async function unpackZip(zip: string, into: string): Promise<void> {
 }
 
 /** An executable's Authenticode signature as Windows sees it ("Valid", "NotSigned", "HashMismatch"…) and its signer's certificate. */
-export interface ExeSignature { status: string; thumbprint?: string }
+export interface ExeSignature { status: string; subject?: string }
 
 /** Reads a file's signature with PowerShell; undefined when it cannot be read (not Windows, PowerShell missing). */
 export function readSignature(file: string): Promise<ExeSignature | undefined> {
@@ -184,14 +184,14 @@ export function readSignature(file: string): Promise<ExeSignature | undefined> {
   const script = [
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
     `$s = Get-AuthenticodeSignature -LiteralPath ${psQuote(file)}`,
-    'ConvertTo-Json -Compress -InputObject @{ status = [string]$s.Status; thumbprint = [string]$s.SignerCertificate.Thumbprint }',
+    'ConvertTo-Json -Compress -InputObject @{ status = [string]$s.Status; subject = [string]$s.SignerCertificate.Subject }',
   ].join('; ');
   return new Promise((resolve) => {
     execFile(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 30_000, encoding: 'utf8' }, (err, stdout) => {
       if (err) return resolve(undefined);
       try {
-        const s = JSON.parse(stdout.trim()) as { status?: unknown; thumbprint?: unknown };
-        resolve(typeof s.status === 'string' ? { status: s.status, ...(typeof s.thumbprint === 'string' && s.thumbprint ? { thumbprint: s.thumbprint } : {}) } : undefined);
+        const s = JSON.parse(stdout.trim()) as { status?: unknown; subject?: unknown };
+        resolve(typeof s.status === 'string' ? { status: s.status, ...(typeof s.subject === 'string' && s.subject ? { subject: s.subject } : {}) } : undefined);
       } catch {
         resolve(undefined);
       }
@@ -199,17 +199,26 @@ export function readSignature(file: string): Promise<ExeSignature | undefined> {
   });
 }
 
+/** Who signed: the CN and O of a certificate's subject ("CN=…, O=…, L=…, C=PL"; quoted values may hold commas), or undefined without a CN. */
+function signer(subject: string | undefined): string | undefined {
+  const field = (name: string) => subject?.match(new RegExp(`(?:^|,)\\s*${name}=("(?:[^"]|"")*"|[^,]*)`))?.[1].trim();
+  const cn = field('CN');
+  return cn ? `${cn}|${field('O') ?? ''}` : undefined;
+}
+
 /**
  * Why the new version's SlashClient.exe is not trusted, or undefined when it is. The SHA-512 comes from the
  * same server as the file, so it proves only that the download is whole; the signature proves who built it:
- * valid, and by the same certificate as the running launcher. A launcher that is not signed itself (a
- * development build) has nothing to compare with and skips this.
+ * valid, and by the same signer (the certificate's CN and O) as the running launcher. Not the exact certificate:
+ * it is renewed every year, and a launcher signed with last year's must still take the next version. A launcher
+ * that is not signed itself (a development build) has nothing to compare with and skips this.
  * shortcut: an update with only the resources folder keeps the signed exe and its app.asar is not signed, upgrade when asar integrity is on.
  */
 export function signatureProblem(running: ExeSignature | undefined, next: ExeSignature | undefined): string | undefined {
-  if (running?.status !== 'Valid' || !running.thumbprint) return undefined;
+  const ours = signer(running?.subject);
+  if (running?.status !== 'Valid' || !ours) return undefined;
   if (next?.status !== 'Valid') return t('Nowa wersja launchera nie ma ważnego podpisu cyfrowego, więc nie zostanie zainstalowana.');
-  if (next.thumbprint?.toUpperCase() !== running.thumbprint.toUpperCase()) return t('Nowa wersja launchera jest podpisana innym certyfikatem niż ta, więc nie zostanie zainstalowana.');
+  if (signer(next.subject) !== ours) return t('Nowa wersja launchera jest podpisana innym certyfikatem niż ta, więc nie zostanie zainstalowana.');
   return undefined;
 }
 
