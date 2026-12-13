@@ -84,7 +84,7 @@ public final class SharedWaypoints {
 	private static synchronized void save() {
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(new ArrayList<>(pending())));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(new ArrayList<>(pending())));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: received waypoints: {}", e.toString());
 		}

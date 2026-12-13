@@ -874,6 +874,27 @@ public final class HudConfig {
 		return c;
 	}
 
+	/**
+	 * For the test: the settings file broken (cut short) and read: the defaults come back and the broken file is kept
+	 * aside; then the real file back. "<defaults>,<kept aside>,<its text>".
+	 */
+	public static String unreadableForTest() throws IOException {
+		String was = Files.readString(FILE);
+		try (var old = Files.list(FILE.getParent())) {
+			for (Path p : old.filter(p -> p.getFileName().toString().startsWith("slashclient-hud-unreadable-")).toList()) Files.delete(p);
+		}
+		Files.writeString(FILE, "{\"modules\": {");
+		HudConfig read = load();
+		List<Path> kept;
+		try (var aside = Files.list(FILE.getParent())) {
+			kept = aside.filter(p -> p.getFileName().toString().startsWith("slashclient-hud-unreadable-")).toList();
+		}
+		String out = (read != null) + "," + kept.size() + "," + (kept.isEmpty() ? "" : Files.readString(kept.get(0)));
+		for (Path p : kept) Files.delete(p);
+		SafeFiles.write(FILE, was);
+		return out + "," + Files.readString(FILE).equals(was) + "," + Files.exists(FILE.resolveSibling(FILE.getFileName() + ".tmp"));
+	}
+
 	public static HudConfig load() {
 		HudConfig defaults = defaults();
 		try {
@@ -885,6 +906,12 @@ public final class HudConfig {
 			return read == null ? defaults : fillMissing(read);
 		} catch (IOException | JsonSyntaxException e) {
 			SlashHud.LOG.warn("Nie udało się wczytać {}: {}", FILE, e.toString());
+			// a file that cannot be read is kept aside, not written over with the defaults at the next save
+			try {
+				Files.copy(FILE, FILE.resolveSibling("slashclient-hud-unreadable-" + System.currentTimeMillis() + ".json"));
+			} catch (IOException ignored) {
+				// nothing more to save
+			}
 			return defaults;
 		}
 	}
@@ -1417,7 +1444,7 @@ public final class HudConfig {
 	public void save() {
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(this));
+			SafeFiles.write(FILE, GSON.toJson(this));
 		} catch (IOException e) {
 			SlashHud.LOG.warn("Nie udało się zapisać {}: {}", FILE, e.toString());
 		}

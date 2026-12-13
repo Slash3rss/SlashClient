@@ -44,6 +44,8 @@ public final class KeptPacks {
 	public static final String SKYUP = "SkyUp.zip";
 	private static final Path META = FabricLoader.getInstance().getConfigDir().resolve("slashclient-kept-packs.json");
 	private static final Gson GSON = new Gson();
+	/** The largest pack kept, as the game takes from a server (250 MB). */
+	private static final long MAX_BYTES = 250L << 20;
 	/** Copies being downloaded, by file name. */
 	private static final Set<String> fetching = ConcurrentHashMap.newKeySet();
 	/** The last file checked and its SHA-1, so a pack of tens of MB is not read at every offer. */
@@ -205,24 +207,70 @@ public final class KeptPacks {
 		return checkedSha;
 	}
 
+	/**
+	 * A download straight to the disk, never past `max` bytes (a huge or endless pack would otherwise fill the game's
+	 * memory and crash it); nothing left of it when it fails. Its SHA-1.
+	 */
+	static String save(InputStream body, Path part, long max) throws Exception {
+		MessageDigest md = MessageDigest.getInstance("SHA-1");
+		try (InputStream in = body; var out = Files.newOutputStream(part)) {
+			byte[] buf = new byte[1 << 16];
+			long total = 0;
+			for (int n; (n = in.read(buf)) > 0;) {
+				if ((total += n) > max) throw new IllegalStateException("pack over " + (max >> 20) + " MB");
+				md.update(buf, 0, n);
+				out.write(buf, 0, n);
+			}
+		} catch (Exception e) {
+			Files.deleteIfExists(part);
+			throw e;
+		}
+		return HexFormat.of().formatHex(md.digest());
+	}
+
+	/** For the test: an endless download stops at the limit and leaves nothing, a small one is kept whole. */
+	public static String saveForTest(Path dir) throws Exception {
+		Path part = dir.resolve("endless.part");
+		InputStream endless = new InputStream() {
+			@Override public int read() { return 0; }
+			@Override public int read(byte[] b, int off, int len) { return len; }
+		};
+		String out;
+		try {
+			save(endless, part, 1 << 20);
+			out = "kept";
+		} catch (IllegalStateException e) {
+			out = e.getMessage();
+		}
+		out += "," + Files.exists(part);
+		Path small = dir.resolve("small.part");
+		out += "," + save(new java.io.ByteArrayInputStream("pack".getBytes()), small, 1 << 20) + "," + Files.size(small);
+		Files.deleteIfExists(small);
+		return out;
+	}
+
 	/** Downloads the offered pack into the resource packs (one at a time per file), checked against its SHA-1. */
 	static void fetch(String name, String url, String hash, boolean keep) {
 		if (!fetching.add(name)) return;
 		Thread t = new Thread(() -> {
 			try {
 				HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build();
-				HttpResponse<byte[]> res = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(3))
-					.header("User-Agent", "SlashClient").GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-				if (res.statusCode() != 200) throw new IllegalStateException("HTTP " + res.statusCode());
-				byte[] data = res.body();
-				if (hash != null && !hash.isBlank()) {
-					String got = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(data));
-					if (!got.equalsIgnoreCase(hash.strip())) throw new IllegalStateException("SHA-1 " + got + " ≠ " + hash);
-				}
+				HttpResponse<InputStream> res = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(3))
+					.header("User-Agent", "SlashClient").GET().build(), HttpResponse.BodyHandlers.ofInputStream());
 				Path dir = dir();
 				Files.createDirectories(dir);
 				Path part = dir.resolve(name + ".part"), file = dir.resolve(name);
-				Files.write(part, data);
+				if (res.statusCode() != 200) {
+					res.body().close();
+					throw new IllegalStateException("HTTP " + res.statusCode());
+				}
+				String got = save(res.body(), part, MAX_BYTES);
+				if (hash != null && !hash.isBlank()) {
+					if (!got.equalsIgnoreCase(hash.strip())) {
+						Files.deleteIfExists(part);
+						throw new IllegalStateException("SHA-1 " + got + " ≠ " + hash);
+					}
+				}
 				boolean inUse = false;
 				try {
 					Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -305,7 +353,7 @@ public final class KeptPacks {
 		one.addProperty("url", url);
 		one.addProperty("hash", hash == null ? "" : hash);
 		all.add(name, one);
-		Files.writeString(META, GSON.toJson(all), StandardCharsets.UTF_8);
+		dev.slash3rss.slashclient.hud.config.SafeFiles.write(META, GSON.toJson(all));
 	}
 
 	/** At the start, before the packs load: new copies that waited take the old ones' places. */

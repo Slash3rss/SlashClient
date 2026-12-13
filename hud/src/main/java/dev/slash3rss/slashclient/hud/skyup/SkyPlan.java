@@ -164,7 +164,7 @@ public final class SkyPlan {
 		for (Slot s : slots) d.slots.add(s.day().getValue() + " " + s.at() + " " + s.name());
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(d));
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(d));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: SkyUp plan of the week: {}", e.toString());
 		}

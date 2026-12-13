@@ -77,7 +77,7 @@ public final class PinnedServer {
 	private static synchronized void remember(String address, String name) {
 		if (!given.computeIfAbsent(address, a -> new HashSet<>()).add(name)) return;
 		try {
-			Files.writeString(GIVEN_FILE, GSON.toJson(given), StandardCharsets.UTF_8);
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(GIVEN_FILE, GSON.toJson(given));
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: pinned server names: {}", e.toString());
 		}
@@ -115,7 +115,7 @@ public final class PinnedServer {
 		for (Pin old : pins) remember(old.address(), nameOf(old));
 		pins = List.copyOf(next);
 		try {
-			Files.writeString(FILE, GSON.toJson(pins), StandardCharsets.UTF_8);
+			dev.slash3rss.slashclient.hud.config.SafeFiles.write(FILE, GSON.toJson(pins));
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: pinned servers: {}", e.toString());
 		}

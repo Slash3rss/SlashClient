@@ -65,7 +65,7 @@ public final class KeyPresets {
 	private static void write() {
 		try {
 			Files.createDirectories(FILE.getParent());
-			Files.writeString(FILE, GSON.toJson(saved()));
+			SafeFiles.write(FILE, GSON.toJson(saved()));
 		} catch (Exception e) {
 			SlashHud.LOG.warn("Nie udało się zapisać {}: {}", FILE, e.toString());
 		}
