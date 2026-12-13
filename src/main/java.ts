@@ -52,20 +52,34 @@ export async function ensureJava(version: VersionJson, onProgress?: ProgressFn):
   const release = index[platform][component][0];
 
   const home = path.join(paths.runtimes, component, platform);
-  const java = javaExecutable(home);
-  const marker = path.join(home, '.version');
-  const installed = await fs.readFile(marker, 'utf8').catch(() => '');
-  if (installed === release.manifest.sha1 && (await javaWorks(java))) return java;
+  // two games started at once share one install instead of writing the same files together
+  return oneInstallAt(home, async () => {
+    const java = javaExecutable(home);
+    const marker = path.join(home, '.version');
+    const installed = await fs.readFile(marker, 'utf8').catch(() => '');
+    if (installed === release.manifest.sha1 && (await javaWorks(java))) return java;
 
-  // Fresh install, update, or repair: downloadAll re-hashes every file that is
-  // already on disk and only re-downloads the ones that are missing or corrupted.
-  await fs.rm(marker, { force: true });
-  await installRuntime(home, release.manifest.url, onProgress);
-  if (!(await javaWorks(java))) {
-    throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', component, home));
-  }
-  await fs.writeFile(marker, release.manifest.sha1);
-  return java;
+    // Fresh install, update, or repair: downloadAll re-hashes every file that is
+    // already on disk and only re-downloads the ones that are missing or corrupted.
+    await fs.rm(marker, { force: true });
+    await installRuntime(home, release.manifest.url, onProgress);
+    if (!(await javaWorks(java))) {
+      throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', component, home));
+    }
+    await fs.writeFile(marker, release.manifest.sha1);
+    return java;
+  });
+}
+
+/** Installs going on now, by folder: a second launch waits for the first one's instead of starting its own. */
+const installs = new Map<string, Promise<unknown>>();
+export function oneInstallAt<T>(dir: string, run: () => Promise<T>): Promise<T> {
+  const key = path.resolve(dir);
+  const going = installs.get(key);
+  if (going) return going as Promise<T>;
+  const started = run().finally(() => installs.delete(key));
+  installs.set(key, started);
+  return started;
 }
 
 async function installRuntime(home: string, manifestUrl: string, onProgress?: ProgressFn): Promise<void> {

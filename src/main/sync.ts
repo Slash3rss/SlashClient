@@ -86,10 +86,11 @@ export function mergeServerLists(base: Buffer, top: Buffer): Buffer | undefined 
   return Buffer.concat([top.subarray(0, b.start), head, ...entries.map((e) => e.raw), top.subarray(b.end)]);
 }
 
-/** A whole file or nothing: a crash halfway through never leaves a cut-off copy behind. */
+let writes = 0;
+/** A whole file or nothing: a crash halfway through never leaves a cut-off copy behind. Each write has its own temporary file. */
 async function writeAtomic(to: string, data: Buffer | string): Promise<void> {
   await fs.mkdir(path.dirname(to), { recursive: true });
-  const tmp = `${to}.${process.pid}.tmp`;
+  const tmp = `${to}.${process.pid}.${++writes}.tmp`;
   await fs.writeFile(tmp, data);
   await fs.rename(tmp, to).catch(async (err) => {
     await fs.rm(tmp, { force: true });
@@ -184,7 +185,15 @@ export async function pullShared(gameDir: string, dir = commonDir()): Promise<st
  * `startedAt` is when that game started: a shared server list written after it came from another
  * synced profile played at the same time, so the two lists are merged instead of one replacing the other.
  */
-export async function pushShared(gameDir: string, startedAt?: number, dir = commonDir()): Promise<void> {
+export function pushShared(gameDir: string, startedAt?: number, dir = commonDir()): Promise<void> {
+  // two games closing at once: one after the other, so the second merges into what the first wrote instead of overwriting it
+  const run = pushing.catch(() => {}).then(() => pushNow(gameDir, startedAt, dir));
+  pushing = run;
+  return run;
+}
+let pushing: Promise<void> = Promise.resolve();
+
+async function pushNow(gameDir: string, startedAt: number | undefined, dir: string): Promise<void> {
   for (const f of SYNCED_FILES) {
     const to = path.join(dir, f);
     const changedMeanwhile = startedAt !== undefined && ((await fs.stat(to).catch(() => undefined))?.mtimeMs ?? 0) > startedAt;

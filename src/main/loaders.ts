@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { downloadAll, fetchJson } from './download';
+import { downloadAll, fetchJson, httpMessage, netFetch } from './download';
 import { installVersion, type StageFn } from './install';
 import { ensureJava } from './java';
 import { cachedJson } from './jsonCache';
@@ -155,37 +155,48 @@ async function installForgeLike(loader: 'forge' | 'neoforge', gameVersion: strin
   if (loader === 'forge' && compareVersions(gameVersion, '1.13') < 0 && /^1\./.test(gameVersion)) {
     throw new Error('Forge jest obsługiwany od Minecraft 1.13.');
   }
-  const installer = path.join(os.tmpdir(), `slashclient-${loader}-${gameVersion}-${version}-installer.jar`);
-  ctx.onStage(t('Pobieranie instalatora {0}', name), 0, 1);
-  await downloadAll([{ url: installerUrl(loader, gameVersion, version), dest: installer }]);
-
-  const profileEntry = new AdmZip(installer).getEntry('install_profile.json');
-  if (!profileEntry) throw new Error(t('Nieobsługiwany instalator {0} (brak install_profile.json).', name));
-  const versionId = String(JSON.parse(profileEntry.getData().toString('utf8')).version);
-  try {
-    await fs.access(paths.versionJson(versionId));
-    return versionId; // installed earlier
-  } catch {
-    // not installed yet
-  }
-
-  // the installer needs the vanilla client and a launcher_profiles.json next to it
-  await installVersion(gameVersion, ctx.gameDir, ctx.onStage);
-  const java = await ensureJava(await resolveVersion(gameVersion), (d, n, s) => ctx.onStage('Java', d, n, s));
-  const profiles = path.join(paths.root, 'launcher_profiles.json');
-  await fs.access(profiles).catch(() => fs.writeFile(profiles, JSON.stringify({ profiles: {} })));
-
-  ctx.onStage(t('Instalowanie {0} {1} (to może potrwać kilka minut)', name, version), 0, 1);
+  // a fresh folder of its own and the checksum Maven keeps next to the installer: the jar runs as a program,
+  // so a file left in the shared temp folder (or changed on the way) is never run
   const work = await fs.mkdtemp(path.join(os.tmpdir(), `slashclient-${loader}-`));
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(java, ['-Djava.awt.headless=true', '-jar', installer, '--installClient', paths.root], { cwd: work });
-    const forward = (d: Buffer) => d.toString().split(/\r?\n/).filter(Boolean).forEach((l) => ctx.onLog(`[${name}] ${l}`));
-    child.stdout.on('data', forward);
-    child.stderr.on('data', forward);
-    child.on('error', reject);
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(t('Instalator {0} zakończył się błędem (kod {1}). Szczegóły są w logu.', name, String(code))))));
-  });
-  await fs.rm(work, { recursive: true, force: true });
+  const installer = path.join(work, 'installer.jar');
+  let versionId: string;
+  try {
+    ctx.onStage(t('Pobieranie instalatora {0}', name), 0, 1);
+    const url = installerUrl(loader, gameVersion, version);
+    const sum = await netFetch(`${url}.sha1`);
+    if (!sum.ok) throw new Error(httpMessage(sum.status, `${url}.sha1`));
+    const sha1 = (await sum.text()).trim().slice(0, 40).toLowerCase();
+    if (!/^[0-9a-f]{40}$/.test(sha1)) throw new Error(t('Nieobsługiwany instalator {0} (brak sumy kontrolnej).', name));
+    await downloadAll([{ url, dest: installer, sha1 }], undefined, { verifyHash: true });
+
+    const profileEntry = new AdmZip(installer).getEntry('install_profile.json');
+    if (!profileEntry) throw new Error(t('Nieobsługiwany instalator {0} (brak install_profile.json).', name));
+    versionId = String(JSON.parse(profileEntry.getData().toString('utf8')).version);
+    try {
+      await fs.access(paths.versionJson(versionId));
+      return versionId; // installed earlier
+    } catch {
+      // not installed yet
+    }
+
+    // the installer needs the vanilla client and a launcher_profiles.json next to it
+    await installVersion(gameVersion, ctx.gameDir, ctx.onStage);
+    const java = await ensureJava(await resolveVersion(gameVersion), (d, n, s) => ctx.onStage('Java', d, n, s));
+    const profiles = path.join(paths.root, 'launcher_profiles.json');
+    await fs.access(profiles).catch(() => fs.writeFile(profiles, JSON.stringify({ profiles: {} })));
+
+    ctx.onStage(t('Instalowanie {0} {1} (to może potrwać kilka minut)', name, version), 0, 1);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(java, ['-Djava.awt.headless=true', '-jar', installer, '--installClient', paths.root], { cwd: work });
+      const forward = (d: Buffer) => d.toString().split(/\r?\n/).filter(Boolean).forEach((l) => ctx.onLog(`[${name}] ${l}`));
+      child.stdout.on('data', forward);
+      child.stderr.on('data', forward);
+      child.on('error', reject);
+      child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(t('Instalator {0} zakończył się błędem (kod {1}). Szczegóły są w logu.', name, String(code))))));
+    });
+  } finally {
+    await fs.rm(work, { recursive: true, force: true }).catch(() => {});
+  }
   await fs.access(paths.versionJson(versionId)).catch(() => {
     throw new Error(t('Instalator {0} nie utworzył wersji {1}.', name, versionId));
   });

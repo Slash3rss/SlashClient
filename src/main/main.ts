@@ -136,7 +136,8 @@ let store: StoreData;
  * The games running now, one per profile: several profiles can play at once, one profile only
  * once (two games in the same folder would fight over its worlds and settings).
  */
-interface RunningGame { child: ChildProcess; hasHud: boolean; killRequested: boolean; presence: Presence; link: () => void; discord: GameDiscord }
+/** `accounts`: what the game started as, and accounts the player let it switch to: only those get a token through the bridge. */
+interface RunningGame { child: ChildProcess; hasHud: boolean; killRequested: boolean; presence: Presence; link: () => void; discord: GameDiscord; accounts: Set<string> }
 /**
  * What Discord needs of one game when several run (it shows one status of SlashClient at a time): its server, its
  * tab list's status, when its window was used last and whether its HUD lets it show (the mod's switch).
@@ -527,9 +528,9 @@ handle('store:get', () => publicStore());
 handle('versions:list', async () => (await getManifest()).versions.map(({ id, type }) => ({ id, type })));
 
 handle('settings:save', async (settings: Partial<Settings>) => {
-  // the chat's keys and the history hand-overs the player agreed to are the main process's alone
-  const { socialToken: _ignored, chatKey: _key, chatKeysRetired: _retired, chatShares: _shares, ...allowed } = settings;
-  const urlChanged = allowed.socialUrl !== undefined && allowed.socialUrl !== store.settings.socialUrl;
+  // the chat's keys and the history hand-overs the player agreed to are the main process's alone; the server's
+  // address and the Microsoft app are built in (the page no longer sets them), so the page cannot point them elsewhere
+  const { socialToken: _ignored, chatKey: _key, chatKeysRetired: _retired, chatShares: _shares, socialUrl: _url, msClientId: _client, ...allowed } = settings;
   const accountChanged = allowed.selectedAccountId !== undefined && allowed.selectedAccountId !== store.settings.selectedAccountId;
   const previous = store.settings;
   if (allowed.updateChannel !== undefined && allowed.updateChannel !== 'beta') allowed.updateChannel = 'stable';
@@ -548,7 +549,6 @@ handle('settings:save', async (settings: Partial<Settings>) => {
   if (allowed.launcherWindow !== undefined && (allowed.launcherWindow || '') !== (previous.launcherWindow || '')) applyWindowChoice(allowed.launcherWindow);
   await applyToolSettings(store.settings, previous);
   if (accountChanged) void signInWithMinecraft();
-  if (urlChanged) await social.logout();
   setLang(store.settings.language);
   if (store.settings.discordEnabled) refreshPresence();
   else discordClient(); // closes the connection, which clears the status
@@ -1256,8 +1256,6 @@ handle('manual:addFolder', async () => {
   return now.some((d) => norm(d) === norm(dir)) ? now : setWatchedFolders([...now, dir]);
 });
 handle('manual:removeFolder', (dir: string) => setWatchedFolders(watchedFolders().filter((d) => d !== dir)));
-handle('content:toggle', async (profileId: string, type: ContentType, filename: string, enabled: boolean) =>
-  setEnabled((await profileTarget(profileId)).gameDir, type, filename, enabled));
 type ContentRef = { type: ContentType; filename: string };
 const contentRefs = (items: unknown): ContentRef[] => (Array.isArray(items) ? items : [])
   .filter((i): i is ContentRef => !!i && typeof i.filename === 'string' && ['mod', 'resourcepack', 'shader'].includes(i.type));
@@ -1420,6 +1418,8 @@ const NOT_COPIED = new Set(['logs', 'crash-reports', 'screenshots', 'backups', '
 handle('profile:duplicate', async (id: string, worlds?: boolean) => {
   const withWorlds = worlds === true;
   const source = profileById(id);
+  // a running game writes its worlds all the time: a copy taken now could be a broken world
+  if (withWorlds && profileBusy(id)) throw new Error(t('Najpierw zamknij grę tego profilu.'));
   // everything but the identity, folder and play history comes along
   const { id: _id, gameDir: _dir, playTimeMs: _time, lastPlayedAt: _at, lastTarget: _target, ...settings } = source;
   const copy = newProfile({ ...settings, name: t('{0} (kopia)', source.name) });
@@ -1578,7 +1578,10 @@ const validSkip = (skip: unknown): string[] =>
   Array.isArray(skip) ? skip.filter((s): s is string => typeof s === 'string' && s.length < 500 && !s.includes('..')).slice(0, 5000) : [];
 
 /** Files of the chosen parts that look like they hold a password or token, for the share dialog. */
-handle('profile:shareScan', async (id: string, parts?: PackPart[]) => scanSecrets(profileGameDir(profileById(id)), validParts(parts)));
+handle('profile:shareScan', async (id: string, parts?: PackPart[]) => {
+  const profile = profileById(id);
+  return scanSecrets(profileGameDir(profile), validParts(parts), profile.jvmArgs);
+});
 
 /** Packs the profile without the files the player unticked, uploads it and answers with the code. */
 handle('profile:share', async (id: string, parts?: PackPart[], skip?: string[]) => {
@@ -1729,7 +1732,8 @@ registerLauncherTools({
 });
 
 handle('file:open', (file: string) => {
-  if (isInsideInstances(file)) return shell.openPath(file);
+  // only the gallery's screenshots and clips: not a script or a program someone put into a profile's folder
+  if (typeof file === 'string' && /\.(png|jpe?g|webp|gif|webm|mp4|avi)$/i.test(file) && isInsideInstances(file)) return shell.openPath(file);
 });
 
 // ---------- world export and import (.zip), datapacks in a world ----------
@@ -2392,7 +2396,7 @@ async function startGame(profileId: string, accountId: string, server: string | 
     // (an older server reads only the uuid, as before)
     if (social.state().user && account.uuid) social.call('POST', '/v1/mc/link', mcLinkBody(account)).catch(() => {});
   };
-  const running: RunningGame = { child, hasHud: hud.jvmArgs.length > 0, killRequested: false, presence, link: linkPlayer, discord: gameDiscord };
+  const running: RunningGame = { child, hasHud: hud.jvmArgs.length > 0, killRequested: false, presence, link: linkPlayer, discord: gameDiscord, accounts: new Set([account.id]) };
   games.set(profile.id, running);
   // a clip saved in the game becomes a WebM a few seconds later, at a low priority
   const clipsDir = path.join(profileGameDir(profile), 'clips');
@@ -2575,20 +2579,10 @@ const social = new SocialClient({
     await persist();
   },
   status: () => store.settings.socialStatus,
-  emit: (event) => {
-    // the page and the game get messages already decrypted; a launcher's new key drops the cached ones
-    // an edited message comes as a new one would; a deleted one has no text left to open (server 0.9.23+)
-    if ((event.type === 'message' || event.type === 'message-edit' || event.type === 'message-delete') && event.message) event = { ...event, message: openMessage(event.message as ChatMessage) };
-    if (event.type === 'keys' && typeof event.user === 'string') chatKeys.delete(event.user);
-    // a new device of the account, a device removed, history handed over to this launcher (chatKeys.ts)
-    if (event.type === 'chat-keys' || event.type === 'chat-wraps' || (event.type === 'keys' && event.user === social.state().user?.id)) refreshChatKeys();
-    // group chats: the same, with the group's members' keys (who is in it may have changed)
-    if ((event.type === 'group-message' || event.type === 'group-message-edit' || event.type === 'group-message-delete') && event.message) event = { ...event, message: openGroup(event.message as GroupChatMessage) };
-    if (event.type === 'groups' || event.type === 'keys') groupKeys.clear();
-    send('social:event', event);
-    bridge.push(event as { type: string });
-    // a friend joins the world this game opened to LAN
-    if (event.type === 'lan-connect' && typeof event.id === 'string') lan.accept(event.id);
+  emit: (raw) => {
+    // a friend's message waits for their devices' keys (fetched once, kept a while) so it can be checked; the events keep their order
+    const direct = (raw.type === 'message' || raw.type === 'message-edit' || raw.type === 'message-delete') && raw.message ? (raw.message as ChatMessage) : undefined;
+    socialEvents = socialEvents.then(() => (direct ? knowSenders([direct]) : undefined)).then(() => socialEvent(raw)).catch((err) => console.error('zdarzenie:', (err as Error).message));
   },
   onReady: () => {
     // another account than before: nothing of the old one's keys stays in memory
@@ -2662,9 +2656,35 @@ const lastForcedRenew = new Map<string, number>();
 /** The last renewal asked for: the game's timer and its join may ask at the same moment, they go one after another (the second finds the fresh token). */
 let renewing: Promise<unknown> | undefined;
 
+/** Accounts the running games play as (bridge `/session` answers only for these). */
+const playingAccounts = () => new Set([...games.values()].flatMap((g) => [...g.accounts]));
+
+/**
+ * Asks the player in the launcher whether the game may switch to this account: any mod in the game can
+ * reach the bridge, so a token of the launcher's other accounts goes only with the player's yes. No answer
+ * in 25 seconds counts as no (the game gives up waiting at 30).
+ */
+async function confirmAccountSwitch(name: string): Promise<boolean> {
+  if (!win) return false;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: [t('Przełącz'), t('Anuluj')],
+    defaultId: 1,
+    cancelId: 1,
+    title: t('Zmiana konta w grze'),
+    message: t('Gra prosi o przełączenie na konto {0}.', name),
+    detail: t('Launcher przekaże grze sesję tego konta. Zgódź się tylko wtedy, gdy to Ty wybrałeś je w menu kont w grze.'),
+    signal: AbortSignal.timeout(25_000),
+  });
+  return response === 0;
+}
+
 /** The running game's session with a token that lasts (bridge `/session`); offline accounts need nothing. */
 async function gameSession(force: boolean, uuid?: string) {
-  const account = gameSessionAccount(store.accounts, uuid, gameAccountId);
+  const account = gameSessionAccount(store.accounts, uuid, gameAccountId, playingAccounts());
   if (!account) return undefined;
   if (account.type !== 'msa') return { type: 'offline' as const };
   const now = Date.now();
@@ -2675,6 +2695,25 @@ async function gameSession(force: boolean, uuid?: string) {
   renewing = run;
   const fresh = await run;
   return { type: 'msa' as const, name: fresh.name, uuid: fresh.uuid, accessToken: fresh.accessToken, xuid: fresh.xuid, expiresAt: fresh.expiresAt };
+}
+
+/** Social events go out one after another (a message may wait for its sender's keys). */
+let socialEvents: Promise<void> = Promise.resolve();
+function socialEvent(raw: Record<string, unknown>) {
+  let event = raw;
+  // the page and the game get messages already decrypted; a launcher's new key drops the cached ones
+  // an edited message comes as a new one would; a deleted one has no text left to open (server 0.9.23+)
+  if ((event.type === 'message' || event.type === 'message-edit' || event.type === 'message-delete') && event.message) event = { ...event, message: openMessage(event.message as ChatMessage) };
+  if (event.type === 'keys' && typeof event.user === 'string') chatKeys.delete(event.user);
+  // a new device of the account, a device removed, history handed over to this launcher (chatKeys.ts)
+  if (event.type === 'chat-keys' || event.type === 'chat-wraps' || (event.type === 'keys' && event.user === social.state().user?.id)) refreshChatKeys();
+  // group chats: the same, with the group's members' keys (who is in it may have changed)
+  if ((event.type === 'group-message' || event.type === 'group-message-edit' || event.type === 'group-message-delete') && event.message) event = { ...event, message: openGroup(event.message as GroupChatMessage) };
+  if (event.type === 'groups' || event.type === 'keys') groupKeys.clear();
+  send('social:event', event);
+  bridge.push(event as { type: string });
+  // a friend joins the world this game opened to LAN
+  if (event.type === 'lan-connect' && typeof event.id === 'string') lan.accept(event.id);
 }
 
 /** Friends and chat for SlashClient HUD in the game, without handing it the account token. */
@@ -2690,10 +2729,15 @@ const bridge = new GameBridge({
   session: (force, uuid) => gameSession(force, uuid),
   lanHost: (port) => lan.setHost(port),
   lanJoin: (host) => lan.join(host),
-  // switching accounts in the game's menu: the game gets this one account's session, nothing else
-  useAccount: async (id) => {
+  // switching accounts in the game's menu: the game gets this one account's session, nothing else, and only once the player says yes here
+  useAccount: async (id, gameId) => {
     const account = store.accounts.find((a) => a.id === id);
     if (!account) throw new Error('no_account');
+    // the game that asks (HUD 0.9.74+ says which), or else the last one started
+    const game = (gameId && games.get(gameId)) || [...games.values()].at(-1);
+    if (!game) throw new Error('no_game_account');
+    if (!game.accounts.has(id) && !(await confirmAccountSwitch(account.name))) throw new Error(t('Nie potwierdzono zmiany konta w launcherze.'));
+    game.accounts.add(id);
     const session = account.type === 'msa'
       ? await launchMsa(id).then((a) => ({ name: a.name, uuid: a.uuid, accessToken: a.accessToken, xuid: a.xuid, type: 'msa' }))
       : { name: account.name, uuid: account.uuid, accessToken: randomBytes(16).toString('hex'), xuid: '', type: 'offline' };
@@ -2892,7 +2936,8 @@ handle('social:profileAsset', (assetPath: string) => socialCall(async () => {
 
 // ---------- end-to-end encrypted chat (chatCrypto.ts) ----------
 
-interface ChatMessage { id?: number; from: string; to: string; text: string; invite?: unknown; encrypted?: boolean; unreadable?: boolean; image?: unknown }
+/** `unverified`: it opened, but not with a key of its sender's devices (it says so in its text, not as the friend's words). */
+interface ChatMessage { id?: number; from: string; to: string; text: string; invite?: unknown; encrypted?: boolean; unreadable?: boolean; unverified?: boolean; image?: unknown }
 
 /** This launcher's key, made on first use and kept in the config (the private half encrypted). */
 function chatKey(): DeviceKey {
@@ -3005,7 +3050,17 @@ async function keysOf(userId: string): Promise<PublicDevice[]> {
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.keys;
   const { keys } = await social.call<{ keys: PublicDevice[] }>('GET', `/v1/keys/${userId}`);
   chatKeys.set(userId, { at: Date.now(), keys });
+  const seen = seenKeys.get(userId) ?? new Set<string>();
+  for (const k of keys) seen.add(k.pub);
+  seenKeys.set(userId, seen);
   return keys;
+}
+/** Every device key seen for a player in this run: a message is checked against its sender's keys (a device removed meanwhile still counts). */
+const seenKeys = new Map<string, Set<string>>();
+/** Fetches the senders' keys of these messages first (kept a while), so opening them can check who sent them. */
+async function knowSenders(messages: { from?: unknown }[]): Promise<void> {
+  const users = new Set(messages.map((m) => m.from).filter((f): f is string => typeof f === 'string' && /^[\w-]{1,64}$/.test(f)));
+  await Promise.all([...users].map((u) => keysOf(u).catch(() => undefined)));
 }
 
 /**
@@ -3030,12 +3085,13 @@ function openMessage(m: ChatMessage): ChatMessage {
 }
 function openMessageText(m: ChatMessage): ChatMessage {
   const ref = (field: WrapRef['field']): WrapRef | undefined => (typeof m.id === 'number' ? { kind: 'm', id: m.id, field } : undefined);
-  if (m.image) m = { ...m, image: openImageKey(m.image, `${m.from}|${m.to}`, ref('image')) };
+  const sender = { from: m.from, senders: seenKeys.get(m.from) ?? new Set<string>() };
+  if (m.image) m = { ...m, image: openImageKey(m.image, `${m.from}|${m.to}`, ref('image'), sender) };
   if (!isEncrypted(m.text)) return m;
-  const text = historyKeys.open(m.text, `${m.from}|${m.to}`, ref('text'));
-  return text === undefined
-    ? { ...m, text: t('Wiadomość zaszyfrowana dla innego urządzenia.'), encrypted: true, unreadable: true }
-    : { ...m, text, encrypted: true };
+  const opened = historyKeys.openVerified(m.text, `${m.from}|${m.to}`, sender.from, sender.senders, ref('text'));
+  if (!opened) return { ...m, text: t('Wiadomość zaszyfrowana dla innego urządzenia.'), encrypted: true, unreadable: true };
+  // opened, but with a key that is none of the sender's devices: not shown as the friend's words
+  return opened.verified ? { ...m, text: opened.text, encrypted: true } : { ...m, text: t('[Nie można potwierdzić nadawcy] {0}', opened.text), encrypted: true, unverified: true };
 }
 
 /** Group chats: the members' launcher keys, kept a little (dropped when the group or someone's keys change). */
@@ -3066,11 +3122,17 @@ function openGroup<T extends GroupChatMessage>(m: T): T {
 const imageKeys = new Map<string, ImageKey>();
 const imageCache = new ImageCache();
 
-/** A message's picture with its key opened (`aad`: what the key's encryption is bound to: the two people, or the group and sender). */
-function openImageKey(image: unknown, aad: string, ref?: WrapRef): ChatImageView | undefined {
+/**
+ * A message's picture with its key opened (`aad`: what the key's encryption is bound to: the two people, or the group and sender).
+ * `sender`: in a conversation with a friend, a key that is not surely theirs leaves the picture closed.
+ */
+function openImageKey(image: unknown, aad: string, ref?: WrapRef, sender?: { from: string; senders: ReadonlySet<string> }): ChatImageView | undefined {
   const i = image as { id?: unknown; key?: unknown; size?: unknown };
   if (!i || typeof i.id !== 'string' || !/^[\w-]{22}$/.test(i.id)) return undefined;
-  const text = typeof i.key === 'string' && isEncrypted(i.key) ? historyKeys.open(i.key, aad, ref) : undefined;
+  const opened = typeof i.key === 'string' && isEncrypted(i.key)
+    ? (sender ? historyKeys.openVerified(i.key, aad, sender.from, sender.senders, ref) : { text: historyKeys.open(i.key, aad, ref), verified: true })
+    : undefined;
+  const text = opened?.verified ? opened.text : undefined;
   const key = text === undefined ? undefined : parseKey(text);
   if (!key) return { id: i.id, unreadable: true };
   imageKeys.set(i.id, key);
@@ -3287,8 +3349,9 @@ async function chatCall(method: string, apiPath: string, body?: unknown) {
   const res = await social.call<Record<string, unknown>>(method, apiPath, body);
   // /v1/me and its changes (from the page or the game) answer with the whole account: kept, so the next look needs no request
   if (/^\/v1\/me(\/(providers|minecraft)\/[\w-]+)?$/.test(apiPath)) social.noteUser(res);
-  if (res && Array.isArray(res.messages)) return { ...res, messages: (res.messages as ChatMessage[]).map(openMessage) };
-  if (res && res.message && typeof res.message === 'object') return { ...res, message: openMessage(res.message as ChatMessage) };
+  // the senders' keys first, so each message can be checked against them
+  if (res && Array.isArray(res.messages)) return knowSenders(res.messages as ChatMessage[]).then(() => ({ ...res, messages: (res.messages as ChatMessage[]).map(openMessage) }));
+  if (res && res.message && typeof res.message === 'object') return knowSenders([res.message as ChatMessage]).then(() => ({ ...res, message: openMessage(res.message as ChatMessage) }));
   return res;
 }
 /** A friend's invite while the game runs: the HUD leaves where it is and joins that server. */

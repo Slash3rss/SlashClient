@@ -176,6 +176,19 @@ describe('moving a profile to another Minecraft version: the files', () => {
       },
     }));
     assert.ok((await fs.readdir(path.join(game, 'mods'))).includes('sodium-1.jar'));
+    // the first new version downloads, the second does not: no mod is swapped, nothing is left aside
+    let calls = 0;
+    const before = (await fs.readdir(path.join(game, 'mods'))).sort();
+    await assert.rejects(applyMove({
+      gameDir: game, checked, disableUnknown: false, installDependency: async (id) => id,
+      download: async (tasks) => {
+        if (++calls === 2) throw new Error('offline');
+        await download(tasks);
+      },
+    }));
+    assert.equal(calls, 2);
+    assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), before);
+    assert.equal((await readManifest(game)).find((m) => m.projectId === 'sodium')?.filename, 'sodium-1.jar');
     const report = await applyMove({ gameDir: game, checked, disableUnknown: false, download, installDependency: async (id) => id });
     assert.ok((await fs.readdir(path.join(game, 'mods'))).includes('mine.jar'));
     assert.deepEqual(report.pending.map((p) => p.filename), ['old.jar']);

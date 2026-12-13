@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { fetchJson, fetchWatched, httpMessage, netFetch, type ProgressFn } from './download';
-import { ensureJava, javaWorks } from './java';
+import { ensureJava, javaWorks, oneInstallAt } from './java';
 import { paths } from './paths';
 import { throttled } from './rateLimit';
 import type { VersionJson } from './versions';
@@ -277,44 +277,47 @@ export async function findJavaIn(root: string, exe = javaName(), depth = 3): Pro
 export async function ensureVendorJava(vendor: Exclude<JavaVendor, 'mojang'>, major: number, onProgress?: ProgressFn, deps: VendorDeps = realDeps): Promise<{ java: string; release: string }> {
   const want = vendorMajor(major);
   const dir = path.join(paths.runtimes, vendorDirName(vendor, want));
-  const installed = await readInstalled(dir);
-  const installedJava = installed && path.join(dir, installed.java);
-  let build: JavaBuild | undefined;
-  try {
-    build = await findBuild(vendor, want, hostPlatform(), deps);
-  } catch (err) {
-    // offline: the copy on disk still plays
-    if (installedJava && (await javaWorks(installedJava))) return { java: installedJava, release: installed.release };
-    throw err;
-  }
-  if (!build) throw new NoJavaBuild(t('{0} nie ma Javy {1} dla tego komputera.', JAVA_VENDOR_NAMES[vendor], want));
-  if (installedJava && installed.sha256 === build.sha256 && (await javaWorks(installedJava))) return { java: installedJava, release: installed.release };
-
-  await fs.mkdir(dir, { recursive: true });
-  const id = randomBytes(4).toString('hex');
-  const archive = path.join(dir, `download-${id}.${build.archive}`);
-  const staging = path.join(dir, `unpack-${id}`);
-  const folder = build.release.replace(/[^\w.+-]/g, '_');
-  const target = path.join(dir, folder);
-  try {
-    await downloadChecked(build, archive, onProgress);
-    await unpack(archive, staging, build.archive);
-    const found = await findJavaIn(staging);
-    if (!found) throw new Error(t('W pobranym archiwum nie ma Javy.'));
-    await fs.rm(target, { recursive: true, force: true });
-    await fs.rename(staging, target);
-    const java = path.join(target, path.relative(staging, found));
-    if (!(await javaWorks(java))) throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', build.release, dir));
-    await fs.writeFile(path.join(dir, MARKER), JSON.stringify({ release: build.release, sha256: build.sha256, java: path.relative(dir, java) } satisfies Installed, null, 2));
-    // older releases of the same Java go (one still used by a running game stays until next time)
-    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
-      if (e.isDirectory() && e.name !== folder) await fs.rm(path.join(dir, e.name), { recursive: true, force: true }).catch(() => {});
+  // two games started at once share one download instead of unpacking into the same folder together
+  return oneInstallAt(dir, async () => {
+    const installed = await readInstalled(dir);
+    const installedJava = installed && path.join(dir, installed.java);
+    let build: JavaBuild | undefined;
+    try {
+      build = await findBuild(vendor, want, hostPlatform(), deps);
+    } catch (err) {
+      // offline: the copy on disk still plays
+      if (installedJava && (await javaWorks(installedJava))) return { java: installedJava, release: installed.release };
+      throw err;
     }
-    return { java, release: build.release };
-  } finally {
-    await fs.rm(archive, { force: true }).catch(() => {});
-    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
-  }
+    if (!build) throw new NoJavaBuild(t('{0} nie ma Javy {1} dla tego komputera.', JAVA_VENDOR_NAMES[vendor], want));
+    if (installedJava && installed.sha256 === build.sha256 && (await javaWorks(installedJava))) return { java: installedJava, release: installed.release };
+
+    await fs.mkdir(dir, { recursive: true });
+    const id = randomBytes(4).toString('hex');
+    const archive = path.join(dir, `download-${id}.${build.archive}`);
+    const staging = path.join(dir, `unpack-${id}`);
+    const folder = build.release.replace(/[^\w.+-]/g, '_');
+    const target = path.join(dir, folder);
+    try {
+      await downloadChecked(build, archive, onProgress);
+      await unpack(archive, staging, build.archive);
+      const found = await findJavaIn(staging);
+      if (!found) throw new Error(t('W pobranym archiwum nie ma Javy.'));
+      await fs.rm(target, { recursive: true, force: true });
+      await fs.rename(staging, target);
+      const java = path.join(target, path.relative(staging, found));
+      if (!(await javaWorks(java))) throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', build.release, dir));
+      await fs.writeFile(path.join(dir, MARKER), JSON.stringify({ release: build.release, sha256: build.sha256, java: path.relative(dir, java) } satisfies Installed, null, 2));
+      // older releases of the same Java go (one still used by a running game stays until next time)
+      for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+        if (e.isDirectory() && e.name !== folder) await fs.rm(path.join(dir, e.name), { recursive: true, force: true }).catch(() => {});
+      }
+      return { java, release: build.release };
+    } finally {
+      await fs.rm(archive, { force: true }).catch(() => {});
+      await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    }
+  });
 }
 
 // ---------- choosing at launch ----------

@@ -23,8 +23,6 @@ export interface ClothingBox {
   inflate?: number;
 }
 
-export type GearSlot = 'back' | 'tail';
-
 export interface GearBox {
   from: [number, number, number];
   size: [number, number, number];

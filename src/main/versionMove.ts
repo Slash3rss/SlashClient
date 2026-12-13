@@ -246,37 +246,52 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
   const byName = new Map(files.map((f) => [f.filename, f]));
   const manifest = await readManifest(gameDir);
   const ready = plan.items.filter((i) => i.status === 'ready');
-  let done = 0;
-  const moved: MoveVersion[] = [];
-  for (const item of ready) {
-    opts.onProgress?.(t('Pobieranie nowych wersji modów'), done++, ready.length);
-    const f = byName.get(item.filename);
-    const next = f && target[f.sha1];
-    if (!f || !next) continue;
-    const file = next.files.find((x) => x.primary) ?? next.files[0];
-    if (!file) continue;
-    const filename = path.basename(file.filename);
-    const dest = contentFile(gameDir, 'mod', filename);
-    const old = contentFile(gameDir, 'mod', item.filename);
-    // downloaded aside first: a failed download leaves the old file where it was
-    const tmp = path.join(gameDir, 'mods', `.move-${filename}`);
-    await download([{ url: file.url, dest: tmp, sha1: file.hashes.sha1, size: file.size }]);
-    await fs.rm(old, { force: true });
-    await fs.rm(`${old}.disabled`, { force: true });
-    const on = f.enabled || !!opts.enable?.has(item.filename);
-    await fs.rename(tmp, on ? dest : `${dest}.disabled`);
-    const entry: ManifestEntry = {
-      type: 'mod', filename, projectId: next.project_id.replace(/^cf:/, ''), versionId: next.id, versionNumber: next.version_number,
-      title: item.title, ...(item.iconUrl ? { iconUrl: item.iconUrl } : {}), ...(next.source ? { source: next.source } : {}),
-    };
-    const at = manifest.findIndex((m) => m.type === 'mod' && (m.filename === item.filename || projectKey(m) === next.project_id));
-    // a library pulled in as a dependency stays one in the new version
-    if (at >= 0 && manifest[at].dependency !== undefined) entry.dependency = manifest[at].dependency;
-    if (at >= 0) manifest[at] = entry;
-    else manifest.push(entry);
-    moved.push(next);
+  // every new version is downloaded aside first: one failed download leaves the profile as it was, not half moved
+  const swaps: { item: MoveItem; f: ModFile; next: MoveVersion; filename: string; tmp: string }[] = [];
+  try {
+    for (const [done, item] of ready.entries()) {
+      opts.onProgress?.(t('Pobieranie nowych wersji modów'), done, ready.length);
+      const f = byName.get(item.filename);
+      const next = f && target[f.sha1];
+      if (!f || !next) continue;
+      const file = next.files.find((x) => x.primary) ?? next.files[0];
+      if (!file) continue;
+      const filename = path.basename(file.filename);
+      const tmp = path.join(gameDir, 'mods', `.move-${filename}`);
+      swaps.push({ item, f, next, filename, tmp });
+      await download([{ url: file.url, dest: tmp, sha1: file.hashes.sha1, size: file.size }]);
+    }
+  } catch (err) {
+    for (const s of swaps) await fs.rm(s.tmp, { force: true }).catch(() => {});
+    throw err;
   }
-  await writeManifest(gameDir, manifest);
+  const moved: MoveVersion[] = [];
+  try {
+    for (const { item, f, next, filename, tmp } of swaps) {
+      const dest = contentFile(gameDir, 'mod', filename);
+      const old = contentFile(gameDir, 'mod', item.filename);
+      await fs.rm(old, { force: true });
+      await fs.rm(`${old}.disabled`, { force: true });
+      const on = f.enabled || !!opts.enable?.has(item.filename);
+      await fs.rename(tmp, on ? dest : `${dest}.disabled`);
+      const entry: ManifestEntry = {
+        type: 'mod', filename, projectId: next.project_id.replace(/^cf:/, ''), versionId: next.id, versionNumber: next.version_number,
+        title: item.title, ...(item.iconUrl ? { iconUrl: item.iconUrl } : {}), ...(next.source ? { source: next.source } : {}),
+      };
+      const at = manifest.findIndex((m) => m.type === 'mod' && (m.filename === item.filename || projectKey(m) === next.project_id));
+      // a library pulled in as a dependency stays one in the new version
+      if (at >= 0 && manifest[at].dependency !== undefined) entry.dependency = manifest[at].dependency;
+      if (at >= 0) manifest[at] = entry;
+      else manifest.push(entry);
+      moved.push(next);
+    }
+  } catch (err) {
+    for (const s of swaps) await fs.rm(s.tmp, { force: true }).catch(() => {});
+    throw new Error(t('Zmiana wersji przerwała się w trakcie podmiany modów ({0}). Przywróć migawkę profilu sprzed zmiany.', (err as Error).message));
+  } finally {
+    // what was swapped so far stays listed, so the list matches the files whatever happened
+    await writeManifest(gameDir, manifest);
+  }
 
   const pending: MoveReport['pending'] = [];
   for (const item of plan.items) {

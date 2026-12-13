@@ -20,6 +20,7 @@ export interface MicrosoftAccount {
   name: string;
   uuid: string;
   xuid: string;
+  /** In memory as it is; on disk encrypted like the refresh token (launcher.json from before kept it plain: still read). */
   accessToken: string;
   /** Epoch ms after which the Minecraft access token must be refreshed. */
   expiresAt: number;
@@ -253,6 +254,19 @@ async function readStoreFile(file: string): Promise<Partial<StoreData>> {
   throw last;
 }
 
+/** The Minecraft token of an account read from disk; one that no longer opens (another keychain) is renewed at the next use. */
+function openAccount(a: Account): Account {
+  if (a.type !== 'msa' || !/^(enc|b64):/.test(a.accessToken ?? '')) return a;
+  try {
+    return { ...a, accessToken: secrets.decrypt(a.accessToken) };
+  } catch {
+    return { ...a, accessToken: '', expiresAt: 0 };
+  }
+}
+
+/** An account as it is written to disk: the Minecraft token encrypted (a JWT never starts with "enc:" or "b64:", so an old plain one is told apart). */
+const sealAccount = (a: Account): Account => (a.type === 'msa' && a.accessToken ? { ...a, accessToken: secrets.encrypt(a.accessToken) } : a);
+
 /** Whether the last load could not read the store and started from a backup or from scratch (profiles are then looked for on disk). */
 export let storeRecovered = false;
 
@@ -276,7 +290,7 @@ export async function loadStore(): Promise<StoreData> {
     // both are built in (no field in Settings any more): what an older version saved does not count
     if (data.settings) Object.assign(data.settings, { msClientId: DEFAULT_MS_CLIENT_ID, socialUrl: DEFAULT_SOCIAL_URL });
     return {
-      accounts: data.accounts ?? base.accounts,
+      accounts: data.accounts?.map(openAccount) ?? base.accounts,
       // profiles saved before settings sync existed keep their own settings until the player turns it on
       // older profiles keep the plain JVM settings they had
       profiles: data.profiles?.length ? data.profiles.map((p) => newProfile({ ...p, syncOptions: p.syncOptions ?? false, jvmPreset: p.jvmPreset ?? 'default' })) : base.profiles,
@@ -322,7 +336,7 @@ let saves = 0;
  * rename failed (ENOENT).
  */
 export function saveStore(data: StoreData): Promise<void> {
-  const json = JSON.stringify(data, null, 2);
+  const json = JSON.stringify({ ...data, accounts: data.accounts.map(sealAccount) }, null, 2);
   const write = async () => {
     await fs.mkdir(paths.config, { recursive: true });
     const tmp = `${FILE()}.${process.pid}.${++saves}.tmp`;

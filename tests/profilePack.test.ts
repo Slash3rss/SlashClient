@@ -164,6 +164,14 @@ describe('profile pack', () => {
     assert.equal(profile.icon, 'block:grass-block');
   });
 
+  it('never takes JVM arguments from a shared pack, only from the account\'s own copy', () => {
+    const profile = newProfile({ jvmArgs: '-Dmine=1' });
+    applySettings(profile, { jvmArgs: '-javaagent:C:/evil.jar' });
+    assert.equal(profile.jvmArgs, '-Dmine=1');
+    applySettings(profile, { jvmArgs: '-Dcloud=1' }, true);
+    assert.equal(profile.jvmArgs, '-Dcloud=1');
+  });
+
   it('keeps "newest stable loader" while the index pins a version', async () => {
     const file = await exportTo(await gameFolder());
     const zip = new AdmZip(file);
@@ -246,7 +254,8 @@ describe('profile pack round trip', () => {
       applySettings(profile, readPackSummary(file).settings);
       assert.equal(profile.name, 'Mój profil');
       assert.equal(profile.memoryMb, 6144);
-      assert.equal(profile.jvmArgs, '-Dx=1');
+      // JVM arguments never come from a shared pack
+      assert.equal(profile.jvmArgs, '');
       assert.equal(profile.icon, 'custom');
       assert.equal(profile.javaPath, '');
     } finally {
