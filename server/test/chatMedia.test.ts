@@ -172,6 +172,18 @@ describe('the Multimedia panel of direct messages', () => {
     alaLive.ws.close();
     bobLive.ws.close();
   });
+
+  it('lets the sender take a picture down after unfriending, not a stranger', async () => {
+    const ala = await login('DmGoneAla');
+    const bob = await login('DmGoneBob');
+    const cyr = await login('DmGoneCyr');
+    await befriend(ala, bob);
+    const a = await sendDirect(ala, bob);
+    assert.equal((await call('DELETE', `/v1/friends/${bob.user.id}`, ala.token)).status, 200);
+    assert.equal((await call('DELETE', `/v1/messages/${ala.user.id}/${a.message}/image`, cyr.token)).status, 404);
+    assert.equal((await call('DELETE', `/v1/messages/${bob.user.id}/${a.message}/image`, ala.token)).status, 200);
+    assert.ok(!existsSync(fileOf(a.image)));
+  });
 });
 
 describe('the Multimedia panel of group and clan chats', () => {

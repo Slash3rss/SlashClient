@@ -39,6 +39,8 @@ interface Ctx {
   limitChanges: (key: string) => void;
   memberView: (c: CommunityRow, m: MemberRow, me: string) => unknown;
   toReaders: (id: string, ch: string, event: unknown) => void;
+  /** Pictures whose message is gone (a deleted channel's) stop counting and being kept. */
+  dropImages: () => void;
 }
 
 type Handler = (req: http.IncomingMessage, params: string[], url: URL) => Promise<unknown> | unknown;
@@ -182,6 +184,7 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
       // those who had it open hear it is gone (then the list comes without it)
       ctx.toReaders(id, ch.id, { type: 'community-channel-delete', community: id, channel: ch.id });
       roles.removeChannel(id, ch.id);
+      ctx.dropImages();
       store.log(id, me, 'channel_delete', '', `#${ch.name}`);
       return done(c, me);
     }],

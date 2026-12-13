@@ -33,6 +33,8 @@ export const MEDIA_LIMITS: MediaLimits = { imageBytes: 10 * 1024 * 1024, clipByt
 export const MEDIA_ID = /^[A-Za-z0-9]{10}$/;
 const MAX_SIDE = 16_384;
 const MAX_FRAMES = 20_000;
+/** Chunks of an AVI read at most: a clip has about one per frame. */
+const MAX_CHUNKS = 200_000;
 
 export type MediaKind = 'image' | 'clip';
 export interface MediaInfo { kind: MediaKind; type: string; ext: string; width: number; height: number; frames: number; durationMs: number; poster?: Buffer }
@@ -83,9 +85,19 @@ export function parseAvi(buf: Buffer): AviClip | undefined {
   if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'AVI ') return undefined;
   const clip: AviClip = { width: 0, height: 0, usPerFrame: 0, handler: '', frames: [] };
   let ok = true;
-  const walk = (start: number, end: number, inMovi: boolean) => {
+  // a file made of tiny or deeply nested chunks stops here instead of stalling the server
+  let budget = MAX_CHUNKS;
+  const walk = (start: number, end: number, inMovi: boolean, depth: number) => {
+    if (depth > 4) {
+      ok = false;
+      return;
+    }
     let at = start;
     while (ok && at + 8 <= end) {
+      if (--budget < 0) {
+        ok = false;
+        return;
+      }
       const id = buf.toString('latin1', at, at + 4);
       const size = buf.readUInt32LE(at + 4);
       const data = at + 8;
@@ -93,7 +105,7 @@ export function parseAvi(buf: Buffer): AviClip | undefined {
       const cut = data + size > end;
       if (id === 'LIST' && size >= 4) {
         const type = buf.toString('latin1', data, data + 4);
-        if (type === 'hdrl' || type === 'strl' || type === 'movi' || type === 'rec ') walk(data + 4, Math.min(data + size, end), inMovi || type === 'movi');
+        if (type === 'hdrl' || type === 'strl' || type === 'movi' || type === 'rec ') walk(data + 4, Math.min(data + size, end), inMovi || type === 'movi', depth + 1);
       } else if (cut) return;
       else if (id === 'avih' && size >= 40) {
         clip.usPerFrame = buf.readUInt32LE(data);
@@ -111,7 +123,7 @@ export function parseAvi(buf: Buffer): AviClip | undefined {
       at = data + size + (size & 1);
     }
   };
-  walk(12, Math.min(buf.length, 8 + buf.readUInt32LE(4)), false);
+  walk(12, Math.min(buf.length, 8 + buf.readUInt32LE(4)), false, 0);
   return ok && clip.frames.length ? clip : undefined;
 }
 

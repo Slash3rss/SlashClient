@@ -969,7 +969,7 @@ export function createApp(cfg: Config) {
   // benchmark results shared from the launcher (/benchmark/<id>)
   const benchmarks = benchmarkShareRoutes({
     sql: db.sql, webDir: cfg.webDir, publicUrl: cfg.publicUrl, days: () => settings.num('benchmarks.days'), clientIp, body,
-    limitShares: limiter('benchmarks.sharesPerMinute'), limitViews: limiter('benchmarks.viewsPerMinute'),
+    limitShares: limiter('benchmarks.sharesPerMinute'), limitViews: limiter('benchmarks.viewsPerMinute'), perHour: () => settings.num('benchmarks.perHour'),
     versioned: (html) => versioned(html, 'text/html'),
     fail: (status, code) => {
       throw new HttpError(status, code);
@@ -1372,6 +1372,8 @@ export function createApp(cfg: Config) {
     phones: phones && { of: (uuid) => phones!.store.of(uuid), remove: (pid) => phones!.store.remove(pid) },
     removeFiles: async (id) => {
       await images.removeOf(id);
+      // the account's community messages went with it, their pictures go now too
+      communities.media.dropDetached();
       await shares.removeOwner(id);
       await tracker.removeOwner(id);
       // screenshots, clips and cloud profiles lost their rows with the account: their files go with the sweep
