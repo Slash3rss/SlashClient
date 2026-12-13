@@ -47,6 +47,10 @@ function launcher(p: Player, k: DeviceKey) {
       return r.body;
     },
     own: () => k, me: () => p.user.id, shares: () => shares, saveShares: (l) => (shares = l), emit: (e) => events.push(e), scrypt: CHEAP,
+    senders: async (user) => {
+      const { keys, past } = (await call('GET', `/v1/keys/${user}`, p.token)).body;
+      return new Set<string>([...keys.map((d: any) => d.pub), ...(past ?? [])]);
+    },
   });
   return { keys, events, shares: () => shares };
 }
@@ -116,6 +120,8 @@ describe('chat keys: a new device gets the history only after a yes on another o
 
     const first = await sendDirect(bob, bobKey, ala, 'stara wiadomość', true);
     const mine = await sendDirect(ala, pc, bob, 'moja odpowiedź');
+    // sealed with a key that is none of Bob's devices (a server slipping it in): never handed over as his
+    await sendDirect(bob, newDeviceKey(), ala, 'podrobiona');
     const made = await call('POST', '/v1/groups', ala.token, { name: 'Ekipa', members: [bob.user.id] });
     const group = made.body.group.id;
     const groupKeys = (await call('GET', `/v1/groups/${group}/keys`, bob.token)).body.keys;
@@ -127,7 +133,7 @@ describe('chat keys: a new device gets the history only after a yes on another o
     assert.equal((await register(ala, laptop, 'macOS · ala-laptop')).status, 200);
     const fresh = launcher(ala, laptop);
     await fresh.keys.refresh();
-    assert.deepEqual(await readDirect(ala, fresh.keys, bob), [undefined, undefined]);
+    assert.deepEqual(await readDirect(ala, fresh.keys, bob), [undefined, undefined, undefined]);
     const listed = fresh.keys.view();
     assert.equal(listed.supported, true);
     assert.deepEqual(listed.devices.map((d) => [d.name, d.handover, d.own]), [['Windows · ALA-PC', 'none', false], ['macOS · ala-laptop', 'pending', true]]);
@@ -153,14 +159,14 @@ describe('chat keys: a new device gets the history only after a yes on another o
     assert.equal((await call('GET', '/v1/chat-keys', ala.token)).body.devices[1].handover, 'done');
 
     await fresh.keys.refresh();
-    assert.deepEqual(await readDirect(ala, fresh.keys, bob), ['stara wiadomość', 'moja odpowiedź']);
+    assert.deepEqual(await readDirect(ala, fresh.keys, bob), ['stara wiadomość', 'moja odpowiedź', undefined]);
     const picture = (await call('GET', `/v1/messages/${bob.user.id}`, ala.token)).body.messages[0].image;
     assert.equal(fresh.keys.open(picture.key, `${bob.user.id}|${ala.user.id}`, { kind: 'm', id: first.id, field: 'image' }), '{"v":1,"secret":"picture key"}');
     assert.equal(fresh.keys.open(groupText, `group:${group}|${bob.user.id}`, { kind: 'g', id: gm.id, field: 'text' }), 'w grupie');
     // a wrap handed over for one message does not open another
     assert.equal(fresh.keys.open(groupText, `group:${group}|${bob.user.id}`, { kind: 'm', id: mine.id, field: 'text' }), undefined);
-    // asked again: nothing left to hand over
-    assert.equal((await call('GET', `/v1/chat-keys/history?for=${laptop.device}`, ala.token)).body.items.length, 0);
+    // asked again: nothing left to hand over but the forged one
+    assert.equal((await call('GET', `/v1/chat-keys/history?for=${laptop.device}`, ala.token)).body.items.length, 1);
 
     // Eve: no wraps for Ala's devices, no wraps of hers on Ala's messages, nothing of Ala's history
     const evil = newDeviceKey();
@@ -227,6 +233,11 @@ describe('chat keys: a new device gets the history only after a yes on another o
     await assert.rejects(old.keys.revoke(pc.device), /bad_request/);
     await old.keys.revoke(stolen.device);
     assert.deepEqual((await call('GET', `/v1/keys/${ula.user.id}`, tom.token)).body.keys.map((k: any) => k.device), [pc.device]);
+    // its key is still known, only to check who sent what it sent before; a replaced key too
+    assert.deepEqual((await call('GET', `/v1/keys/${ula.user.id}`, tom.token)).body.past, [stolen.publicKey]);
+    await register(ula, { ...newDeviceKey(), device: pc.device });
+    assert.deepEqual((await call('GET', '/v1/chat-keys', ula.token)).body.past, [pc.publicKey, stolen.publicKey]);
+    await register(ula, pc);
     assert.equal((await register(ula, stolen)).body.error, 'device_revoked');
     assert.equal((await call('GET', `/v1/chat-keys/wraps?device=${stolen.device}`, ula.token)).status, 404);
     assert.equal(app.db.sql.prepare('SELECT COUNT(*) AS n FROM chat_wraps WHERE device = ?').get(stolen.device)!.n, 0);

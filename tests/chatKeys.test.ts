@@ -111,6 +111,7 @@ describe('who sent an encrypted message', () => {
     const eve = newDeviceKey();
     const keys = new ChatKeys({
       call: async () => { throw new Error('offline'); }, own: () => ala, me: () => 'ala', shares: () => [], saveShares: () => {}, emit: () => {},
+      senders: async () => new Set(),
     });
     const forAla = [{ device: ala.device, pub: ala.publicKey }];
     const bobs = new Set([bob.publicKey]);
@@ -123,5 +124,21 @@ describe('who sent an encrypted message', () => {
     assert.equal(keys.openVerified(encrypt('moja', ala, forAla, 'ala|bob'), 'ala|bob', 'ala', new Set())?.verified, true);
     // not for this launcher: nothing
     assert.equal(keys.openVerified(encrypt('hej', bob, [{ device: eve.device, pub: eve.publicKey }], 'bob|ala'), 'bob|ala', 'bob', bobs), undefined);
+  });
+
+  it('still shows the player\'s own messages from a device removed since as theirs', async () => {
+    const ala = newDeviceKey();
+    const oldPc = newDeviceKey();
+    const state = { devices: [], backup: null, limits: { wrapsPerRequest: 200, historyPerRequest: 200, handoverDays: 30 }, past: [oldPc.publicKey] };
+    const keys = new ChatKeys({
+      call: async (_m, url) => (url === '/v1/chat-keys' ? state : { wraps: [], next: null }) as any,
+      own: () => ala, me: () => 'ala', shares: () => [], saveShares: () => {}, emit: () => {}, senders: async () => new Set(),
+    });
+    const sent = encrypt('z laptopa', oldPc, [{ device: ala.device, pub: ala.publicKey }], 'ala|bob');
+    assert.equal(keys.openVerified(sent, 'ala|bob', 'ala', new Set())?.verified, false);
+    await keys.refresh();
+    assert.equal(keys.openVerified(sent, 'ala|bob', 'ala', new Set())?.verified, true);
+    // a past key of the player's says nothing about a friend's message
+    assert.equal(keys.openVerified(encrypt('hej', oldPc, [{ device: ala.device, pub: ala.publicKey }], 'bob|ala'), 'bob|ala', 'bob', new Set())?.verified, false);
   });
 });

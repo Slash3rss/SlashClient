@@ -1,8 +1,8 @@
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { finished, pipeline } from 'node:stream/promises';
 import yauzl from 'yauzl';
 import yazl from 'yazl';
 import { readNbt } from './nbt';
@@ -82,31 +82,49 @@ export async function backupWorld(gameDir: string, folder: string): Promise<Back
   const src = path.join(gameDir, 'saves', world);
   const dir = path.join(gameDir, 'backups');
   await fs.mkdir(dir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-  const file = path.join(dir, `${world}_${stamp}.zip`);
+  // Two backups in the same second get the next free second instead of overwriting each other;
+  // the name is reserved with an empty file so a backup running alongside cannot take it too.
+  let file = '';
+  for (let n = 0; !file; n++) {
+    const stamp = new Date(Date.now() + n * 1000).toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    const name = path.join(dir, `${world}_${stamp}.zip`);
+    await fs.writeFile(name, '', { flag: 'wx' }).then(() => (file = name), (e) => { if (e.code !== 'EEXIST') throw e; });
+  }
   // Written under a name the backup list ignores and renamed only when complete, so a failed backup never looks valid.
   const part = `${file}.part`;
   // Streamed file by file (yazl switches to ZIP64 by itself), so worlds over 4 GB work without loading them into memory.
   const zip = new yazl.ZipFile();
-  const written = pipeline(zip.outputStream, createWriteStream(part));
+  const out = zip.outputStream as Readable;
+  // any zip error ends the output, so the pipeline below fails instead of hanging
+  zip.on('error', (e: Error) => out.destroy(e));
+  const written = pipeline(out, createWriteStream(part));
+  written.catch(() => {}); // awaited below; this only keeps an early failure from counting as unhandled
+  let stream: Readable | undefined;
   try {
     for (const entry of await fs.readdir(src, { recursive: true, withFileTypes: true })) {
       const rel = path.relative(src, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
       if (entry.isDirectory()) zip.addEmptyDirectory(`${world}/${rel}`);
       // session.lock is held open by a running game and isn't needed in a backup
       else if (entry.isFile() && entry.name !== 'session.lock') {
-        const full = path.join(entry.parentPath, entry.name);
+        // A running game swaps files like level.dat_old while saving: one gone since the listing is simply left out.
+        const handle = await fs.open(path.join(entry.parentPath, entry.name)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+        if (!handle) continue;
+        stream = handle.createReadStream();
         // no fixed size: a running game may still be writing a region file, which must not fail the backup
-        zip.addReadStreamLazy(`${world}/${rel}`, (cb) => cb(null, createReadStream(full)));
+        zip.addReadStream(stream, `${world}/${rel}`);
+        // one file open at a time; a read error (or a failed zip) lands in the catch below
+        await Promise.race([finished(stream), written]);
       }
     }
     zip.end();
     await written;
     await fs.rename(part, file);
   } catch (e) {
-    (zip.outputStream as Readable).destroy();
+    stream?.destroy();
+    out.destroy();
     await written.catch(() => {});
     await fs.rm(part, { force: true });
+    await fs.rm(file, { force: true });
     throw e;
   }
   const { size } = await fs.stat(file);
@@ -142,7 +160,8 @@ export async function restoreBackup(gameDir: string, backupName: string): Promis
     await fs.mkdir(saves, { recursive: true });
     await fs.rename(tmp, path.join(saves, target));
   } catch (e) {
-    await fs.rm(tmp, { recursive: true, force: true });
+    // a cleanup failure (e.g. a file still busy on Windows) must not hide why the restore failed
+    await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
     throw e;
   }
   return target;
