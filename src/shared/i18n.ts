@@ -804,6 +804,7 @@ const EN: Record<string, string> = {
   'Brak wersji dla Minecraft {0}{1}.': 'No version for Minecraft {0}{1}.',
   'Nieprawidłowa nazwa pliku': 'Invalid file name',
   'Niebezpieczna ścieżka w modpacku: {0}': 'Unsafe path in modpack: {0}',
+  'Niebezpieczna ścieżka w kopii zapasowej: {0}': 'Unsafe path in backup: {0}',
   'To nie jest modpack Modrinth (.mrpack).': 'This is not a Modrinth modpack (.mrpack).',
   'Brak adresu pobierania dla {0}': 'No download URL for {0}',
   'Ten modpack nie ma pliku .mrpack.': 'This modpack has no .mrpack file.',
