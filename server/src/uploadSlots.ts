@@ -5,11 +5,11 @@ import type http from 'node:http';
  * sending many at once could fill the server's memory. Past `max` the upload is turned away (429 'rate_limited',
  * which every launcher and the page already explain as "wait a moment") before a byte of it is read.
  */
-export function uploadSlots(max: number, fail: (status: number, code: string) => never) {
+export function uploadSlots(max: number | (() => number), fail: (status: number, code: string) => never) {
   const reading = new Map<string, number>();
   return async <T>(owner: string, req: http.IncomingMessage, read: () => Promise<T>): Promise<T> => {
     const n = reading.get(owner) ?? 0;
-    if (n >= max) {
+    if (n >= (typeof max === 'function' ? max() : max)) {
       req.resume();
       fail(429, 'rate_limited');
     }
@@ -23,3 +23,5 @@ export function uploadSlots(max: number, fail: (status: number, code: string) =>
     }
   };
 }
+
+export type UploadSlot = ReturnType<typeof uploadSlots>;

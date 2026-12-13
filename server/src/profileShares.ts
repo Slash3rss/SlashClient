@@ -5,7 +5,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import type { Db, ProfileShare } from './db.ts';
 import { withDefaults } from './settings.ts';
-import { uploadSlots } from './uploadSlots.ts';
+import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
 
 /**
  * Profiles shared by code. A signed-in player uploads a profile exported by the launcher (a
@@ -86,6 +86,8 @@ export interface ShareContext {
   /** Throw (429) when this caller did it too often lately. */
   limitUploads: (key: string) => void;
   limitDownloads: (key: string) => void;
+  /** The server's one count of uploads read at once per account (app.ts); its own of two when missing (tests). */
+  uploadSlot?: UploadSlot;
   fail: (status: number, code: string) => never;
 }
 
@@ -102,8 +104,8 @@ export function profileShareRoutes(ctx: ShareContext) {
   /** What the owner's list and the importing player see (the owner's id stays here). */
   const view = ({ owner: _owner, ...s }: ProfileShare) => s;
 
-  /** Two uploads of an account read at once at most (uploadSlots.ts). */
-  const slot = uploadSlots(2, ctx.fail);
+  /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
+  const slot = ctx.uploadSlot ?? uploadSlots(2, ctx.fail);
 
   /** The upload, up to the limit; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readPack(req: http.IncomingMessage): Promise<Buffer> {

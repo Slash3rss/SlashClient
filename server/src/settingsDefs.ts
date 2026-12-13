@@ -107,6 +107,7 @@ export const SETTING_DEFS: SettingDef[] = [
     bytes('media.quotaBytes', 'Miejsce na gracza', 'Space per player', MEDIA_LIMITS.quotaBytes, 'Wszystkie zrzuty i klipy jednego gracza razem (wspierający: razy mnożnik).', 1 * MB, 1024 * 1024 * MB),
     rate('media.uploadsPerMinute', 'Wysyłanie zrzutów i klipów na minutę', 'Uploads per minute', 6, 'Na konto.'),
     rate('media.viewsPerMinute', 'Otwarcia linków na minutę', 'Link views per minute', 60, 'Na adres IP.'),
+    { key: 'media.uploadsAtOnce', label: 'Wysyłki naraz na konto', labelEn: 'Uploads at once per account', description: 'Ile plików jedno konto może wysyłać jednocześnie (zrzuty, klipy, profile w chmurze, udostępniane paczki i zdjęcia w czatach razem); każdy czeka w pamięci serwera, aż dojdzie w całości.', type: 'int', default: 2, min: 1, max: 20 },
     bytes('chatImages.maxBytes', 'Największe zdjęcie w czacie', 'Largest chat picture', IMAGE_LIMITS.maxBytes, 'Zaszyfrowane zdjęcie w wiadomości.', 64 * 1024, 50 * MB),
     { key: 'chatImages.perDay', label: 'Zdjęć w czacie dziennie', labelEn: 'Chat pictures a day', description: 'Na konto.', type: 'int', default: IMAGE_LIMITS.perDay, min: 1, max: 10_000 },
     bytes('chatImages.bytesPerDay', 'Rozmiar zdjęć w czacie dziennie', 'Chat pictures\' size a day', IMAGE_LIMITS.bytesPerDay, 'Na konto.', 1 * MB, 100 * 1024 * MB),

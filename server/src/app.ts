@@ -27,6 +27,7 @@ import { createCurseForge } from './curseforge.ts';
 import { createGifs, gifRoutes } from './gifs.ts';
 import { profileShareRoutes, type ShareLimits } from './profileShares.ts';
 import { profileCloudRoutes, type CloudLimits } from './profileCloud.ts';
+import { uploadSlots } from './uploadSlots.ts';
 import { createAchievements, serverKey, TICK_MS } from './achievements.ts';
 import { ActivityTracker, createAdminStats } from './adminStats.ts';
 import { achievementsAdminRoutes } from './achievementsAdmin.ts';
@@ -991,10 +992,15 @@ export function createApp(cfg: Config) {
     },
   });
 
+  // one count for every kind of upload, so an account cannot read more at once by mixing them (uploadSlots.ts)
+  const uploadSlot = uploadSlots(() => settings.num('media.uploadsAtOnce'), (status, code) => {
+    throw new HttpError(status, code);
+  });
+
   const shares = profileShareRoutes({
     db, authed, clientIp, dir: cfg.sharesDir ?? path.join(path.dirname(cfg.dbFile), 'profiles'),
     limits: liveSettings(settings, { maxBytes: 'shares.maxBytes', days: 'shares.days', maxActive: 'shares.maxActive', quotaBytes: 'shares.quotaBytes' }),
-    limitUploads: limiter('shares.uploadsPerMinute'), limitDownloads: limiter('shares.downloadsPerMinute'),
+    limitUploads: limiter('shares.uploadsPerMinute'), limitDownloads: limiter('shares.downloadsPerMinute'), uploadSlot,
     fail: (status, code) => {
       throw new HttpError(status, code);
     },
@@ -1013,7 +1019,7 @@ export function createApp(cfg: Config) {
   const media = mediaRoutes({
     sql: db.sql, storage, webDir: cfg.webDir, publicUrl: cfg.publicUrl, limitFactor: (u) => support.limitFactor(u),
     limits: liveSettings(settings, { imageBytes: 'media.imageBytes', clipBytes: 'media.clipBytes', days: 'media.days', maxActive: 'media.maxActive', quotaBytes: 'media.quotaBytes' }),
-    authed, isAdmin, clientIp, limitUploads: limiter('media.uploadsPerMinute'), limitViews: limiter('media.viewsPerMinute'),
+    authed, isAdmin, clientIp, limitUploads: limiter('media.uploadsPerMinute'), limitViews: limiter('media.viewsPerMinute'), uploadSlot,
     audit: (who, action, target, detail) => db.log(who, action, target, detail),
     versioned: (html) => versioned(html, 'text/html'),
     fail: (status, code) => {
@@ -1025,7 +1031,7 @@ export function createApp(cfg: Config) {
   const cloud = profileCloudRoutes({
     sql: db.sql, authed, storage, limitFactor: (u) => support.limitFactor(u),
     limits: liveSettings(settings, { maxBytes: 'cloud.maxBytes', maxProfiles: 'cloud.maxProfiles', quotaBytes: 'cloud.quotaBytes' }),
-    limitUploads: limiter('cloud.uploadsPerMinute'), limitDownloads: limiter('cloud.downloadsPerMinute'),
+    limitUploads: limiter('cloud.uploadsPerMinute'), limitDownloads: limiter('cloud.downloadsPerMinute'), uploadSlot,
     fail: (status, code) => {
       throw new HttpError(status, code);
     },
@@ -1195,7 +1201,7 @@ export function createApp(cfg: Config) {
       dir: cfg.communityImagesDir ?? path.join(path.dirname(cfg.dbFile), 'community-images'),
       limits: liveSettings(settings, { imageBytes: 'communities.imageBytes', imagesPerDay: 'communities.imagesPerDay', imageDays: 'communities.imageDays' }),
       limitUploads: limiter('chatImages.uploadsPerMinute'), limitDownloads: limiter('chatImages.downloadsPerMinute'),
-      overrides: mediaOverrides, chatLimits: () => globalLimits((k) => settings.get(k), 'community'),
+      overrides: mediaOverrides, chatLimits: () => globalLimits((k) => settings.get(k), 'community'), uploadSlot,
     },
     fail: (status, code, retryAfter) => {
       throw new HttpError(status, code, retryAfter);
@@ -1233,7 +1239,7 @@ export function createApp(cfg: Config) {
     sql: db.sql, authed, areFriends: (a, b) => db.areFriends(a, b), isGroupMember: (group, uuid) => groups.store.isMember(group, uuid), dir: cfg.imagesDir ?? path.join(path.dirname(cfg.dbFile), 'chat-images'),
     limits: Object.assign(liveSettings(settings, { maxBytes: 'chatImages.maxBytes', perDay: 'chatImages.perDay', bytesPerDay: 'chatImages.bytesPerDay', days: 'chatImages.days' }),
       cfg.imageLimits?.orphanMs !== undefined ? { orphanMs: cfg.imageLimits.orphanMs } : {}),
-    limitUploads: limiter('chatImages.uploadsPerMinute'), limitDownloads: limiter('chatImages.downloadsPerMinute'), limitBurst, body,
+    limitUploads: limiter('chatImages.uploadsPerMinute'), limitDownloads: limiter('chatImages.downloadsPerMinute'), limitBurst, body, uploadSlot,
     // the Multimedia panel and the shared chats' limits (0.9.36+): a clan's chat has the clans' limits
     overrides: mediaOverrides,
     groupLimits: (group) => {

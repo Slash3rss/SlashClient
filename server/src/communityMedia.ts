@@ -5,7 +5,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { withDefaults } from './settings.ts';
-import { uploadSlots } from './uploadSlots.ts';
+import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
 import { cleanOverrides, effective, type ChatMediaLimits, type LimitsView, type OverrideStore } from './chatMediaLimits.ts';
 
 /**
@@ -379,6 +379,8 @@ export interface MediaContext {
   limits?: Partial<CommunityMediaLimits>;
   authed: (req: http.IncomingMessage) => string;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
+  /** The server's one count of uploads read at once per account (app.ts); its own of two when missing (tests). */
+  uploadSlot?: UploadSlot;
   fail: (status: number, code: string, retryAfter?: number) => never;
   /** My membership (404 when not a member), and the channel if `me` may read it (404 otherwise). */
   reader: (community: string, channel: string, me: string) => { role: Role; mutedUntil: number };
@@ -417,8 +419,8 @@ export function createCommunityMedia(ctx: MediaContext) {
   const fileOf = (id: string) => path.join(ctx.dir, `${id}.jpg`);
   const route = (p: string) => new RegExp(`^/v1/communities/${ID}/channels/${ID}${p}$`);
 
-  /** Two uploads of an account read at once at most (uploadSlots.ts). */
-  const slot = uploadSlots(2, fail);
+  /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
+  const slot = ctx.uploadSlot ?? uploadSlots(2, fail);
 
   async function readBody(req: http.IncomingMessage, limit?: number): Promise<Buffer> {
     const max = Math.min(L.imageBytes, limit ?? Infinity);

@@ -12,6 +12,7 @@ import {
 } from './communityStore.ts';
 import { CommunityRoleStore, LOG_GROUPS, allowed, allowedOn, canPost, canRead, permissionsOf, type Actor } from './communityRoles.ts';
 import { communityManageRoutes } from './communityManage.ts';
+import type { UploadSlot } from './uploadSlots.ts';
 
 /**
  * Communities ("Społeczności"): big groups of players with roles, a directory of the public ones,
@@ -90,6 +91,8 @@ interface Deps {
     dir: string; limits?: Partial<CommunityMediaLimits>; limitUploads: (key: string) => void; limitDownloads: (key: string) => void; limitVotes?: (key: string) => void;
     /** The panel's limits of community chats and the communities' own lower ones (chatMediaLimits.ts, 0.9.36+). */
     chatLimits?: () => ChatMediaLimits; overrides?: OverrideStore;
+    /** The server's one count of uploads read at once per account (uploadSlots.ts). */
+    uploadSlot?: UploadSlot;
   };
 }
 
@@ -115,7 +118,7 @@ export function createCommunities(deps: Deps) {
   // pictures and polls in the chat (communityMedia.ts); its functions below are hoisted
   const media = createCommunityMedia({
     sql: db.sql, dir: deps.media.dir, limits: deps.media.limits, authed, body, fail,
-    limitUploads: deps.media.limitUploads, limitDownloads: deps.media.limitDownloads, limitVotes: deps.media.limitVotes ?? deps.limitReactions,
+    limitUploads: deps.media.limitUploads, limitDownloads: deps.media.limitDownloads, uploadSlot: deps.media.uploadSlot, limitVotes: deps.media.limitVotes ?? deps.limitReactions,
     reader: (id, ch, me) => {
       const { m } = membership(id, me);
       const channel = store.channel(id, ch);
