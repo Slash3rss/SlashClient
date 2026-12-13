@@ -1020,6 +1020,7 @@ export function supportRoutes(ctx: SupportContext) {
     limit: ctx.limitRefunds ?? ctx.limitCheckout, audit: ctx.audit, notify: ctx.notify ?? (() => {}), handleOf, changed: ctx.changed, fail,
     stripe: (mode) => providerClient('stripe', mode, () => stripeOf(mode)), paypal: (mode) => providerClient('paypal', mode, () => paypalOf(mode)),
     takeBack: (p) => takeBack(p, 'refunded'), windowDays: ctx.refundWindowDays, perDay: ctx.refundsPerDay,
+    refundedPart: (id) => info.get(id).refundedAmount,
   });
   routes.push(...refunds.routes);
   // the player's payment history (history.ts)
