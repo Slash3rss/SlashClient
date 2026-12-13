@@ -2023,13 +2023,14 @@ export function createApp(cfg: Config) {
     // the author changes their text within EDIT_WINDOW_MS, encrypted again like a new one (not pictures, invites or waypoints)
     ['POST', /^\/v1\/messages\/([\w-]+)\/(\d{1,15})\/edit$/, async (req, [other, raw]) => {
       const me = authed(req);
+      // read first: a slow request must not edit with a friendship that ended meanwhile
+      const { text } = await body(req);
       friendOrThrow(me, other);
       limitEdits(me);
       const old = db.messageBetween(me, other, Number(raw));
       if (!old) throw new HttpError(404, 'not_found');
       const refusal = editRefusal(old, me, !!old.invite || !!old.waypoint || images.has(old.id), Date.now(), editWindowMs());
       if (refusal) throw new HttpError(...refusal);
-      const { text } = await body(req);
       if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'empty');
       const encrypted = text.startsWith('e2e1:');
       if (text.length > (encrypted ? MAX_ENCRYPTED : MAX_MESSAGE)) throw new HttpError(400, 'too_long');

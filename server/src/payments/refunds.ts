@@ -141,6 +141,8 @@ export interface RefundDeps {
   /** The admin panel's settings, read when used: the window in days (never under 14) and requests a day. */
   windowDays?: () => number;
   perDay?: () => number;
+  /** How much of the payment the provider already gave back (a partial refund made in its dashboard). */
+  refundedPart?: (paymentId: string) => number;
 }
 
 type Handler = (req: http.IncomingMessage, params: string[], url: URL) => Promise<unknown> | unknown;
@@ -156,6 +158,8 @@ export function refundRoutes(d: RefundDeps) {
   /** Why the player cannot ask for this payment's refund on their own; '' when they can. */
   function blocked(p: Payment): string {
     if (p.mode !== 'live' || p.status !== 'paid' || p.refundedAt || !p.intent || (p.provider !== 'stripe' && p.provider !== 'paypal')) return 'not_refundable';
+    // partly given back already: asking for the whole of it again would be refused by the provider
+    if ((d.refundedPart?.(p.id) ?? 0) > 0) return 'not_refundable';
     if (!p.paidAt || d.now() - p.paidAt > windowMsOf()) return 'window_passed';
     return '';
   }

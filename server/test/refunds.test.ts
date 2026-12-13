@@ -376,9 +376,11 @@ describe('the admin\'s queue', () => {
 
   it('keeps the perks after a partial refund and takes them back once all of it is refunded', async () => {
     const pia = await login('Partial');
-    const { intent } = await paidStripe(pia.token);
+    const { intent, payment: paid } = await paidStripe(pia.token);
     await sendStripe(refunded(intent, { refunded: false, amount_refunded: 500 }));
     assert.equal((await mine(pia.token)).supporter.tier, 'supporter');
+    // partly given back already: the player cannot ask for all of it again
+    assert.equal((await ask(pia.token, paid)).body.error, 'not_refundable');
     await sendStripe(refunded(intent, { amount_refunded: 1500 }));
     assert.equal((await mine(pia.token)).supporter, null);
 
