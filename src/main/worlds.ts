@@ -1,6 +1,10 @@
-import AdmZip from 'adm-zip';
+import { createReadStream, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import yauzl from 'yauzl';
+import yazl from 'yazl';
 import { readNbt } from './nbt';
 import { t } from '../shared/i18n';
 
@@ -74,17 +78,39 @@ export async function listWorlds(gameDir: string): Promise<WorldInfo[]> {
 }
 
 export async function backupWorld(gameDir: string, folder: string): Promise<Backup> {
-  const src = path.join(gameDir, 'saves', plainName(folder));
+  const world = plainName(folder);
+  const src = path.join(gameDir, 'saves', world);
   const dir = path.join(gameDir, 'backups');
   await fs.mkdir(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-  const file = path.join(dir, `${folder}_${stamp}.zip`);
-  const zip = new AdmZip();
-  // session.lock is held open by a running game and isn't needed in a backup
-  await zip.addLocalFolderPromise(src, { zipPath: folder, filter: (p) => !/session\.lock$/.test(p) });
-  await zip.writeZipPromise(file);
+  const file = path.join(dir, `${world}_${stamp}.zip`);
+  // Written under a name the backup list ignores and renamed only when complete, so a failed backup never looks valid.
+  const part = `${file}.part`;
+  // Streamed file by file (yazl switches to ZIP64 by itself), so worlds over 4 GB work without loading them into memory.
+  const zip = new yazl.ZipFile();
+  const written = pipeline(zip.outputStream, createWriteStream(part));
+  try {
+    for (const entry of await fs.readdir(src, { recursive: true, withFileTypes: true })) {
+      const rel = path.relative(src, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
+      if (entry.isDirectory()) zip.addEmptyDirectory(`${world}/${rel}`);
+      // session.lock is held open by a running game and isn't needed in a backup
+      else if (entry.isFile() && entry.name !== 'session.lock') {
+        const full = path.join(entry.parentPath, entry.name);
+        // no fixed size: a running game may still be writing a region file, which must not fail the backup
+        zip.addReadStreamLazy(`${world}/${rel}`, (cb) => cb(null, createReadStream(full)));
+      }
+    }
+    zip.end();
+    await written;
+    await fs.rename(part, file);
+  } catch (e) {
+    (zip.outputStream as Readable).destroy();
+    await written.catch(() => {});
+    await fs.rm(part, { force: true });
+    throw e;
+  }
   const { size } = await fs.stat(file);
-  return { file, world: folder, createdAt: Date.now(), sizeBytes: size };
+  return { file, world, createdAt: Date.now(), sizeBytes: size };
 }
 
 export async function listBackups(gameDir: string): Promise<Backup[]> {
@@ -102,24 +128,55 @@ export async function listBackups(gameDir: string): Promise<Backup[]> {
 /** Restores a backup next to the original world (never overwrites) and returns the new folder name. */
 export async function restoreBackup(gameDir: string, backupName: string): Promise<string> {
   const file = path.join(gameDir, 'backups', plainName(backupName));
-  const zip = new AdmZip(file);
   const saves = path.join(gameDir, 'saves');
   const stamp = backupName.match(/_(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-\d{2}\.zip$/);
   const world = backupName.replace(/_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.zip$/, '').replace(/\.zip$/, '');
   const base = stamp ? `${world} (kopia ${stamp[3]}.${stamp[2]} ${stamp[4]}.${stamp[5]})` : `${world} (kopia)`;
   let target = base;
   for (let i = 2; await fs.access(path.join(saves, target)).then(() => true, () => false); i++) target = `${base} ${i}`;
-  const dest = path.join(saves, target);
-  for (const entry of zip.getEntries()) {
-    if (entry.isDirectory) continue;
-    // drop the top-level world folder from the zip path and refuse anything escaping dest
-    const rel = entry.entryName.split('/').slice(1).join('/');
-    const out = path.resolve(dest, rel);
-    if (!rel || !out.startsWith(dest + path.sep)) continue;
-    await fs.mkdir(path.dirname(out), { recursive: true });
-    await fs.writeFile(out, entry.getData());
+  // Unpacked into a hidden folder next to the backups first and moved into saves only when complete,
+  // so a failed restore never leaves a half-copied world for the player to open.
+  const tmp = await fs.mkdtemp(path.join(gameDir, 'backups', '.restore-'));
+  try {
+    await unzipTo(file, tmp);
+    await fs.mkdir(saves, { recursive: true });
+    await fs.rename(tmp, path.join(saves, target));
+  } catch (e) {
+    await fs.rm(tmp, { recursive: true, force: true });
+    throw e;
   }
   return target;
+}
+
+/** Streams a world backup into dest, one entry at a time (ZIP64 included), without its top-level folder. */
+async function unzipTo(file: string, dest: string): Promise<void> {
+  const zip = await new Promise<yauzl.ZipFile>((ok, fail) => yauzl.open(file, { lazyEntries: true }, (e, z) => (e ? fail(e) : ok(z))));
+  try {
+    await new Promise<void>((ok, fail) => {
+      zip.on('error', fail);
+      zip.on('end', ok);
+      zip.on('entry', (entry: yauzl.Entry) => {
+        // drop the top-level world folder from the zip path and refuse anything escaping dest
+        const rel = entry.fileName.split('/').slice(1).join('/');
+        const out = path.resolve(dest, rel);
+        if (rel && !out.startsWith(dest + path.sep)) return fail(new Error(t('Niebezpieczna ścieżka w kopii zapasowej: {0}', entry.fileName)));
+        if (!rel || entry.fileName.endsWith('/')) {
+          if (rel) fs.mkdir(out, { recursive: true }).then(() => zip.readEntry(), fail);
+          else zip.readEntry();
+          return;
+        }
+        zip.openReadStream(entry, (e, stream) => {
+          if (e) return fail(e);
+          fs.mkdir(path.dirname(out), { recursive: true })
+            .then(() => pipeline(stream, createWriteStream(out)))
+            .then(() => zip.readEntry(), fail);
+        });
+      });
+      zip.readEntry();
+    });
+  } finally {
+    zip.close();
+  }
 }
 
 export async function deleteFile(gameDir: string, folder: 'backups' | 'screenshots' | 'clips', name: string): Promise<void> {
