@@ -208,6 +208,7 @@ public final class SkyShaman {
 				if (Files.exists(FILE)) data = GSON.fromJson(Files.readString(FILE), Data.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp shamanism: {}", e.toString());
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			if (data == null) data = new Data();
 			if (data.recipes == null) data.recipes = new LinkedHashMap<>();

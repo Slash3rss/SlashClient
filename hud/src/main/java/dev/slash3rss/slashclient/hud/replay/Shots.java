@@ -53,15 +53,9 @@ public final class Shots {
 			NativeImage image;
 			int w, h;
 			try {
-				BufferedImage full;
-				try (InputStream in = Files.newInputStream(newest.toPath())) {
-					full = ImageIO.read(in);
-				}
-				if (full == null) throw new java.io.IOException("not a picture");
-				int step = Math.max(1, full.getWidth() / THUMB_W);
-				w = Math.max(1, full.getWidth() / step);
-				h = Math.max(1, full.getHeight() / step);
-				image = shrink(full, step, w, h);
+				image = thumbnail(newest.toPath());
+				w = image.getWidth();
+				h = image.getHeight();
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: screenshot preview: {}", e.toString());
 				return;
@@ -79,6 +73,17 @@ public final class Shots {
 				}
 			});
 		});
+	}
+
+	/** A picture file read and shrunk to about THUMB_W wide (off the game's thread: a 4K one is slow to read). */
+	public static NativeImage thumbnail(java.nio.file.Path file) throws java.io.IOException {
+		BufferedImage full;
+		try (InputStream in = Files.newInputStream(file)) {
+			full = ImageIO.read(in);
+		}
+		if (full == null) throw new java.io.IOException("not a picture");
+		int step = Math.max(1, full.getWidth() / THUMB_W);
+		return shrink(full, step, Math.max(1, full.getWidth() / step), Math.max(1, full.getHeight() / step));
 	}
 
 	/** The picture `step` times smaller, each pixel the average of a `step` by `step` square. */

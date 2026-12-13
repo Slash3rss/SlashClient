@@ -192,9 +192,9 @@ public abstract class WikiSource {
 			try {
 				HttpRequest req = HttpRequest.newBuilder(URI.create(URL + path + "/image/" + id)).timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + KEY).GET().build();
 				HttpResponse<InputStream> res = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
-				if (res.statusCode() != 200) return;
 				NativeImage img;
 				try (InputStream in = res.body()) {
+					if (res.statusCode() != 200) throw new java.io.IOException("HTTP " + res.statusCode());
 					img = NativeImage.read(in);
 				}
 				mc.execute(() -> {
@@ -208,8 +208,14 @@ public abstract class WikiSource {
 						loading.remove(oldest);
 					}
 				});
-			} catch (Exception ignored) {
-				// no picture: the article shows its place empty
+			} catch (Exception e) {
+				// no picture: the article shows its place empty, and it is asked for again in a while (not every frame)
+				try {
+					Thread.sleep(30_000);
+				} catch (InterruptedException ignored) {
+					// asked again right away then
+				}
+				mc.execute(() -> loading.remove(id));
 			}
 		});
 		return null;

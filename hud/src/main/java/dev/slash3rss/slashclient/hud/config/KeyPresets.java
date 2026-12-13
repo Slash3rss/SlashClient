@@ -53,6 +53,7 @@ public final class KeyPresets {
 				if (Files.exists(FILE)) saved = GSON.fromJson(Files.readString(FILE), Saved.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("Nie udało się wczytać {}: {}", FILE, e.toString());
+				SafeFiles.keepAside(FILE);
 			}
 			if (saved == null) saved = new Saved();
 			if (saved.presets == null) saved.presets = new ArrayList<>();

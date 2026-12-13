@@ -75,6 +75,7 @@ public final class SharedWaypoints {
 				if (Files.exists(FILE)) read = GSON.fromJson(Files.readString(FILE), new TypeToken<ArrayList<Received>>() {}.getType());
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: received waypoints: {}", e.toString());
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			pending = new CopyOnWriteArrayList<>(read == null ? List.of() : read);
 		}

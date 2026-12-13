@@ -168,7 +168,8 @@ public final class DungeonXp {
 					}
 				}
 			} catch (Exception e) {
-				// an unreadable file: learnt again from the start
+				// an unreadable file: learnt again from the start, the old one kept aside
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 		}
 		return learned;

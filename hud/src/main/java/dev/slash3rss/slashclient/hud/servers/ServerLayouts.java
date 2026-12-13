@@ -78,6 +78,7 @@ public final class ServerLayouts {
 			store = read;
 		} catch (IOException | JsonParseException e) {
 			SlashHud.LOG.warn("Nie udało się wczytać {}: {}", FILE, e.toString());
+			dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 		}
 	}
 

@@ -410,6 +410,7 @@ public final class DungeonRun {
 				}
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: dungeon history: {}", e.toString());
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 		}
 		return history;
