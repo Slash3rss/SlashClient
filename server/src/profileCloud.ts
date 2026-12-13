@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { zipEntryNames } from './profileShares.ts';
 import { addColumn, sendObject, type Storage } from './storage.ts';
 import { withDefaults } from './settings.ts';
+import { uploadSlots } from './uploadSlots.ts';
 
 /**
  * Profiles kept on the player's account, so the same profile works on a second computer. The
@@ -140,6 +141,9 @@ export function profileCloudRoutes(ctx: CloudContext) {
   const view = ({ file: _file, store: _store, ...p }: CloudProfile & { file?: string; store?: string }): CloudProfile => p;
   const idOf = (raw: string) => validCloudId(raw) ?? ctx.fail(404, 'not_found');
 
+  /** Two uploads of an account read at once at most (uploadSlots.ts). */
+  const slot = uploadSlots(2, ctx.fail);
+
   /** The upload, up to the limit; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readPack(req: http.IncomingMessage): Promise<Buffer> {
     if (Number(req.headers['content-length']) > limits.maxBytes) {
@@ -194,7 +198,7 @@ export function profileCloudRoutes(ctx: CloudContext) {
         req.resume();
         ctx.fail(409, 'cloud_limit');
       }
-      const data = await readPack(req);
+      const data = await slot(me, req, () => readPack(req));
       if (!zipEntryNames(data)?.includes('modrinth.index.json')) ctx.fail(400, 'not_a_pack');
       // checked again now that the file is here (reading it took a while): what is saved, and what is being saved
       const now = store.get(me, id);
