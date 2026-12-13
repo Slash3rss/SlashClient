@@ -5,6 +5,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { withDefaults } from './settings.ts';
+import { uploadSlots } from './uploadSlots.ts';
 import { cleanOverrides, effective, type ChatMediaLimits, type LimitsView, type OverrideStore } from './chatMediaLimits.ts';
 
 /**
@@ -416,6 +417,9 @@ export function createCommunityMedia(ctx: MediaContext) {
   const fileOf = (id: string) => path.join(ctx.dir, `${id}.jpg`);
   const route = (p: string) => new RegExp(`^/v1/communities/${ID}/channels/${ID}${p}$`);
 
+  /** Two uploads of an account read at once at most (uploadSlots.ts). */
+  const slot = uploadSlots(2, fail);
+
   async function readBody(req: http.IncomingMessage, limit?: number): Promise<Buffer> {
     const max = Math.min(L.imageBytes, limit ?? Infinity);
     if (Number(req.headers['content-length']) > max) {
@@ -529,7 +533,7 @@ export function createCommunityMedia(ctx: MediaContext) {
         req.resume();
         throw err;
       }
-      const clean = cleanJpeg(await readBody(req, chat?.maxBytes), L.imageSide);
+      const clean = cleanJpeg(await slot(me, req, () => readBody(req, chat?.maxBytes)), L.imageSide);
       if (!clean) fail(400, 'not_an_image');
       if (chat && store.usage(community).bytes + clean!.jpeg.length > chat.quotaBytes) fail(409, 'chat_media_full');
       const id = randomBytes(16).toString('base64url');
