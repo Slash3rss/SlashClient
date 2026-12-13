@@ -87,6 +87,65 @@ describe('worlds', () => {
     // the lock file is left out of backups
     await assert.rejects(fs.access(path.join(dir, 'saves', restored, 'session.lock')));
   });
+
+  it('keeps nested folders through a streamed backup and leaves no half-written files', async () => {
+    const dir = await tmp();
+    const world = path.join(dir, 'saves', 'Deep');
+    await fs.mkdir(path.join(world, 'DIM-1', 'region'), { recursive: true });
+    await fs.mkdir(path.join(world, 'empty'));
+    await fs.writeFile(path.join(world, 'level.dat'), levelDat('Deep', 0));
+    const region = Buffer.alloc(300_000, 7);
+    await fs.writeFile(path.join(world, 'DIM-1', 'region', 'r.0.0.mca'), region);
+    const backup = await backupWorld(dir, 'Deep');
+    assert.deepEqual(await fs.readdir(path.join(dir, 'backups')), [path.basename(backup.file)]);
+    const restored = await restoreBackup(dir, path.basename(backup.file));
+    const copy = path.join(dir, 'saves', restored);
+    assert.deepEqual(await fs.readFile(path.join(copy, 'DIM-1', 'region', 'r.0.0.mca')), region);
+    assert.ok((await fs.stat(path.join(copy, 'empty'))).isDirectory());
+    // the temporary unpack folder is gone
+    assert.deepEqual(await fs.readdir(path.join(dir, 'backups')), [path.basename(backup.file)]);
+    await assert.rejects(backupWorld(dir, '../Deep'), /Nieprawidłowa nazwa/);
+  });
+
+  it('still restores backups made by older launchers', async () => {
+    const dir = await tmp();
+    const world = path.join(dir, 'old', 'Stary');
+    await fs.mkdir(path.join(world, 'data'), { recursive: true });
+    await fs.writeFile(path.join(world, 'level.dat'), levelDat('Stary', 0));
+    await fs.writeFile(path.join(world, 'data', 'raids.dat'), 'raids');
+    // the way the launcher wrote backups before streaming
+    const zip = new AdmZip();
+    await zip.addLocalFolderPromise(world, { zipPath: 'Stary' });
+    await fs.mkdir(path.join(dir, 'backups'));
+    zip.writeZip(path.join(dir, 'backups', 'Stary_2026-01-02-03-04-05.zip'));
+    const restored = await restoreBackup(dir, 'Stary_2026-01-02-03-04-05.zip');
+    assert.equal(restored, 'Stary (kopia 02.01 03.04)');
+    assert.equal(await fs.readFile(path.join(dir, 'saves', restored, 'data', 'raids.dat'), 'utf8'), 'raids');
+  });
+
+  it('refuses a backup with a path escaping the world folder and creates no world', async () => {
+    const dir = await tmp();
+    await fs.mkdir(path.join(dir, 'backups'));
+    // built by hand: zip libraries refuse to write such a path
+    const name = Buffer.from('Evil/../../evil.txt');
+    const data = Buffer.from('boom');
+    const crc = (await import('node:zlib')).crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(name.length, 28);
+    const cdOffset = local.length + name.length + data.length;
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+    end.writeUInt32LE(central.length + name.length, 12); end.writeUInt32LE(cdOffset, 16);
+    await fs.writeFile(path.join(dir, 'backups', 'Evil.zip'), Buffer.concat([local, name, data, central, name, end]));
+    await assert.rejects(restoreBackup(dir, 'Evil.zip'));
+    await assert.rejects(fs.access(path.join(dir, 'evil.txt')));
+    await assert.rejects(fs.access(path.join(dir, 'saves', 'Evil (kopia)')));
+    assert.deepEqual(await fs.readdir(path.join(dir, 'backups')), ['Evil.zip']);
+  });
 });
 
 describe('server list ping', () => {
