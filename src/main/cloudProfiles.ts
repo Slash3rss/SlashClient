@@ -7,7 +7,7 @@ import { netFetch } from './download';
 import { installMrpack, packSnapshot } from './modrinth';
 import { applySettings, CONFIG_ITEMS, includePath, manualFilesOf, OPTION_FILES, readPackSummary, settingsOf, uniqueName, type PackPart } from './profilePack';
 import { shareErrorText } from './profileShare';
-import { newProfile, type Profile } from './store';
+import { brokenName, newProfile, type Profile } from './store';
 import { APP_VERSION } from '../shared/version';
 import { t } from '../shared/i18n';
 
@@ -125,7 +125,7 @@ export class CloudLinks {
         raw = JSON.parse(text) as Record<string, CloudLink>;
       } catch {
         // never started over on top of a file that is there: the next save would drop every link in it
-        await fs.rename(this.file, `${this.file}.broken-${Date.now()}`).catch(() => {});
+        await fs.rename(this.file, brokenName(this.file)).catch(() => {});
         return;
       }
       for (const [id, l] of Object.entries(raw ?? {})) {
