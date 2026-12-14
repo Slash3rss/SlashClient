@@ -243,6 +243,10 @@ function defaults(): StoreData {
 /** The last good list of profiles, accounts and settings: written before each save. */
 const BACKUP = () => `${FILE()}.bak`;
 
+let asides = 0;
+/** Where an unreadable file is kept: never the name of one kept a moment ago (two in one millisecond would replace it). */
+export const brokenName = (file: string) => `${file}.broken-${Date.now()}${++asides > 1 ? `-${asides}` : ''}`;
+
 /** One store file; a file busy for a while (antivirus, an update swapping files) is read again for about 10 seconds. */
 async function readStoreFile(file: string): Promise<Partial<StoreData>> {
   for (let i = 0; ; i++) {
@@ -294,7 +298,7 @@ export async function loadStore(): Promise<StoreData> {
       // never started over silently on top of a file that is there: it is kept aside (and the profiles'
       // folders are found again), then the copy from the last good save is taken
       console.error(`launcher.json: ${err.message}`);
-      await fs.rename(FILE(), `${FILE()}.broken-${Date.now()}`).catch(() => {});
+      await fs.rename(FILE(), brokenName(FILE())).catch(() => {});
     } else if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
       console.error(`launcher.json: ${(err as Error).message}`);
       storeReadOnly = true;
@@ -317,7 +321,7 @@ export async function loadStore(): Promise<StoreData> {
     };
   } catch {
     // read but not a list of profiles: kept aside, or the next two saves would replace both it and its .bak
-    if (!storeReadOnly) await fs.rename(source, `${source}.broken-${Date.now()}`).catch(() => {});
+    if (!storeReadOnly) await fs.rename(source, brokenName(source)).catch(() => {});
     storeRecovered = existsSync(paths.instances);
     return defaults();
   }
