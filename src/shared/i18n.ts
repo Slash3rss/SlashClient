@@ -1685,6 +1685,7 @@ const EN: Record<string, string> = {
   'Zapisywanie na koncie: {0}': 'Saving to account: {0}',
   'Profil {0} jest zapisany na koncie.': 'Profile {0} is saved on your account.',
   'Profil {0} zmienił się na koncie z innego komputera: wybierz, którą wersję zostawić.': 'Profile {0} was changed on your account from another computer: choose which version to keep.',
+  'Na koncie jest nowsza wersja profilu {0}, zapisana na innym komputerze.': 'Your account has a newer version of profile {0}, saved on another computer.',
   'Nie udało się zapisać profilu na koncie: {0}': 'Could not save the profile to your account: {0}',
   'Ten profil nie jest zapisany na koncie.': 'This profile is not saved on your account.',
   'Pobieranie z konta: {0}': 'Downloading from account: {0}',

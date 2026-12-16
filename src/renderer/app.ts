@@ -5876,7 +5876,7 @@ function startStars() {
 
 interface TaskStart { id: string; title: string; icon?: string }
 interface TaskProgress { id: string; stage: string; done: number; total: number; bytes?: number; totalBytes?: number; speed?: number }
-interface TaskDone { id: string; ok: boolean; message: string; profileId?: string; missing?: number }
+interface TaskDone { id: string; ok: boolean; message: string; profileId?: string; missing?: number; action?: 'cloud' }
 
 const taskCards = new Map<string, HTMLElement>();
 
@@ -5920,7 +5920,7 @@ function progressTaskCard({ id, stage, done, total, bytes, totalBytes, speed }: 
 }
 
 /** Turns a card into its result; `stayMs` overrides how long it stays. */
-function finishTaskCard({ id, ok, message, profileId, missing }: TaskDone, stayMs?: number) {
+function finishTaskCard({ id, ok, message, profileId, missing, action }: TaskDone, stayMs?: number) {
   const card = taskCards.get(id);
   if (!card) return;
   taskCards.delete(id);
@@ -5946,13 +5946,22 @@ function finishTaskCard({ id, ok, message, profileId, missing }: TaskDone, stayM
       startGame();
     });
     actions.append(close, play);
+  } else if (!ok && profileId && action === 'cloud') {
+    // the account's copy changed elsewhere: the way to the choice, not only "Close"
+    const pick = el('button', { type: 'button', className: 'primary' }, el('i', { className: 'fa-solid fa-cloud' }), t('Wybierz wersję'));
+    pick.addEventListener('click', () => {
+      dismiss(card);
+      void cloudCard.choose(profileId);
+    });
+    actions.append(close, pick);
   } else actions.append(close);
   body.replaceChildren(
     body.querySelector('.task-title')!,
     el('div', { className: 'task-result' }, el('i', { className: ok ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-xmark' }), el('span', { textContent: message })),
     actions);
   // everything goes away on its own; a modpack ("Play now") and errors stay longer to be read
-  dismissLater(card, stayMs ?? (!ok ? 15000 : profileId ? 20000 : 6000));
+  // a choice waiting for the player stays a minute
+  dismissLater(card, stayMs ?? (action ? 60000 : !ok ? 15000 : profileId ? 20000 : 6000));
 }
 
 // ---------- updates ----------
