@@ -147,14 +147,23 @@ export function initCloudProfiles(d: CloudDeps) {
     if (d.editing() === id) await render(id, true);
   };
 
-  $('#cloud-sync').addEventListener('click', (e) => withButton(e.currentTarget as HTMLButtonElement, async (id) => {
+  async function sync(id: string) {
     const s: CloudStatus | undefined = await guard(() => api.cloudStatus(id));
     if (!s) return;
     if (s.action === 'none') d.toast(t('Profil jest aktualny.'));
     else if (s.action === 'download' && s.remote) await download(id, s.remote);
     else if (s.action === 'conflict') await resolveConflict(id, s.remote);
     else await upload(id, false);
-  }));
+  }
+  $('#cloud-sync').addEventListener('click', (e) => withButton(e.currentTarget as HTMLButtonElement, sync));
+
+  /** From the "Synchronizacja" card: opens the profile at its account card and asks which version stays. */
+  async function choose(profileId: string) {
+    d.openProfile(profileId);
+    $('#cloud-card').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    await sync(profileId);
+    if (d.editing() === profileId) await render(profileId, true);
+  }
   $('#cloud-upload').addEventListener('click', (e) => withButton(e.currentTarget as HTMLButtonElement, async (id) => {
     const s = last;
     // the account holds a copy this computer has not seen: say so before replacing it
@@ -246,5 +255,5 @@ export function initCloudProfiles(d: CloudDeps) {
     if (open && shown === open) void render(open, true);
   });
 
-  return { render };
+  return { render, choose };
 }

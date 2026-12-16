@@ -296,7 +296,8 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
 
 type Handle = <T extends unknown[], R>(channel: string, fn: (...args: T) => Promise<R> | R) => void;
 type Stage = (stage: string, done: number, total: number) => void;
-interface Task { progress: Stage; finish: (ok: boolean, message: string, profileId?: string) => void }
+/** `action` 'cloud': the card offers to pick the version (opens the profile's account card). */
+interface Task { progress: Stage; finish: (ok: boolean, message: string, profileId?: string, missing?: number, action?: 'cloud') => void }
 
 export interface CloudDeps {
   handle: Handle;
@@ -388,7 +389,7 @@ export function registerCloudProfiles(deps: CloudDeps) {
         return { profile: saved };
       } catch (err) {
         if (err instanceof CloudError && err.code === 'cloud_conflict') {
-          task.finish(false, t('Profil {0} zmienił się na koncie z innego komputera: wybierz, którą wersję zostawić.', profile.name));
+          task.finish(false, t('Profil {0} zmienił się na koncie z innego komputera: wybierz, którą wersję zostawić.', profile.name), profileId, 0, 'cloud');
           return { conflict: await cloudInfo(session.server, session.token, link.cloudId) };
         }
         task.finish(false, t('Nie udało się zapisać profilu na koncie: {0}', (err as Error).message));
@@ -502,7 +503,11 @@ export function registerCloudProfiles(deps: CloudDeps) {
       if (now.action === 'upload') await upload(profileId, false);
       else if (now.action === 'conflict' || now.action === 'download') {
         const profile = profileById(profileId);
-        deps.startTask(t('Synchronizacja: {0}', profile.name)).finish(false, t('Profil {0} zmienił się na koncie z innego komputera: wybierz, którą wersję zostawić.', profile.name), profileId);
+        // the card's button opens the profile and asks right away (the same as "Synchronizuj teraz")
+        const message = now.action === 'download'
+          ? t('Na koncie jest nowsza wersja profilu {0}, zapisana na innym komputerze.', profile.name)
+          : t('Profil {0} zmienił się na koncie z innego komputera: wybierz, którą wersję zostawić.', profile.name);
+        deps.startTask(t('Synchronizacja: {0}', profile.name)).finish(false, message, profileId, 0, 'cloud');
       }
     },
   };

@@ -768,9 +768,10 @@ function startTask(title: string, icon?: string) {
   return {
     progress: (stage: string, done: number, total: number, stats?: { bytes: number; totalBytes: number; speed: number }) =>
       send('task:progress', { id, stage, done, total, ...stats }),
-    /** `missing`: files the player still has to download by hand (no "Play now" until they are there). */
-    finish: (ok: boolean, message: string, profileId?: string, missing = 0) => {
-      send('task:done', { id, ok, message, profileId, missing });
+    /** `missing`: files the player still has to download by hand (no "Play now" until they are there);
+     * `action` 'cloud': the account's copy needs the player's choice (a button to it on the card). */
+    finish: (ok: boolean, message: string, profileId?: string, missing = 0, action?: 'cloud') => {
+      send('task:done', { id, ok, message, profileId, missing, action });
       // tell the player even when the launcher is in the background
       if (!win?.isFocused()) notifier.show({ title: 'SlashClient', body: message });
     },
