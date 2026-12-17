@@ -354,6 +354,8 @@ export interface MoveDeps {
   profiles: () => Profile[];
   gameDir: (profile: Profile) => string;
   running: (profileId: string) => boolean;
+  /** Marks the profile busy while its mods are moved: no Play, no cloud download and no form save meanwhile. */
+  hold?: (profileId: string, on: boolean) => void;
   persist: () => Promise<void>;
   startTask: (title: string) => { progress: Stage; finish: (ok: boolean, message: string, profileId?: string) => void };
   /** "latest-release" and the like as an exact version. */
@@ -387,11 +389,15 @@ export function registerVersionMove(deps: MoveDeps): void {
   };
   async function locked<T>(profileId: string, work: () => Promise<T>): Promise<T> {
     if (busy.has(profileId)) throw new Error(t('Ten profil właśnie zmienia wersję.'));
+    // asked before the hold, which itself counts as running
+    if (deps.running(profileId)) throw new Error(t('Zamknij grę tego profilu przed zmianą wersji.'));
     busy.add(profileId);
+    deps.hold?.(profileId, true);
     try {
       return await work();
     } finally {
       busy.delete(profileId);
+      deps.hold?.(profileId, false);
     }
   }
   /** The report of the last move, as long as the profile is still on that version. */
@@ -459,7 +465,6 @@ export function registerVersionMove(deps: MoveDeps): void {
   /** Checks the mods a move left waiting: those that got a version are updated and turned on. */
   handle('move:recheck', async (profileId: string) => {
     const profile = profileById(profileId);
-    if (deps.running(profileId)) throw new Error(t('Zamknij grę tego profilu przed zmianą wersji.'));
     return locked(profileId, async () => {
       const gameDir = deps.gameDir(profile);
       const report = await currentReport(profile);

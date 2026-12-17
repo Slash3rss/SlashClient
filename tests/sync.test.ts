@@ -153,6 +153,31 @@ describe('shared game settings', () => {
     assert.deepEqual(list?.entries.map((e) => e.ip).sort(), ['mc.hypixel.net', 'play.wynncraft.com', 'skyup.pl']);
   });
 
+  it("keeps a profile's own servers and hotbars when it turns sync on", async () => {
+    const { pullShared, pushShared, readServerList, a, b, shared } = await twoProfiles();
+    await fs.writeFile(path.join(a, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net']));
+    await pushShared(a);
+    // b was played on its own for a long time (from before the shared list existed)
+    const own = serversDat(['Modpack', 'pack.example.net']);
+    const hotbar = Buffer.from([10, 0, 0, 0]);
+    await fs.writeFile(path.join(b, 'servers.dat'), own);
+    await fs.writeFile(path.join(b, 'hotbar.nbt'), hotbar);
+    const old = new Date(Date.now() - 86_400_000);
+    await fs.utimes(path.join(b, 'servers.dat'), old, old);
+    await fs.writeFile(path.join(shared, 'hotbar.nbt'), Buffer.from([10, 0, 1, 0x78, 0]));
+    await pullShared(b);
+    const ips = () => fs.readFile(path.join(b, 'servers.dat')).then((d) => readServerList(d)?.entries.map((e) => e.ip));
+    assert.deepEqual(await ips(), ['mc.hypixel.net', 'pack.example.net']);
+    assert.deepEqual(await fs.readFile(path.join(b, 'servers.dat.bak')), own);
+    assert.deepEqual(await fs.readFile(path.join(b, 'hotbar.nbt.bak')), hotbar);
+    // from then on a server deleted in another profile goes away here too
+    await pushShared(b);
+    await fs.writeFile(path.join(a, 'servers.dat'), serversDat(['Modpack', 'pack.example.net']));
+    await pushShared(a);
+    await pullShared(b);
+    assert.deepEqual(await ips(), ['pack.example.net']);
+  });
+
   it('skips a hotbar file that is not NBT', async () => {
     const { pushShared, a, shared } = await twoProfiles();
     await fs.writeFile(path.join(a, 'hotbar.nbt'), 'garbage');

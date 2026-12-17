@@ -187,4 +187,33 @@ describe('downloading the account copy', () => {
       await fs.rm(dir, { recursive: true, force: true });
     }
   });
+
+  it('a profile taken from the account that fails to install leaves no half folder behind', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-cloudnew-'));
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({
+      formatVersion: 1, game: 'minecraft', name: 'P', dependencies: { minecraft: '1.21.4', 'fabric-loader': '0.16.9' },
+      files: [{ path: 'mods/gone.jar', hashes: { sha1: '0'.repeat(40), sha512: '0'.repeat(128) }, downloads: ['http://127.0.0.1:1/gone.jar'], fileSize: 4 }],
+    })));
+    zip.addFile('overrides/config/x.txt', Buffer.from('x'));
+    const server = http.createServer((_req, res) => res.writeHead(200, { 'x-cloud-revision': '1' }).end(zip.toBuffer()));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    registerCloudProfiles({
+      handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => unknown),
+      profiles: () => [], gameDir: (p) => path.join(dir, 'instances', p.id), running: () => false,
+      persist: async () => {}, startTask: () => ({ progress: () => {}, finish: () => {} }) as never,
+      session: () => ({ server: `http://127.0.0.1:${port}`, token: 't' }), signedIn: () => true,
+      pack: async () => ({ gameVersion: '1.21.4' }), snapshot: async () => ({ id: 's' }), restore: async () => {},
+      defaults: () => ({}), add: () => {}, linksFile: path.join(dir, 'links.json'), tempDir: path.join(dir, 'tmp'),
+    });
+    try {
+      await assert.rejects(handlers.get('cloud:restore')!('abcdefgh-1') as Promise<string>);
+      assert.deepEqual(await fs.readdir(path.join(dir, 'instances')).catch(() => []), []);
+    } finally {
+      server.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 });

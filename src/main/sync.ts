@@ -172,11 +172,33 @@ async function sync(file: string, from: string, to: string, opts: SyncOptions): 
   }
 }
 
-/** Before launch: give the profile the shared settings (if there are any yet). */
+/** Touched whenever a profile's files and the shared ones were last made the same: a file changed after it holds what the shared set never saw. */
+const syncedMark = (gameDir: string) => path.join(gameDir, '.slashclient', 'synced');
+
+async function changedSinceSync(gameDir: string, file: string): Promise<boolean> {
+  const own = await fs.stat(path.join(gameDir, file)).catch(() => undefined);
+  const mark = await fs.stat(syncedMark(gameDir)).catch(() => undefined);
+  return !!own && (!mark || own.mtimeMs > mark.mtimeMs);
+}
+
+async function markSynced(gameDir: string): Promise<void> {
+  await fs.mkdir(path.dirname(syncedMark(gameDir)), { recursive: true }).catch(() => {});
+  await fs.writeFile(syncedMark(gameDir), '').catch(() => {});
+}
+
+/**
+ * Before launch: give the profile the shared settings (if there are any yet). A profile that just turned
+ * sync on (or was played with it off) keeps its own servers next to the shared ones, and its own files
+ * stay as .bak, so neither its server list nor its saved hotbars are lost.
+ */
 export async function pullShared(gameDir: string, dir = commonDir()): Promise<string[]> {
   await seedShared(dir);
   const copied: string[] = [];
-  for (const f of SYNCED_FILES) if (await sync(f, path.join(dir, f), path.join(gameDir, f), { mergeServers: false, backup: false })) copied.push(f);
+  for (const f of SYNCED_FILES) {
+    const own = await changedSinceSync(gameDir, f);
+    if (await sync(f, path.join(dir, f), path.join(gameDir, f), { mergeServers: own, backup: own })) copied.push(f);
+  }
+  await markSynced(gameDir);
   return copied;
 }
 
@@ -199,4 +221,5 @@ async function pushNow(gameDir: string, startedAt: number | undefined, dir: stri
     const changedMeanwhile = startedAt !== undefined && ((await fs.stat(to).catch(() => undefined))?.mtimeMs ?? 0) > startedAt;
     await sync(f, path.join(gameDir, f), to, { mergeServers: changedMeanwhile, backup: true });
   }
+  await markSynced(gameDir);
 }
