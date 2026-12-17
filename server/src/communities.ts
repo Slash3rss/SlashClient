@@ -963,12 +963,13 @@ export function createCommunities(deps: Deps) {
     // pinned (moderators and up), or taken off; at most L.pins in a channel
     ['POST', route(`/${ID}/channels/${ID}/messages/${MID}/pin`), async (req, [id, ch, raw]) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const { pinned } = await body(req);
       const { m } = membership(id, me);
       if (!allowed(actorOf(id, m), 'pin')) fail(403, 'not_allowed');
       const old = store.message(id, Number(raw));
       if (!old || old.channel !== ch || old.deletedAt) fail(404, 'not_found');
       readable(id, ch, actorOf(id, m));
-      const { pinned } = await body(req);
       if (typeof pinned !== 'boolean') fail(400, 'bad_request');
       deps.limitChanges(me);
       if (pinned && !old!.pinnedAt && store.pinCount(ch) >= L.pins) fail(400, 'too_many_pins');
@@ -995,10 +996,11 @@ export function createCommunities(deps: Deps) {
     // slow mode: one message per member per `seconds` (one of SLOW_MODES; 0 off), set by admins and the owner
     ['POST', route(`/${ID}/channels/${ID}/slowmode`), async (req, [id, ch]) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const { seconds } = await body(req);
       const { m } = membership(id, me);
       if (!allowed(actorOf(id, m), 'slowMode')) fail(403, 'not_allowed');
       const channel = readable(id, ch, actorOf(id, m));
-      const { seconds } = await body(req);
       if (typeof seconds !== 'number' || !SLOW_MODES.includes(seconds)) fail(400, 'bad_request');
       deps.limitChanges(me);
       if (channel.slowMode !== seconds) {
@@ -1041,11 +1043,12 @@ export function createCommunities(deps: Deps) {
     // dismissed, or the message deleted (by someone above its author)
     ['POST', route(`/${ID}/reports/(\\d{1,15})/resolve`), async (req, [id, rid]) => {
       const me = authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const { action } = await body(req);
       const { c, m } = membership(id, me);
       if (!allowed(actorOf(id, m), 'reports')) fail(403, 'not_allowed');
       const r = store.reportById(Number(rid));
       if (!r || r.community !== id) fail(404, 'not_found');
-      const { action } = await body(req);
       if (action !== 'dismiss' && action !== 'delete') fail(400, 'bad_request');
       const msg = store.message(id, r!.message);
       if (action === 'delete' && msg && !msg.deletedAt) {

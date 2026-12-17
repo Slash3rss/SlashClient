@@ -270,8 +270,9 @@ export function createCommunityLinks(deps: Deps) {
     // `minutes`: one of LINK_EXPIRIES (0: never), `uses`: one of LINK_USES (0: unlimited)
     ['POST', route(`/${ID}/links`), async (req, [id]) => {
       const me = authed(req);
-      manager(id, me);
+      // the body first: a role taken away while it came in must not still count
       const { minutes, uses } = await body(req);
+      manager(id, me);
       if (typeof minutes !== 'number' || !LINK_EXPIRIES.includes(minutes) || typeof uses !== 'number' || !LINK_USES.includes(uses)) fail(400, 'bad_request');
       if (links.links(id).length >= LINKS_MAX) fail(400, 'too_many_links');
       deps.limitChanges(me);
@@ -289,8 +290,9 @@ export function createCommunityLinks(deps: Deps) {
     // the game server: `address` ('' takes it off) and `version` (a hint, optional)
     ['POST', route(`/${ID}/server`), async (req, [id]) => {
       const me = authed(req);
-      const c = manager(id, me, 'server');
+      // the body first: a role taken away while it came in must not still count
       const raw = await body(req);
+      const c = manager(id, me, 'server');
       const address = cleanServerAddress(raw.address);
       if (address === undefined) fail(400, 'bad_server');
       const version = address ? cleanVersionHint(raw.version) : '';
