@@ -1352,6 +1352,7 @@ const EN: Record<string, string> = {
   'To konto nie posiada Minecraft: Java Edition.': 'This account does not own Minecraft: Java Edition.',
   'Nie udało się pobrać profilu Minecraft (HTTP {0})': 'Could not load the Minecraft profile (HTTP {0})',
   'Sesja Microsoft wygasła — zaloguj się ponownie. ({0})': 'The Microsoft session expired, please sign in again. ({0})',
+  'Nie można odczytać zapisanego logowania Microsoft (pęk kluczy systemu jest niedostępny) — zaloguj się ponownie.': 'The saved Microsoft sign-in cannot be read (the system keychain is unavailable), please sign in again.',
   'Logowanie do Xbox Live nie powiodło się: {0}': 'Xbox Live sign-in failed: {0}',
 
   // settings

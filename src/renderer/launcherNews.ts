@@ -142,7 +142,7 @@ export function createLauncherNews(d: LauncherNewsDeps) {
 
   /** A game runs: the update waits for it, and the player is told. */
   function afterGame(how: 'now' | 'after-game') {
-    if (how === 'after-game') d.toast(t('Aktualizacja zainstaluje się, gdy zamkniesz grę.'));
+    if (how === 'after-game') d.toast(t('Aktualizacja zainstaluje się, gdy zamkniesz grę lub skończy się instalacja.'));
   }
 
   /** "Aktualizuj": the update the launcher already knows (the bar at the top), or a check for it now. */

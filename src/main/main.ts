@@ -157,6 +157,12 @@ function doneUpdating(id: string) {
   updating.delete(id);
   installAfterLastGame();
 }
+/** New profiles being filled (a modpack install, an import, a copy): a launcher update waits for them too instead of quitting halfway. */
+let making = 0;
+function doneMaking() {
+  making--;
+  installAfterLastGame();
+}
 let loginAbort: AbortController | undefined;
 let discord: DiscordPresence | undefined;
 
@@ -999,8 +1005,10 @@ handle('import:run', async (keys: string[]) => {
   for (const [n, inst] of chosen.entries()) {
     const task = shared ?? startTask(t('Import: {0}', inst.name));
     const prefix = many ? `${inst.name} (${n + 1}/${chosen.length}) · ` : '';
+    let fresh: Profile | undefined;
+    making++;
     try {
-      const profile = newProfile({ name: inst.name, versionId: inst.versionId, loader: inst.loader, loaderVersion: inst.loaderVersion, ...newMemory() });
+      const profile = (fresh = newProfile({ name: inst.name, versionId: inst.versionId, loader: inst.loader, loaderVersion: inst.loaderVersion, ...newMemory() }));
       const dest = profileGameDir(profile);
       await copyInstance(inst, dest, (done, total, item) => task.progress(prefix + (item ? t('Kopiowanie: {0}', item) : t('Gotowe')), done, total));
       if (inst.icon) await iconFromFile(dest, inst.icon).then(() => { profile.icon = 'custom'; profile.iconVersion = Date.now(); }, () => {});
@@ -1009,8 +1017,12 @@ handle('import:run', async (keys: string[]) => {
       created.push(profile.id);
       if (!many) task.finish(true, t('Zaimportowano {0} z {1}.', inst.name, SOURCE_NAMES[inst.source]), profile.id);
     } catch (err) {
+      // the half-copied folder of a profile never added would come back as a broken "Odzyskany profil"
+      if (fresh && !store.profiles.includes(fresh)) await fsp.rm(profileGameDir(fresh), { recursive: true, force: true }).catch(() => {});
       failed.push(inst.name);
       if (!many) task.finish(false, (err as Error).message);
+    } finally {
+      doneMaking();
     }
   }
   if (shared) {
@@ -1319,6 +1331,7 @@ const manualNote = (manual: ManualFile[]) => manual.length
 async function installModpackTask(title: string, iconUrl: string | undefined, getPack: (task: ReturnType<typeof startTask>) => Promise<Pack>): Promise<string> {
   const task = startTask(t('Instalowanie modpacka: {0}', title), iconUrl);
   let fresh: Profile | undefined;
+  making++;
   try {
     const pack = await getPack(task);
     const { file, version, source } = pack;
@@ -1353,6 +1366,8 @@ async function installModpackTask(title: string, iconUrl: string | undefined, ge
     if (fresh && !store.profiles.includes(fresh)) await fsp.rm(profileGameDir(fresh), { recursive: true, force: true }).catch(() => {});
     task.finish(false, t('Nie udało się zainstalować modpacka: {0}', (err as Error).message));
     throw err;
+  } finally {
+    doneMaking();
   }
 }
 
@@ -1442,6 +1457,7 @@ handle('profile:duplicate', async (id: string, worlds?: boolean) => {
   const { id: _id, gameDir: _dir, playTimeMs: _time, lastPlayedAt: _at, lastTarget: _target, ...settings } = source;
   const copy = newProfile({ ...settings, name: t('{0} (kopia)', source.name) });
   const task = startTask(t('Kopiowanie profilu: {0}', source.name));
+  making++;
   try {
     const from = profileGameDir(source);
     task.progress(t('Kopiowanie plików'), 0, 1);
@@ -1459,8 +1475,12 @@ handle('profile:duplicate', async (id: string, worlds?: boolean) => {
     task.finish(true, t('Utworzono profil „{0}”', copy.name));
     return copy.id;
   } catch (err) {
+    // the half-copied folder of a profile never added would come back as a broken "Odzyskany profil"
+    if (!store.profiles.includes(copy)) await fsp.rm(profileGameDir(copy), { recursive: true, force: true }).catch(() => {});
     task.finish(false, (err as Error).message);
     throw err;
+  } finally {
+    doneMaking();
   }
 });
 
@@ -1554,8 +1574,10 @@ handle('profile:importPack', async (key: string, opts: { name?: string; parts?: 
   const summary = readPackSummary(file);
   const name = uniqueName((opts?.name ?? '').trim().slice(0, 40) || summary.name, store.profiles.map((p) => p.name));
   const task = startTask(t('Importowanie profilu: {0}', name));
+  let fresh: Profile | undefined;
+  making++;
   try {
-    const profile = newProfile(newMemory());
+    const profile = (fresh = newProfile(newMemory()));
     const gameDir = profileGameDir(profile);
     const info = await installMrpack(file, gameDir, task.progress, includePath(parts));
     // a pack exported by SlashClient is not a Modrinth modpack; one downloaded from Modrinth is, and can be updated later
@@ -1579,8 +1601,12 @@ handle('profile:importPack', async (key: string, opts: { name?: string; parts?: 
     task.finish(true, t('Zaimportowano profil {0}.', name) + memoryNote + manualNote(manual), profile.id, manual.length);
     return profile.id;
   } catch (err) {
+    // the half-filled folder of a profile never added would come back as a broken "Odzyskany profil"
+    if (fresh && !store.profiles.includes(fresh)) await fsp.rm(profileGameDir(fresh), { recursive: true, force: true }).catch(() => {});
     task.finish(false, t('Nie udało się zaimportować profilu: {0}', (err as Error).message));
     throw err;
+  } finally {
+    doneMaking();
   }
 });
 
@@ -1588,7 +1614,7 @@ handle('profile:importPack', async (key: string, opts: { name?: string; parts?: 
 
 const shareTemp = () => path.join(app.getPath('temp'), 'slashclient-shares');
 function shareSession(): { server: string; token: string } {
-  const token = store.settings.socialToken ? secrets.decrypt(store.settings.socialToken) : undefined;
+  const token = socialToken();
   if (!token) throw new Error(shareErrorText('unauthorized', 401));
   return { server: store.settings.socialUrl, token };
 }
@@ -1686,7 +1712,7 @@ function votingAccount() {
 }
 handle('servers:voted', (ids: string[]) => socialCall(async () => {
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && SERVER_ID.test(id))) throw new SocialError('bad_request');
-  const signedIn = !!store.settings.socialToken;
+  const signedIn = !!socialToken();
   try {
     return await social.call('POST', '/v1/servers/voted', { ids: ids.slice(0, 100), nick: votingAccount()?.name }, signedIn);
   } catch (err) {
@@ -1873,7 +1899,7 @@ async function restoreBefore(profile: Profile, id: string) {
 }
 const cloudProfiles = registerCloudProfiles({
   handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
-  startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!store.settings.socialToken,
+  startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!socialToken(),
   pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage),
   snapshot: snapshotBefore, restore: restoreBefore, defaults: newMemory,
   hold: (profileId, on) => void (on ? updating.add(profileId) : doneUpdating(profileId)),
@@ -1975,7 +2001,7 @@ handle('skin:save', async (accountId: string) => {
 /** "Install" pressed while a game runs: the launcher quits to install, so it waits for the last game to close. */
 let installAfterGames = false;
 // a profile whose files are being replaced (modpack update, cloud download, snapshot) would be left half done
-const gamesBusy = () => games.size > 0 || launching.size > 0 || updating.size > 0;
+const gamesBusy = () => games.size > 0 || launching.size > 0 || updating.size > 0 || making > 0;
 /**
  * The waiting update, a moment after the last game: what follows the game (settings, the session) is
  * written first. A game started again in that moment keeps the update waiting for it instead of the
@@ -2601,9 +2627,18 @@ async function prepareProfileHud(profile: Profile): Promise<{ profile: Profile; 
 // The SlashClient account is separate from the game accounts: signing in or out here
 // never touches the Minecraft accounts or which one is selected.
 
+/** The SlashClient session; one the system keychain cannot open (locked, or a config restored from another install) shows as signed out, the player signs in again. */
+function socialToken(): string | undefined {
+  try {
+    return store.settings.socialToken ? secrets.decrypt(store.settings.socialToken) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const social = new SocialClient({
   url: () => store.settings.socialUrl,
-  token: () => (store.settings.socialToken ? secrets.decrypt(store.settings.socialToken) : undefined),
+  token: () => socialToken(),
   saveToken: async (token) => {
     store.settings.socialToken = token ? secrets.encrypt(token) : undefined;
     await persist();
@@ -2675,7 +2710,7 @@ const gifMedia = createGifMedia({
 /** Friends joining worlds opened to LAN, through the server's relay. */
 const lan = new LanTunnels({
   url: () => store.settings.socialUrl,
-  token: () => (store.settings.socialToken ? secrets.decrypt(store.settings.socialToken) : undefined),
+  token: () => socialToken(),
   send: (message) => social.send(message),
 });
 
@@ -2910,7 +2945,7 @@ async function linkMinecraft(accountId?: string) {
   const account = store.accounts.find((a) => a.id === accountId);
   if (account?.type !== 'msa') return;
   const mcUuid = account.uuid.replace(/-/g, '').toLowerCase();
-  const hasSession = !!store.settings.socialToken;
+  const hasSession = !!socialToken();
   // the page may not have asked who we are yet
   if (hasSession && !social.state().user) social.updateUser(await social.call<SocialUser>('GET', '/v1/me'));
   if (social.state().user?.minecraft?.some((m) => m.uuid === mcUuid)) return;
@@ -2923,7 +2958,7 @@ async function linkMinecraft(accountId?: string) {
     signal: AbortSignal.timeout(15_000),
   });
   if (!joined.ok) throw new SocialError('not_verified', joined.status);
-  const res = await social.call<{ linked?: boolean; user: SocialUser; token: string }>('POST', '/v1/auth/minecraft/finish', { serverId, name: fresh.name }, !!store.settings.socialToken);
+  const res = await social.call<{ linked?: boolean; user: SocialUser; token: string }>('POST', '/v1/auth/minecraft/finish', { serverId, name: fresh.name }, !!socialToken());
   if (res.linked) social.updateUser(res.user);
   else await social.signedIn(res);
 }
@@ -2995,13 +3030,20 @@ interface ChatMessage { id?: number; from: string; to: string; text: string; inv
 
 /** This launcher's key, made on first use and kept in the config (the private half encrypted). */
 function chatKey(): DeviceKey {
-  if (!store.settings.chatKey) {
-    const k = newDeviceKey();
-    store.settings.chatKey = { device: k.device, publicKey: k.publicKey, privateKey: secrets.encrypt(k.privateKey) };
-    void persist();
+  const saved = store.settings.chatKey;
+  if (saved) {
+    try {
+      return { device: saved.device, publicKey: saved.publicKey, privateKey: secrets.decrypt(saved.privateKey) };
+    } catch {
+      // the system keychain cannot open it (locked, or a config restored from another install): it waits with the old keys,
+      // which read the messages sealed for it again once the keychain opens; chatting goes on with a new key meanwhile
+      store.settings.chatKeysRetired = [...(store.settings.chatKeysRetired ?? []), saved];
+    }
   }
-  const k = store.settings.chatKey;
-  return { device: k.device, publicKey: k.publicKey, privateKey: secrets.decrypt(k.privateKey) };
+  const k = newDeviceKey();
+  store.settings.chatKey = { device: k.device, publicKey: k.publicKey, privateKey: secrets.encrypt(k.privateKey) };
+  void persist();
+  return k;
 }
 
 /** What "Urządzenia" shows for this launcher on the player's other devices: the system and the computer's name. */
@@ -3028,7 +3070,14 @@ async function registerChatKey() {
 
 /** The keys this launcher had before (removed elsewhere): kept to read what was sealed for them. */
 function retiredChatKeys(): DeviceKey[] {
-  return (store.settings.chatKeysRetired ?? []).map((k) => ({ device: k.device, publicKey: k.publicKey, privateKey: secrets.decrypt(k.privateKey) }));
+  // one the system keychain cannot open now stays saved, it is just not tried
+  return (store.settings.chatKeysRetired ?? []).flatMap((k) => {
+    try {
+      return [{ device: k.device, publicKey: k.publicKey, privateKey: secrets.decrypt(k.privateKey) }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** History on a new device: hand-overs from the player's other launchers and the password backup (chatKeys.ts). */
@@ -3640,7 +3689,12 @@ app.whenReady().then(async () => {
     beta: () => store.settings.updateChannel === 'beta',
   });
   showPresence(idlePresence());
-  social.start();
+  // friends not connecting is no reason to skip the rest of the start (the idle status, waking from sleep)
+  try {
+    social.start();
+  } catch (err) {
+    console.error('znajomi:', (err as Error).message);
+  }
   void signInWithMinecraft();
   // ten idle minutes in the launcher show as "away" to friends
   setInterval(() => social.setAway(powerMonitor.getSystemIdleTime() >= 600), 60_000);
