@@ -223,6 +223,8 @@ async function wall() {
   return box;
 }
 
+let wallBox;
+
 function render() {
   const root = $('#support');
   const body = [intro()];
@@ -230,7 +232,9 @@ function render() {
   body.push(costs(), el('h2', { class: 'section-title', textContent: L('Wybierz wsparcie', 'Choose your support') }), kindSwitch(), tierCards(),
     el('div', { class: 'support-cols' }, checkout(), promises()));
   root.replaceChildren(...body);
-  return wall().then((w) => root.append(w));
+  // fetched once: every tier or provider click re-renders, and the same node only moves back to the end
+  wallBox ??= wall();
+  return wallBox.then((w) => root.append(w));
 }
 
 // ---------- coming back from the provider ----------
