@@ -6,6 +6,14 @@ import type { SlashApi } from '../main/preload';
 import { control, el, icon } from './dialog';
 import { piNotesLink } from './piNotes';
 
+type PerfItem = { projectId?: string; title: string; installed: boolean };
+
+/** Installs the performance mods a profile's preset brings (shared/perfmods: Sodium, Lithium…) that are not there yet. */
+export async function installMissingPerf(api: SlashApi, id: string, plan: Promise<PerfItem[]> = api.perfPlan(id)) {
+  const items = (await plan).filter((p) => p.projectId && !p.installed).map((p) => ({ projectId: p.projectId!, title: p.title }));
+  if (items.length) await api.installPerf(id, items);
+}
+
 /**
  * "Nowy profil": a small guide in a window of its own instead of an empty profile – the game (version and
  * loader), how it runs (memory, performance mods, the mode for slower computers) and its name. The profile
@@ -294,11 +302,7 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
       close();
       deps.created(id);
       // performance mods in the background (a task card shows the progress)
-      if (mods) {
-        const plan = (await api.perfPlan(id)) as { projectId?: string; title: string; installed: boolean }[];
-        const items = plan.filter((p) => p.projectId && !p.installed).map((p) => ({ projectId: p.projectId!, title: p.title }));
-        if (items.length) await api.installPerf(id, items);
-      }
+      if (mods) await installMissingPerf(api, id);
     } catch (err) {
       deps.toast(deps.errorText(err), true);
       if (modal) render();

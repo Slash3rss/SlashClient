@@ -79,12 +79,37 @@ export function keysChanged(userId) {
 }
 export const groupsChanged = () => groupKeys.clear();
 
+/** Every device key seen for a player while the app is open: a message is checked against its sender's keys (a device removed meanwhile still counts). */
+const seenKeys = new Map();
+
 async function keysOf(userId) {
   const hit = userKeys.get(userId);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.keys;
-  const { keys } = await api('GET', `/v1/keys/${userId}`);
+  // kept while it is asked, so a page of messages from one friend asks once; `past` (servers 0.9.84+) only checks older messages
+  const keys = api('GET', `/v1/keys/${userId}`).then(({ keys, past }) => {
+    const seen = seenKeys.get(userId) ?? new Set();
+    for (const k of [...keys.map((d) => d.pub), ...(past ?? [])]) seen.add(k);
+    seenKeys.set(userId, seen);
+    return keys;
+  });
   userKeys.set(userId, { at: Date.now(), keys });
+  keys.catch(() => userKeys.get(userId)?.keys === keys && userKeys.delete(userId));
   return keys;
+}
+
+/** The keys a player's messages may come from; undefined when they could not be fetched (tried twice), as the launcher then does not mark them. */
+const sendersOf = (userId) => keysOf(userId).catch(() => keysOf(userId)).then(() => seenKeys.get(userId), () => undefined);
+
+/**
+ * Whether a direct message surely comes from `from` (main.ts `openMessageText`): its key is one of their
+ * devices' (ours for our own), and a key handed over later came from a device of this account.
+ * Group messages are not checked, as in the launcher.
+ */
+async function fromSender(opened, from) {
+  const theirs = await sendersOf(from);
+  if (!theirs) return true;
+  const mine = new Set([own.publicKey, ...((await sendersOf(me)) ?? [])]);
+  return (theirs.has(opened.sender) || (from === me && mine.has(opened.sender))) && (!opened.handedBy || mine.has(opened.handedBy));
 }
 
 /** A direct message as it goes to the server: for the friend's devices and ours (as it is when the friend has no key: an old launcher). */
@@ -109,14 +134,19 @@ export async function sealGroup(group, text) {
 /** A message with its text (and its picture's key) opened when this phone can; `aad` is the conversation's. */
 async function openWith(m, aad, kind) {
   const out = { ...m };
+  const verified = async (opened) => kind === 'g' || !opened || (await fromSender(opened, m.from));
   if (m.image?.id) {
-    const key = isEncrypted(m.image.key) ? parseImageKey((await decrypt(m.image.key, own, aad, wraps.get(`${kind}${m.id}:image`))) ?? '') : undefined;
+    const opened = own && isEncrypted(m.image.key) ? await decrypt(m.image.key, own, aad, wraps.get(`${kind}${m.id}:image`)) : undefined;
+    // a picture whose key is not surely the friend's stays closed
+    const key = opened && (await verified(opened)) ? parseImageKey(opened.text) : undefined;
     if (key) imageKeys.set(m.image.id, key);
     out.image = { id: m.image.id, w: key?.w, h: key?.h, unreadable: !key };
   }
   if (!isEncrypted(m.text)) return out;
-  const text = own ? await decrypt(m.text, own, aad, wraps.get(`${kind}${m.id}:text`)) : undefined;
-  return text === undefined ? { ...out, text: t('Wiadomość zaszyfrowana dla innego urządzenia.'), encrypted: true, unreadable: true } : { ...out, text, encrypted: true };
+  const opened = own ? await decrypt(m.text, own, aad, wraps.get(`${kind}${m.id}:text`)) : undefined;
+  if (!opened) return { ...out, text: t('Wiadomość zaszyfrowana dla innego urządzenia.'), encrypted: true, unreadable: true };
+  // opened, but with a key that is none of the sender's devices: not shown as the friend's words
+  return (await verified(opened)) ? { ...out, text: opened.text, encrypted: true } : { ...out, text: t('[Nie można potwierdzić nadawcy] {0}', opened.text), encrypted: true, unverified: true };
 }
 export const openDirect = (m) => openWith(m, `${m.from}|${m.to}`, 'm');
 export const openGroup = (m) => openWith(m, groupAad(m.group, m.from), 'g');

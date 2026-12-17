@@ -33,19 +33,21 @@ describe('the phone app\'s chat encryption', () => {
 
       // launcher → phone
       const fromLauncher = encrypt('Cześć z launchera 👋', launcher, devices, 'ala|ola');
-      assert.equal(await app.decrypt(fromLauncher, phone, 'ala|ola'), 'Cześć z launchera 👋');
+      assert.equal((await app.decrypt(fromLauncher, phone, 'ala|ola'))?.text, 'Cześć z launchera 👋');
+      // the key it says it came from, for the app to check against the sender's devices
+      assert.equal((await app.decrypt(fromLauncher, phone, 'ala|ola'))?.sender, launcher.publicKey);
       // moved to another conversation: refused
-      assert.equal(await app.decrypt(fromLauncher, phone, 'ala|ewa'), undefined);
+      assert.equal((await app.decrypt(fromLauncher, phone, 'ala|ewa'))?.text, undefined);
 
       // phone → launcher (and the phone reads its own)
       const fromPhone = await app.encrypt('Odpisuję z telefonu', phone, devices, 'ola|ala');
       assert.ok(fromPhone.startsWith('e2e1:'));
       assert.equal(decrypt(fromPhone, launcher, 'ola|ala'), 'Odpisuję z telefonu');
-      assert.equal(await app.decrypt(fromPhone, phone, 'ola|ala'), 'Odpisuję z telefonu');
+      assert.equal((await app.decrypt(fromPhone, phone, 'ola|ala'))?.text, 'Odpisuję z telefonu');
 
       // a device it was not sealed for cannot read it
       const stranger = await app.newDeviceKey(native);
-      assert.equal(await app.decrypt(fromPhone, stranger, 'ola|ala'), undefined);
+      assert.equal((await app.decrypt(fromPhone, stranger, 'ola|ala'))?.text, undefined);
     });
   }
 
@@ -57,7 +59,7 @@ describe('the phone app\'s chat encryption', () => {
     const launcher = newDeviceKey();
     const keys = [{ user: 'ola', device: phone.device, pub: phone.publicKey }, { user: 'ala', device: launcher.device, pub: launcher.publicKey }];
     const sealed = encrypt('Wbijacie?', launcher, keys, groupAad('g1', 'ala'));
-    assert.equal(await app.decrypt(sealed, phone, app.groupAad('g1', 'ala')), 'Wbijacie?');
+    assert.equal((await app.decrypt(sealed, phone, app.groupAad('g1', 'ala')))?.text, 'Wbijacie?');
     assert.equal(app.groupAad('g1', 'ala'), groupAad('g1', 'ala'));
 
     const fromPhone = await app.encrypt('Za 5 min', phone, app.groupDevices(keys, phone), app.groupAad('g1', 'ola'));
@@ -72,10 +74,10 @@ describe('the phone app\'s chat encryption', () => {
       const friend = newDeviceKey();
       const old = encrypt('sprzed telefonu', friend, [{ device: launcher.device, pub: launcher.publicKey }], 'bob|ala');
       const phone = await app.newDeviceKey(native);
-      assert.equal(await app.decrypt(old, phone, 'bob|ala'), undefined);
+      assert.equal((await app.decrypt(old, phone, 'bob|ala'))?.text, undefined);
       const extra = rewrap(messageKey(old, launcher, 'bob|ala')!, launcher, { device: phone.device, pub: phone.publicKey }, 'bob|ala');
-      assert.equal(await app.decrypt(old, phone, 'bob|ala', extra), 'sprzed telefonu');
-      assert.equal(await app.decrypt(old, phone, 'eve|ala', extra), undefined);
+      assert.deepEqual(await app.decrypt(old, phone, 'bob|ala', extra), { text: 'sprzed telefonu', sender: friend.publicKey, handedBy: launcher.publicKey });
+      assert.equal((await app.decrypt(old, phone, 'eve|ala', extra))?.text, undefined);
     });
   }
 
@@ -84,7 +86,7 @@ describe('the phone app\'s chat encryption', () => {
     const phone = app.keyFromPkcs8(k.device, k.publicKey, k.privateKey);
     const other = newDeviceKey();
     const text = encrypt('x', other, [{ device: k.device, pub: k.publicKey }], 'a|b');
-    assert.equal(await app.decrypt(text, phone, 'a|b'), 'x');
+    assert.equal((await app.decrypt(text, phone, 'a|b'))?.text, 'x');
     createPrivateKey({ key: Buffer.from(k.privateKey, 'base64'), format: 'der', type: 'pkcs8' });
   });
 });
