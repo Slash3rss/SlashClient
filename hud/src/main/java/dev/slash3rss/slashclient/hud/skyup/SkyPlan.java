@@ -243,8 +243,14 @@ public final class SkyPlan {
 			ZonedDateTime at = now.with(java.time.temporal.TemporalAdjusters.nextOrSame(s.day())).with(s.at()).withSecond(0).withNano(0);
 			// this week's has passed (and is no longer going on): next week's
 			if (over(Kind.of(s.name()), at, now)) at = at.plusWeeks(1);
-			// only for a while ("Eventy od 22.12 do 06.01"): the first week within it, a year ahead at most
-			for (int w = 0; w < 53 && !within(s.name(), at); w++) at = at.plusWeeks(1);
+			// only for a while ("Eventy od 22.12 do 06.01") and not now: straight to the first such day from its start,
+			// this year's or next year's (drawn every frame, so no stepping week by week)
+			if (!within(s.name(), at)) {
+				java.time.MonthDay from = range(s.name())[0];
+				ZonedDateTime start = at.with(from.atYear(at.getYear()));
+				if (start.isBefore(at)) start = at.with(from.atYear(at.getYear() + 1));
+				at = start.with(java.time.temporal.TemporalAdjusters.nextOrSame(s.day()));
+			}
 			if (within(s.name(), at)) all.add(new Next(s, at));
 		}
 		all.sort(java.util.Comparator.comparing(Next::at));
@@ -425,15 +431,26 @@ public final class SkyPlan {
 
 	/** Whether a day is within a slot's while ("od 22.12 do 06.01", over the new year too); a slot without one always is. */
 	private static boolean within(String name, ZonedDateTime at) {
-		java.util.regex.Matcher m = WHILE.matcher(name);
-		if (!m.matches()) return true;
-		try {
-			java.time.MonthDay from = monthDay(m.group(2)), to = monthDay(m.group(3)), day = java.time.MonthDay.from(at);
-			return from.isAfter(to) ? !day.isBefore(from) || !day.isAfter(to) : !day.isBefore(from) && !day.isAfter(to);
-		} catch (RuntimeException e) {
-			// days that are no date ("od 31.02"): shown every week as before
-			return true;
-		}
+		java.time.MonthDay[] r = range(name);
+		if (r.length == 0) return true;
+		java.time.MonthDay from = r[0], to = r[1], day = java.time.MonthDay.from(at);
+		return from.isAfter(to) ? !day.isBefore(from) || !day.isAfter(to) : !day.isBefore(from) && !day.isAfter(to);
+	}
+
+	/** A slot's while, its first and last day, read once per name: none for a slot always on. */
+	private static final Map<String, java.time.MonthDay[]> whiles = new java.util.concurrent.ConcurrentHashMap<>();
+
+	private static java.time.MonthDay[] range(String name) {
+		return whiles.computeIfAbsent(name, n -> {
+			java.util.regex.Matcher m = WHILE.matcher(n);
+			if (!m.matches()) return new java.time.MonthDay[0];
+			try {
+				return new java.time.MonthDay[] {monthDay(m.group(2)), monthDay(m.group(3))};
+			} catch (RuntimeException e) {
+				// days that are no date ("od 31.02"): shown every week as before
+				return new java.time.MonthDay[0];
+			}
+		});
 	}
 
 	private static java.time.MonthDay monthDay(String dm) {

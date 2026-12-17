@@ -20,16 +20,18 @@ abstract class ChatComponentMixin {
 	//#endif
 	private Component slashclient$incoming(Component message) {
 		ChatExtras.arrived();
+		// the line's text, made once: building it walks the whole line, and busy chats send many; read before the
+		// nick hider, so mentions and the SkyUp counters still see the player's own nick (only what is shown hides it)
+		String line = message.getString();
+		Component heard = message;
 		message = dev.slash3rss.slashclient.hud.players.NickHider.apply(message);
 		// coordinates in the line: underlined, a click saves them as a waypoint
 		message = dev.slash3rss.slashclient.hud.chat.ChatCoords.mark(message);
-		// the line's text, made once: building it walks the whole line, and busy chats send many
-		String line = message.getString();
 		ChatTabs.onMessage(line);
 		dev.slash3rss.slashclient.hud.skyup.DungeonMap.onChat(line);
 		//#if MC >= 26.3
-		dev.slash3rss.slashclient.hud.skyup.SkyCounters.onChat(message);
-		dev.slash3rss.slashclient.hud.skyup.SkyTasks.onChat(message);
+		dev.slash3rss.slashclient.hud.skyup.SkyCounters.onChat(heard);
+		dev.slash3rss.slashclient.hud.skyup.SkyTasks.onChat(heard);
 		dev.slash3rss.slashclient.hud.skyup.SkyCase.onChat(line);
 		dev.slash3rss.slashclient.hud.skyup.SkyPlan.onChat(line);
 		dev.slash3rss.slashclient.hud.skyup.DungeonParty.onChat(line);

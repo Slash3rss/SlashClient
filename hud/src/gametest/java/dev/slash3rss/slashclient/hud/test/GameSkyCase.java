@@ -91,6 +91,8 @@ public class GameSkyCase implements FabricClientGameTest {
 			parsed(context, "SkyCase » Wygrano: ♦ Klejnot klucznika ♦!", "Klejnot klucznika");
 			parsed(context, "SkyCase » Wygrano: Diament x4!", "4x Diament");
 			parsed(context, "Wędkarstwo » Wyłowiono: Sum!", "null");
+			// a player writing SkyUp's line in the chat wins nothing
+			parsed(context, "Gracz: SkyCase » Wygrano: Bilion!", "null");
 
 			// a reward only Górniczy gives, then ones more cases give: Górniczy's too, it was opened just now
 			for (String r : new String[] { "Kask Górnika", "Diament", "Krzemień", "5x Zaklęta butelka", "13x Zaklęta butelka" }) context.runOnClient(mc -> SkyCaseTestHooks.win(r));
@@ -271,6 +273,9 @@ public class GameSkyCase implements FabricClientGameTest {
 				// the same lines again, with the chat's "×2" of a repeated line: one more win each, not two
 				+ "[11:56:20] [Render thread/INFO]: [System] [CHAT] SkyCase » " + me + " otworzył Elementium i wygrał: :: Cassis ::! ×2\n"
 				+ "[11:56:30] [Render thread/INFO]: [System] [CHAT] SkyCase » Wygrano: Kask Górnika! ×2\n"
+				// with the chat's time stamps on, the log has them too; a player writing the line is no win
+				+ "[11:56:35] [Render thread/INFO]: [System] [CHAT] [11:56] SkyCase » Wygrano: Kask Górnika!\n"
+				+ "[11:56:38] [Render thread/INFO]: [System] [CHAT] <Gracz> SkyCase » Wygrano: Bilion!\n"
 				+ "[11:56:40] [Render thread/INFO]: [System] [CHAT] S-KBC » Ktoś: otworzyc\n";
 			context.runOnClient(mc -> SkyCaseTestHooks.importScreen(log));
 			context.waitTicks(3);
@@ -279,7 +284,7 @@ public class GameSkyCase implements FabricClientGameTest {
 			context.takeScreenshot("skycase-import");
 			int second = context.computeOnClient(mc -> SkyCaseTestHooks.importAdd());
 			String imported = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
-			check(first == 4 && second == 0 && imported.contains("Cassis=2") && imported.contains("Kask Górnika=4") && !imported.contains("!"), "added from the log (" + first + ", " + second + ")", imported);
+			check(first == 5 && second == 0 && imported.contains("Cassis=2") && imported.contains("Kask Górnika=5") && !imported.contains("Bilion") && !imported.contains("!"), "added from the log (" + first + ", " + second + ")", imported);
 			// and wins counted wrong that way before are mended at start
 			String mended = context.computeOnClient(mc -> SkyCaseTestHooks.unstacked());
 			check(mended.equals("{Cassis=3, 5x Zaklęta butelka=1, Kaptur sztormowy=1}"), "wins with the chat's ×2 mended", mended);
