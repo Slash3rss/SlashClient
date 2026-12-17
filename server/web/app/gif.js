@@ -58,9 +58,6 @@ export function gifText(ref) {
   return text();
 }
 
-/** A notification's or a list's line for a text: a GIF's first line. */
-export const gifLine = (text) => (typeof text === 'string' && text.includes(`\n${MARK}`) ? text.slice(0, text.indexOf(`\n${MARK}`)) : text);
-
 let config;
 /** Whether the server has GIFs (the button hides without), asked once in a while. */
 export function gifConfig() {
