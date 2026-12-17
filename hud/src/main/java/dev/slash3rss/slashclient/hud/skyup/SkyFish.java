@@ -80,6 +80,8 @@ public final class SkyFish {
 				if (Files.exists(FILE)) lifetime = GSON.fromJson(Files.readString(FILE), Tally.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp fish: {}", e.toString());
+				// kept aside, not overwritten by the next save: the catches can be got back
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			if (lifetime == null) lifetime = new Tally();
 			if (lifetime.sizes == null) lifetime.sizes = new LinkedHashMap<>();

@@ -159,7 +159,9 @@ public final class QuickCraft {
 			ItemStack in = s.getItem();
 			if (in.isEmpty()) {
 				if (empty < 0) empty = s.index;
-			} else if (same(in, stack) && in.getCount() + stack.getCount() <= in.getMaxStackSize()) return s.index;
+			} else if (same(in, stack) && in.getCount() + stack.getCount() <= in.getMaxStackSize()
+				// a locked hotbar slot would refuse the click and leave the item on the cursor (an empty one may be filled)
+				&& !(s.getContainerSlot() < 9 && SlotLock.locked(s.getContainerSlot()))) return s.index;
 		}
 		return empty;
 	}
