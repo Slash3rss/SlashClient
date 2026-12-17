@@ -57,4 +57,16 @@ describe('modpack update', () => {
       globalThis.fetch = realFetch;
     }
   });
+
+  it('lets client-overrides win over overrides, whatever the order in the zip', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ name: 'Test Pack', dependencies: { minecraft: '26.3' }, files: [] })));
+    zip.addFile('client-overrides/config/a.txt', Buffer.from('client'));
+    zip.addFile('overrides/config/a.txt', Buffer.from('shared'));
+    zip.writeZip(path.join(dir, 'p.mrpack'));
+    await installMrpack(path.join(dir, 'p.mrpack'), path.join(dir, 'game'));
+    assert.equal(await fs.readFile(path.join(dir, 'game', 'config', 'a.txt'), 'utf8'), 'client');
+    await fs.rm(dir, { recursive: true, force: true });
+  });
 });

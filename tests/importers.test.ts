@@ -90,4 +90,20 @@ describe('importing other launchers', () => {
     assert.ok(await fs.stat(path.join(dest, 'saves', 'World')));
     await fs.rm(root, { recursive: true, force: true });
   });
+
+  it('copies the files of a linked folder, so deleting a world in the new profile leaves the original', async (t) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'linked-'));
+    const real = path.join(root, 'shared-saves');
+    await fs.mkdir(path.join(real, 'World'), { recursive: true });
+    await fs.writeFile(path.join(real, 'World', 'level.dat'), 'x');
+    const game = path.join(root, 'game');
+    await fs.mkdir(game);
+    if (!(await fs.symlink(real, path.join(game, 'saves'), 'junction').then(() => true, () => false))) return t.skip('no links here');
+    const dest = path.join(root, 'out');
+    await copyInstance({ source: 'prism', name: 'Linked', gameDir: game, versionId: '1.21.4', loader: 'vanilla', mods: 0 } as unknown as Parameters<typeof copyInstance>[0], dest);
+    assert.equal((await fs.lstat(path.join(dest, 'saves'))).isSymbolicLink(), false);
+    await fs.rm(path.join(dest, 'saves', 'World'), { recursive: true });
+    assert.ok(await fs.stat(path.join(real, 'World', 'level.dat')));
+    await fs.rm(root, { recursive: true, force: true });
+  });
 });

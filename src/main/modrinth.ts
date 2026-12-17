@@ -540,7 +540,9 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
     });
   await downloadAll(tasks, (d, n, s) => onStage?.(t('Pobieranie plików'), d, n, s), { verifyHash: true });
 
-  const overrides = zip.getEntries().filter((e) => !e.isDirectory && /^(overrides|client-overrides)\//.test(e.entryName) && include(e.entryName.replace(/^[^/]+\//, '')));
+  const overrides = zip.getEntries().filter((e) => !e.isDirectory && /^(overrides|client-overrides)\//.test(e.entryName) && include(e.entryName.replace(/^[^/]+\//, '')))
+    // the client's own files win over the shared ones (the .mrpack format), whatever order the zip keeps them in
+    .sort((a, b) => Number(a.entryName.startsWith('client-')) - Number(b.entryName.startsWith('client-')));
   let copied = 0;
   for (const entry of overrides) {
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
