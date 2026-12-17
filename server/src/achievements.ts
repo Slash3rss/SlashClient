@@ -1031,7 +1031,8 @@ export function createAchievements(deps: Deps) {
     if (key) store.bump(userId, key, store.live(userId, key));
     check(userId, now);
     const others = new Set<string>();
-    const group = /^\/v1\/groups\/([\w-]+)\//.exec(path)?.[1];
+    // a message (in a clan's chat too, which is a group) moves only its sender; new members move everyone
+    const group = /^\/v1\/groups\/([\w-]+)\/members$/.exec(path)?.[1];
     try {
       if (path === '/v1/groups' || group) {
         const rows = group

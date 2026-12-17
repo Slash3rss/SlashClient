@@ -83,6 +83,26 @@ describe('curseforge proxy', () => {
     assert.equal((await fetch(`${base(withKey)}/v1/curseforge/mods/1`)).status, 404);
   });
 
+  it('keeps the cache small: huge answers are not kept and many big ones start it over', async () => {
+    let asked = 0;
+    const big = (async (input: string | URL | Request) => {
+      asked++;
+      return new Response('x'.repeat(String(input).endsWith('/mods/1') ? 1_500_000 : 900_000));
+    }) as typeof fetch;
+    const cf = createCurseForge({ apiKey: 'test-key', fetchImpl: big });
+    const get = (id: number) => cf.request('GET', `/mods/${id}`, new URLSearchParams());
+    await get(1);
+    await get(1);
+    assert.equal(asked, 2, 'an answer over 1 MB is not kept');
+    await get(2);
+    await get(2);
+    assert.equal(asked, 3);
+    for (let id = 3; id < 80; id++) await get(id);
+    asked = 0;
+    await get(2);
+    assert.equal(asked, 1, 'past 64 MB the cache starts over');
+  });
+
   it('a refused key looks like no key to the launcher', async () => {
     const cf = createCurseForge({ apiKey: 'revoked', fetchImpl: fakeCurseForge });
     const answer = await cf.request('GET', '/mods/238222', new URLSearchParams());

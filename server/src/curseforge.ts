@@ -10,6 +10,9 @@ const API = 'https://api.curseforge.com/v1';
 const MINECRAFT = 432;
 const CACHE_MS = 10 * 60_000;
 const MAX_CACHED = 2000;
+/** Bulk answers can be megabytes each, so the cache is also bounded by size, not only by count. */
+const MAX_CACHED_BYTES = 64 * 1024 * 1024;
+const MAX_CACHED_ANSWER = 1024 * 1024;
 /** The bulk endpoints take at most this many ids per call (a big modpack is a few hundred). */
 const MAX_IDS = 1000;
 
@@ -35,6 +38,7 @@ const error = (status: number, code: string): ProxyAnswer => ({ status, body: JS
 
 export function createCurseForge(opts: { apiKey?: string; fetchImpl: typeof fetch; cacheMs?: number }) {
   const cache = new Map<string, { at: number; answer: ProxyAnswer }>();
+  let cachedBytes = 0;
   const cacheMs = opts.cacheMs ?? CACHE_MS;
 
   /** `path` is what follows /v1/curseforge; `body` the parsed JSON of a POST. */
@@ -84,8 +88,13 @@ export function createCurseForge(opts: { apiKey?: string; fetchImpl: typeof fetc
       return error(res.status === 429 ? 429 : 502, res.status === 429 ? 'rate_limited' : 'curseforge_failed');
     }
     const answer = { status: 200, body: await res.text() };
-    if (cache.size >= MAX_CACHED) cache.clear();
+    const size = key.length + answer.body.length;
+    if (size > MAX_CACHED_ANSWER) return answer;
+    if (cache.size >= MAX_CACHED || cachedBytes + size > MAX_CACHED_BYTES) { cache.clear(); cachedBytes = 0; }
+    const old = cache.get(key);
+    if (old) cachedBytes -= key.length + old.answer.body.length;
     cache.set(key, { at: Date.now(), answer });
+    cachedBytes += size;
     return answer;
   }
 
