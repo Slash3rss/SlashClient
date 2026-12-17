@@ -179,17 +179,21 @@ async function show(url, push) {
     document.querySelectorAll('link[rel="stylesheet"]').forEach((l) => !wanted.has(l.href) && l.remove());
     // the page's script runs again for the new content (a fresh copy of it; the shared modules stay)
     loads++;
+    let failed = false;
     for (const s of next.querySelectorAll('script[type="module"][src]')) {
       const src = new URL(s.getAttribute('src'), url);
       if (src.pathname === ROUTER) continue;
       src.searchParams.set('strona', String(loads));
-      await import(src.href).catch((err) => console.error(err));
+      await import(src.href).catch((err) => (failed = true, console.error(err)));
     }
-    // a page drawn whole by its script (the admin panel's empty #root) is shown once it has something in it
+    // a page drawn whole by its script (the admin panel's empty #root) is shown once it has something in it;
+    // not when its script did not load (a deploy restarting the server) and not forever: the page goes on as it is
     const root = document.getElementById('root');
-    if (root && !root.children.length) {
+    if (root && !root.children.length && !failed) {
       await new Promise((done) => {
-        const seen = new MutationObserver(() => root.children.length && (seen.disconnect(), done()));
+        const seen = new MutationObserver(() => root.children.length && finish());
+        const finish = () => (seen.disconnect(), done());
+        native.setTimeout(finish, 10000);
         seen.observe(root, { childList: true });
       });
     }
