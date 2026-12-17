@@ -71,6 +71,7 @@ export const EN = {
   'Napisz pierwszą wiadomość. Rozmowa jest szyfrowana.': 'Write the first message. This conversation is encrypted.',
   'Jeszcze nic tu nie ma.': 'Nothing here yet.',
   'Wiadomość zaszyfrowana dla innego urządzenia.': 'Message encrypted for another device.',
+  '[Nie można potwierdzić nadawcy] {0}': '[Sender cannot be confirmed] {0}',
   'Offline · {0}': 'Offline · {0}',
   'Offline': 'Offline',
   'Gra na {0} · {1}': 'Playing on {0} · {1}',

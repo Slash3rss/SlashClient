@@ -3,7 +3,7 @@ import { isLowEndMachine, isPristineProfile, needsFirstRun, newestRelease, wizar
 import { recommendedMemoryMb } from '../main/jvm';
 import type { SlashApi } from '../main/preload';
 import { PERF_PRESETS, partOn, suggestedPreset, type PerfPreset } from '../shared/perfPresets';
-import { presetAbout, presetName } from './profileWizard';
+import { installMissingPerf, presetAbout, presetName } from './profileWizard';
 import { piNotesLink } from './piNotes';
 
 /**
@@ -495,11 +495,7 @@ export function createWizard(deps: WizardDeps) {
     // performance mods: in the background (a task card shows the progress); "Graj" waits for them
     if (fabric && (choice.perf || partOn(choice.preset, [], 'mods'))) {
       profileSummary += ` · ${t('mody wydajności')}`;
-      perfInstall = (async () => {
-        const plan = (await api.perfPlan(id)) as { projectId?: string; title: string; installed: boolean }[];
-        const items = plan.filter((p) => p.projectId && !p.installed).map((p) => ({ projectId: p.projectId!, title: p.title }));
-        if (items.length) await api.installPerf(id, items);
-      })().catch((err) => deps.toast(t('Nie udało się zainstalować modów wydajności: {0}', deps.errorText(err)), true));
+      perfInstall = installMissingPerf(api, id).catch((err) => deps.toast(t('Nie udało się zainstalować modów wydajności: {0}', deps.errorText(err)), true));
     }
     await refresh();
   }

@@ -989,7 +989,7 @@ export function createCommunities(deps: Deps) {
         if (m.moderated) bubble.title = t('Usunięta przez moderację');
       } else if (m.poll) {
         bubble = media.pollCard({ ...m, poll: m.poll }, {
-          canVote: canReact, canClose: m.from === my?.id || communityMay(c.role, 'pin'),
+          canVote: canReact, canClose: m.from === my?.id || communityCan(c, 'pin'),
           changed: (poll) => updateMessage(m.channel, m.id, (x) => ({ ...x, poll })),
         });
         if (m.pinned) bubble.append(el('i', { className: 'fa-solid fa-thumbtack fr-pinned-mark', title: t('Przypięta') }));

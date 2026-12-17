@@ -40,7 +40,7 @@ import { createWiki } from './wiki';
 import { createServerPages } from './serverPages';
 import { ask, confirmDialog, modalWindow } from './dialog';
 import { createWizard } from './wizard';
-import { createProfileWizard, presetAbout, presetName } from './profileWizard';
+import { createProfileWizard, installMissingPerf, presetAbout, presetName } from './profileWizard';
 import { showPiNotes } from './piNotes';
 import { trackUnsaved } from './unsaved';
 import { createSessionSummary } from './sessionSummary';
@@ -1880,9 +1880,8 @@ $('#pi-info-open').addEventListener('click', showPiNotes);
 
 /** The performance mods a preset brings (shared/perfmods: Sodium, Lithium…), those not there yet. */
 async function installPresetMods(profileId: string) {
-  const plan = await api.perfPlan(profileId).catch(() => [] as { projectId?: string; title: string; installed: boolean }[]);
-  const items = plan.filter((p: { projectId?: string; installed: boolean }) => p.projectId && !p.installed).map((p: { projectId?: string; title: string }) => ({ projectId: p.projectId!, title: p.title }));
-  if (items.length) await guard(() => api.installPerf(profileId, items));
+  // a plan that could not be made installs nothing, without a word
+  await guard(() => installMissingPerf(api, profileId, api.perfPlan(profileId).catch(() => [])));
 }
 
 // deleting a profile: its own game folder (instances/<id>) may go to the system trash too; an imported one never
@@ -4696,7 +4695,14 @@ async function renderSkin() {
   skinViewer.autoRotateSpeed = 0.6;
   skinViewer.animation ??= new IdleAnimation();
   const skin = await guard(() => api.getSkin(account.id));
-  if (!skin || skinAccountId !== account.id) return;
+  if (skinAccountId !== account.id) return;
+  if (!skin) {
+    // forgotten, so the next render (another tab, the account picked again) tries once more
+    skinAccountId = undefined;
+    $('#skin-stage').classList.remove('loading');
+    $('#skin-note').textContent = t('Nie udało się wczytać skina.');
+    return;
+  }
   await skinViewer.loadSkin(skin.dataUrl, { model: skin.model });
   skinViewer.playerObject.userData.pending = undefined;
   skinVariant = skin.model === 'slim' ? 'slim' : 'classic';
