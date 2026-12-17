@@ -542,7 +542,9 @@ public class GameSkyTasks implements FabricClientGameTest {
 			context.takeScreenshot("skyup-plan");
 			// the holidays' extra hours: the wiki cell's lines with spaces, the days a dimmed note after the name
 			String holidays = context.computeOnClient(mc -> TestHooks.skyPlanWhile());
-			check(holidays.startsWith("Fishing contest from 22.12 to 06.01=") && holidays.contains(";Events from 22.12 to 06.01="), "the plan's holiday hours", holidays);
+			// before 22.12 and after 06.01 the holidays' hours are not coming: the weekend's are, and the holidays' wait for 22.12
+			check(holidays.startsWith("Fishing contest from 22.12 to 06.01=") && holidays.contains(";Events from 22.12 to 06.01=")
+				&& holidays.endsWith("|2026-12-12 Zawody wędkarskie,2026-12-22T12:00|2027-01-09 Zawody wędkarskie,2027-12-22T12:00"), "the plan's holiday hours", holidays);
 			context.waitTicks(15);
 			context.takeScreenshot("skyup-plan-holidays");
 			// the dungeon party: a real party's chat through the parser, then a party of three and one invited on screen
