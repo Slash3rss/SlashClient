@@ -235,4 +235,21 @@ describe('achievements', () => {
     assert.equal((await call('GET', '/v1/achievements')).status, 401);
     live.ws.close();
   });
+
+  it('a group message looks again only at the sender, new members at everyone', async () => {
+    const a = await login('AdaGroupAch');
+    const b = await login('BartGroupAch');
+    const c = await login('CelaGroupAch');
+    for (const [who, handle] of [[b, 'AdaGroupAch'], [c, 'AdaGroupAch']] as const) {
+      await call('POST', '/v1/friends/requests', who.token, { handle });
+      await call('POST', `/v1/friends/requests/${who.user.id}/accept`, a.token);
+    }
+    const group = (await call('POST', '/v1/groups', a.token, { name: 'Ekipa', members: [b.user.id] })).body.group;
+    // an hour played, not looked at yet
+    app.achievements.store.addPlay(b.user.id, dayOf(Date.now()), 3600);
+    assert.equal((await call('POST', `/v1/groups/${group.id}/messages`, a.token, { text: 'hej' })).status, 200);
+    assert.equal(app.achievements.store.unlocked(b.user.id).has('hours_1'), false);
+    assert.equal((await call('POST', `/v1/groups/${group.id}/members`, a.token, { members: [c.user.id] })).status, 200);
+    assert.equal(app.achievements.store.unlocked(b.user.id).has('hours_1'), true);
+  });
 });
