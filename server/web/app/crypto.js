@@ -168,9 +168,11 @@ async function rewrapKey(own, otherPub, by, to) {
 }
 
 /**
- * The text for this device; undefined when it was not encrypted for it or was changed on the way.
+ * The text for this device ({ text, sender, handedBy }); undefined when it was not encrypted for it or was changed on the way.
  * `extra`: the message key handed over to this phone later by another device of the account
  * ({ by, pub, iv, ct }), for messages from before the phone had its key.
+ * `sender` is the key the envelope says it came from, `handedBy` the key of the device that handed it over:
+ * whether those are really the sender's and the account's is for the caller to check.
  */
 export async function decrypt(text, own, aad, extra) {
   try {
@@ -179,7 +181,7 @@ export async function decrypt(text, own, aad, extra) {
     if (!wrapped && !extra) return undefined;
     const raw = wrapped ? await open(await wrapKey(own, e.pub, e.from, own.device), wrapped, aad) : await open(await rewrapKey(own, extra.pub, extra.by, own.device), extra, aad);
     const messageKey = await subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
-    return dec.decode(await open(messageKey, e, aad));
+    return { text: dec.decode(await open(messageKey, e, aad)), sender: e.pub, handedBy: wrapped ? undefined : extra.pub };
   } catch {
     return undefined;
   }
