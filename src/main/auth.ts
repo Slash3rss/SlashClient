@@ -233,10 +233,17 @@ async function refreshAccount(account: MicrosoftAccount, defaultClientId: string
   // a refresh token works only with the app that issued it, even after the launcher's default changes
   const clientId = account.clientId || defaultClientId;
   requireClientId(clientId);
+  let refreshToken: string;
+  try {
+    refreshToken = secrets.decrypt(account.refreshToken);
+  } catch {
+    // saved under a keychain that is locked now, or by another install of the system
+    throw new Error(t('Nie można odczytać zapisanego logowania Microsoft (pęk kluczy systemu jest niedostępny) — zaloguj się ponownie.'));
+  }
   const tokens = await postForm<MsTokens>(`${MS_AUTHORITY}/token`, {
     grant_type: 'refresh_token',
     client_id: clientId,
-    refresh_token: secrets.decrypt(account.refreshToken),
+    refresh_token: refreshToken,
     scope: SCOPE,
   }).catch((err: Error) => {
     throw new Error(t('Sesja Microsoft wygasła — zaloguj się ponownie. ({0})', err.message));
