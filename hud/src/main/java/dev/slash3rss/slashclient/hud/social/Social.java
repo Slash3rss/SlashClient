@@ -279,7 +279,14 @@ public final class Social {
 				// the launcher was restarted: its numbering starts again, so catch up from scratch
 				if (newSeq < seq) reachable = false;
 				seq = newSeq;
-				for (JsonElement e : res.getAsJsonArray("events")) handle(e.getAsJsonObject());
+				for (JsonElement e : res.getAsJsonArray("events")) {
+					// one event that cannot be handled (a refresh the server refused) does not lose the rest: they are not asked again
+					try {
+						handle(e.getAsJsonObject());
+					} catch (Exception ex) {
+						SlashHud.LOG.debug("SlashClient: launcher event: {}", ex.toString());
+					}
+				}
 				failures = 0;
 			} catch (Exception e) {
 				reachable = false;
@@ -1055,7 +1062,7 @@ public final class Social {
 	private static int lanPort = -1;
 
 	private static void lanFrom(String id, JsonObject presence) {
-		if (presence.has("lan") && presence.get("lan").getAsBoolean()) lanOpen.add(id);
+		if (presence != null && presence.has("lan") && presence.get("lan").isJsonPrimitive() && presence.get("lan").getAsBoolean()) lanOpen.add(id);
 		else lanOpen.remove(id);
 	}
 

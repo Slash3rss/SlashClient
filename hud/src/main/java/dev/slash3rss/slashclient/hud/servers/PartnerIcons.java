@@ -102,14 +102,17 @@ public final class PartnerIcons {
 			SlashHud.LOG.debug("SlashClient: partner icon {}: {}", a.url(), e.toString());
 			return;
 		}
-		HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).thenAccept(res -> {
-			if (res.statusCode() != 200) {
-				fail(a.url(), RETRY_MS);
-				return;
-			}
+		HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).thenAccept(res -> {
 			NativeImage image;
-			try {
-				image = NativeImage.read(res.body());
+			try (var in = res.body()) {
+				if (res.statusCode() != 200) {
+					fail(a.url(), RETRY_MS);
+					return;
+				}
+				// a broken answer cannot fill the memory: no bigger than a partner's picture
+				byte[] data = in.readNBytes(PartnerServers.MAX_PICTURE_BYTES + 1);
+				if (data.length > PartnerServers.MAX_PICTURE_BYTES) throw new IllegalStateException("too big");
+				image = NativeImage.read(data);
 			} catch (Exception e) {
 				SlashHud.LOG.debug("SlashClient: partner icon {}: {}", a.url(), e.toString());
 				fail(a.url(), RETRY_MS);
