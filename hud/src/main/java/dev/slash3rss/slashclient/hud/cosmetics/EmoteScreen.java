@@ -29,6 +29,8 @@ public class EmoteScreen extends Screen {
 	public EmoteScreen(KeyMapping key) {
 		super(Component.translatable("slashclient-hud.emote"));
 		this.key = key;
+		// the wheel opens on the next tick: a quick tap may be let go already, and that release never reaches the wheel
+		this.keyLetGo = !key.isDown();
 	}
 
 	private int[] slot(int i) {
