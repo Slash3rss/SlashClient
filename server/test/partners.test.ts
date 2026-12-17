@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -159,5 +160,25 @@ describe('partner servers', () => {
     const log = (await call('GET', '/v1/admin/log', boss.token)).body.entries.filter((e: any) => e.action === 'partner_aliases');
     assert.ok(log.some((e: any) => e.detail === 'alias.eu, mc.alias.net'), JSON.stringify(log));
     assert.ok(log.some((e: any) => e.detail === '—'));
+  });
+
+  it('keeps one picture when uploads overlap, and none from an owner taken off while sending', async () => {
+    const boss = await login('Szef');
+    const owner = await login('Nakladka');
+    const p = (await call('POST', '/v1/admin/partners', boss.token, { address: 'overlap.pl', owner: '@Nakladka' })).body;
+    const files = () => readdirSync(path.join(dir, 'partners')).filter((f) => f.startsWith(`${p.id}-`));
+    await Promise.all([1, 2, 3, 4].map(() => call('PUT', `/v1/me/partners/${p.id}/background`, owner.token, undefined, PNG)));
+    assert.equal(files().length, 1);
+    const kept = files()[0];
+    // a slow upload: the owner is taken off before it ends
+    const req = http.request(`${base}/v1/me/partners/${p.id}/background`, { method: 'PUT', headers: { Authorization: `Bearer ${owner.token}`, 'Content-Type': 'image/png', 'Content-Length': PNG.length } });
+    const status = new Promise<number>((r) => req.on('response', (res) => { res.resume(); r(res.statusCode!); }));
+    req.write(PNG.subarray(0, 8));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await call('POST', `/v1/admin/partners/${p.id}`, boss.token, { owners: [] })).status, 200);
+    req.end(PNG.subarray(8));
+    assert.equal(await status, 403);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(files(), [kept]);
   });
 });

@@ -104,27 +104,41 @@ export function partnerRoutes(ctx: PartnerContext): {
   const withOwner = (p: Partner) => ({ ...view(p), owner: p.owner ? handleOf(p.owner) : '', owners: ownersOf(p).map(handleOf).filter(Boolean) });
   const partnerOr404 = (id: string) => db.partner(id) ?? ctx.fail(404, 'not_found');
 
-  async function setPicture(req: http.IncomingMessage, p: Partner, who: string) {
+  /**
+   * A new picture is on disk: the partner as it is now (an upload takes a while: it may be gone, its owner
+   * taken off, or another upload may have replaced the picture), read right before the change so each old
+   * file is removed exactly once (no await between reading and changing it). `owner`: the player changing it
+   * from the account page (not the admin).
+   */
+  function current(id: string, written: string, owner?: string) {
+    const fresh = db.partner(id);
+    if (fresh && (!owner || ownersOf(fresh).includes(owner))) return fresh;
+    void rm(path.join(ctx.dir, written), { force: true }).catch(() => {});
+    return fresh ? ctx.fail(403, 'not_owner') : ctx.fail(404, 'not_found');
+  }
+
+  async function setPicture(req: http.IncomingMessage, p: Partner, who: string, owner?: string) {
     const data = await rawBody(req, ctx.fail);
     const kind = pictureType(data);
     if (!kind) ctx.fail(400, 'bad_picture');
     const name = `${p.id}-${Date.now()}.${kind}`;
     await writeFile(path.join(ctx.dir, name), data);
-    if (p.background) await rm(fileOf(p), { force: true });
+    const fresh = current(p.id, name, owner);
     db.setPartnerBackground(p.id, name);
-    db.log(who, 'partner_background', p.address);
+    if (fresh.background && fresh.background !== name) await rm(fileOf(fresh), { force: true });
+    db.log(who, 'partner_background', fresh.address);
     return withOwner(db.partner(p.id)!);
   }
 
   async function clearPicture(p: Partner, who: string) {
-    if (p.background) await rm(fileOf(p), { force: true });
     db.setPartnerBackground(p.id, '');
+    if (p.background) await rm(fileOf(p), { force: true });
     db.log(who, 'partner_background', p.address, '—');
     return withOwner(db.partner(p.id)!);
   }
 
   /** Turns the upload into the sprite sheet once, so neither the mod nor the pages decode GIFs. */
-  async function setIcon(req: http.IncomingMessage, p: Partner, who: string) {
+  async function setIcon(req: http.IncomingMessage, p: Partner, who: string, owner?: string) {
     const limits = iconLimits();
     const data = await rawBody(req, ctx.fail, limits.bytes);
     let made: Icon;
@@ -136,15 +150,16 @@ export function partnerRoutes(ctx: PartnerContext): {
     }
     const name = `${p.id}-icon-${Date.now()}.png`;
     await writeFile(path.join(ctx.dir, name), made!.png);
-    if (p.icon) await rm(iconFileOf(p), { force: true });
+    const fresh = current(p.id, name, owner);
     db.setPartnerIcon(p.id, name, made!.size, made!.delays);
-    db.log(who, 'partner_icon', p.address);
+    if (fresh.icon && fresh.icon !== name) await rm(iconFileOf(fresh), { force: true });
+    db.log(who, 'partner_icon', fresh.address);
     return withOwner(db.partner(p.id)!);
   }
 
   async function clearIcon(p: Partner, who: string) {
-    if (p.icon) await rm(iconFileOf(p), { force: true });
     db.setPartnerIcon(p.id, '', 0, []);
+    if (p.icon) await rm(iconFileOf(p), { force: true });
     db.log(who, 'partner_icon', p.address, '—');
     return withOwner(db.partner(p.id)!);
   }
@@ -274,7 +289,7 @@ export function partnerRoutes(ctx: PartnerContext): {
       const me = ctx.authed(req);
       const p = partnerOr404(id);
       if (!ownersOf(p).includes(me)) ctx.fail(403, 'not_owner');
-      return setPicture(req, p, me);
+      return setPicture(req, p, me, me);
     }],
     ['DELETE', /^\/v1\/me\/partners\/(\w+)\/background$/, (req, [id]) => {
       const me = ctx.authed(req);
@@ -284,7 +299,7 @@ export function partnerRoutes(ctx: PartnerContext): {
     }],
     ['PUT', /^\/v1\/me\/partners\/(\w+)\/icon$/, (req, [id]) => {
       const { me, p } = ownedBy(req, id);
-      return setIcon(req, p, me);
+      return setIcon(req, p, me, me);
     }],
     ['DELETE', /^\/v1\/me\/partners\/(\w+)\/icon$/, (req, [id]) => {
       const { me, p } = ownedBy(req, id);
