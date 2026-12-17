@@ -249,6 +249,19 @@ public final class Communities {
 	/** The server has pictures in communities (its list says how big one may be). */
 	private static volatile boolean pictures;
 
+	/** A channel left open all evening keeps its newest messages only (opening one shows the last 50 anyway). */
+	private static final int KEPT = 500;
+
+	/** A new message at the end of a channel's chat, the oldest ones (and their pictures and polls) dropped past KEPT. */
+	private static void add(List<Message> chat, Message m) {
+		if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+		while (chat.size() > KEPT) {
+			Message gone = chat.remove(0);
+			images.remove(gone.id());
+			polls.remove(gone.id());
+		}
+	}
+
 	/** A message's picture, or null. */
 	public static Image image(long messageId) {
 		return images.get(messageId);
@@ -306,8 +319,7 @@ public final class Communities {
 				if (!Social.bridged()) throw new IllegalStateException("no launcher");
 				JsonObject res = Social.call("POST", "/chat/image", body, 60);
 				Message m = messageFrom(res.getAsJsonObject("message"));
-				List<Message> chat = chats.computeIfAbsent(channelId, k -> new CopyOnWriteArrayList<>());
-				if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				add(chats.computeIfAbsent(channelId, k -> new CopyOnWriteArrayList<>()), m);
 				bump(m, false);
 			} catch (Exception e) {
 				String msg = e.getMessage() == null ? "" : e.getMessage();
@@ -398,12 +410,17 @@ public final class Communities {
 				Community c = community(m.community());
 				if (c == null) return;
 				List<Message> chat = chats.get(m.channel());
-				if (chat != null && chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				if (chat != null) add(chat, m);
 				boolean mine = m.from().equals(Social.myId());
 				boolean open = m.channel().equals(viewing);
 				bump(m, !mine && !open);
 				if (open && !mine) markRead(c.id(), m.channel());
 				else if (!mine && ("all".equals(c.notifyMode()) || "mentions".equals(c.notifyMode()) && m.mentionsMe())) Social.toast(c.name() + " · " + m.author(), toastText(m), "m-players");
+				// a channel not open: its picture or poll is fetched with it when it opens
+				if (chat == null) {
+					images.remove(m.id());
+					polls.remove(m.id());
+				}
 			}
 			case "community-message-edit", "community-message-delete" -> {
 				if (e.has("message") && e.get("message").isJsonObject()) replaced(messageFrom(e.getAsJsonObject("message")));
@@ -614,8 +631,7 @@ public final class Communities {
 			try {
 				JsonObject res = Social.api("POST", "/v1/communities/" + communityId + "/channels/" + channelId + "/messages", body);
 				Message m = messageFrom(res.getAsJsonObject("message"));
-				List<Message> chat = chats.computeIfAbsent(channelId, k -> new CopyOnWriteArrayList<>());
-				if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				add(chats.computeIfAbsent(channelId, k -> new CopyOnWriteArrayList<>()), m);
 				if (Social.longOf(res, "nextPostAt") > 0) nextPostAt.put(channelId, Social.longOf(res, "nextPostAt"));
 				bump(m, false);
 			} catch (Exception e) {
