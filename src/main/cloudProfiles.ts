@@ -468,10 +468,11 @@ export function registerCloudProfiles(deps: CloudDeps) {
     const { server, token } = deps.session();
     const task = deps.startTask(t('Pobieranie profilu z konta'));
     const file = await tempFile();
+    let fresh: Profile | undefined;
     try {
       task.progress(t('Pobieranie z serwera'), 0, 1);
       const revision = await downloadCloud(server, token, cloudId, file);
-      const profile = newProfile(deps.defaults());
+      const profile = (fresh = newProfile(deps.defaults()));
       await installInto(profile, deps.gameDir(profile), file, task.progress);
       profile.name = uniqueName(profile.name, deps.profiles().map((p) => p.name));
       deps.add(profile);
@@ -480,6 +481,8 @@ export function registerCloudProfiles(deps: CloudDeps) {
       task.finish(true, t('Pobrano profil {0} z konta.', profile.name), profile.id);
       return profile.id;
     } catch (err) {
+      // the half-filled folder of a profile never added would come back as a broken "Odzyskany profil"
+      if (fresh && !deps.profiles().includes(fresh)) await fs.rm(deps.gameDir(fresh), { recursive: true, force: true }).catch(() => {});
       task.finish(false, t('Nie udało się pobrać profilu z konta: {0}', (err as Error).message));
       throw err;
     } finally {
