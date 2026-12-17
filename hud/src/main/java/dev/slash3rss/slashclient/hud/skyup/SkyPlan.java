@@ -243,7 +243,9 @@ public final class SkyPlan {
 			ZonedDateTime at = now.with(java.time.temporal.TemporalAdjusters.nextOrSame(s.day())).with(s.at()).withSecond(0).withNano(0);
 			// this week's has passed (and is no longer going on): next week's
 			if (over(Kind.of(s.name()), at, now)) at = at.plusWeeks(1);
-			all.add(new Next(s, at));
+			// only for a while ("Eventy od 22.12 do 06.01"): the first week within it, a year ahead at most
+			for (int w = 0; w < 53 && !within(s.name(), at); w++) at = at.plusWeeks(1);
+			if (within(s.name(), at)) all.add(new Next(s, at));
 		}
 		all.sort(java.util.Comparator.comparing(Next::at));
 		return all.subList(0, Math.min(count, all.size()));
@@ -421,6 +423,24 @@ public final class SkyPlan {
 	/** A slot only for a while, as the wiki has it: its name, then "od 22.12 do 06.01" (or glued, as saved before). */
 	private static final java.util.regex.Pattern WHILE = java.util.regex.Pattern.compile("(?iu)^(.*?\\S)\\s*od\\s*(\\d{1,2}\\.\\d{1,2})\\.?\\s*do\\s*(\\d{1,2}\\.\\d{1,2})\\.?$");
 
+	/** Whether a day is within a slot's while ("od 22.12 do 06.01", over the new year too); a slot without one always is. */
+	private static boolean within(String name, ZonedDateTime at) {
+		java.util.regex.Matcher m = WHILE.matcher(name);
+		if (!m.matches()) return true;
+		try {
+			java.time.MonthDay from = monthDay(m.group(2)), to = monthDay(m.group(3)), day = java.time.MonthDay.from(at);
+			return from.isAfter(to) ? !day.isBefore(from) || !day.isAfter(to) : !day.isBefore(from) && !day.isAfter(to);
+		} catch (RuntimeException e) {
+			// days that are no date ("od 31.02"): shown every week as before
+			return true;
+		}
+	}
+
+	private static java.time.MonthDay monthDay(String dm) {
+		String[] p = dm.split("\\.");
+		return java.time.MonthDay.of(Integer.parseInt(p[1]), Integer.parseInt(p[0]));
+	}
+
 	/** When a row is: as when(), and while the events go on which of them it is ("trwa 2/3"). */
 	static Component whenOf(Next n, ZonedDateTime now) {
 		if (event != null && !picked.isEmpty() && !n.at().isAfter(now) && Kind.of(n.slot().name()) == Kind.EVENTS)
@@ -575,7 +595,8 @@ public final class SkyPlan {
 	 */
 	/**
 	 * For the test and its screenshot, the plan as the wiki had it in December 2026: the holidays' extra hours at noon
-	 * on weekdays, each cell "Eventy", "od 22.12", "do 06.01" in lines. The coming ones' rows, "<name>=<when>;".
+	 * on weekdays, each cell "Eventy", "od 22.12", "do 06.01" in lines. The coming ones' rows on 22.12, "<name>=<when>;", then on 10.12 and 07.01 the first coming
+	 * one and the holidays' next, "|<day> <name>,<when>".
 	 */
 	public static String whileForTest() {
 		String cell = "[{\"t\":\"%s\"},{\"br\":1},{\"t\":\"od 22.12\"},{\"br\":1},{\"t\":\"do 06.01\"}]";
@@ -591,9 +612,18 @@ public final class SkyPlan {
 		rows.append("]]");
 		plan = parse(com.google.gson.JsonParser.parseString("[{\"k\":\"table\",\"rows\":" + rows + "}]").getAsJsonArray());
 		SkyReminder.hideForTest();
-		ZonedDateTime now = ZonedDateTime.of(2026, 12, 10, 11, 0, 0, 0, ZONE);
+		ZonedDateTime now = ZonedDateTime.of(2026, 12, 22, 11, 0, 0, 0, ZONE);
 		StringBuilder out = new StringBuilder();
 		for (Next n : coming(now, 3)) out.append(label(n, now).getString()).append('=').append(whenOf(n, now).getString()).append(';');
+		// before the holidays and after them: the weekend's hours first, the holidays' next on 22.12 (this year, then the next)
+		for (ZonedDateTime at : List.of(ZonedDateTime.of(2026, 12, 10, 11, 0, 0, 0, ZONE), ZonedDateTime.of(2027, 1, 7, 11, 0, 0, 0, ZONE))) {
+			List<Next> next = coming(at, Integer.MAX_VALUE);
+			out.append('|').append(next.get(0).at().toLocalDate()).append(' ').append(next.get(0).slot().name());
+			for (Next n : next) if (WHILE.matcher(n.slot().name()).matches()) {
+				out.append(',').append(n.at().toLocalDateTime());
+				break;
+			}
+		}
 		return out.toString();
 	}
 

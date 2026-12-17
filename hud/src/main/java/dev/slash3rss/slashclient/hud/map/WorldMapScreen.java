@@ -61,6 +61,8 @@ public class WorldMapScreen extends Screen {
 	/** The waypoint open in the panel, or null. */
 	public Waypoints.Point selected;
 	private EditBox name;
+	/** The name was typed into and not saved yet: saved when another point is opened or the map is left, not per key. */
+	private boolean renamed;
 	private int panelX, panelY, panelW, panelH;
 
 	public WorldMapScreen(KeyMapping key) {
@@ -100,7 +102,7 @@ public class WorldMapScreen extends Screen {
 		name.setResponder(text -> {
 			if (selected != null && !text.isBlank() && !text.strip().equals(selected.name)) {
 				selected.name = text.strip();
-				Waypoints.save();
+				renamed = true;
 			}
 		});
 		name.visible = false;
@@ -109,6 +111,7 @@ public class WorldMapScreen extends Screen {
 	}
 
 	public void select(Waypoints.Point p) {
+		saveName();
 		selected = p;
 		if (name == null) return;
 		name.visible = p != null;
@@ -643,6 +646,19 @@ public class WorldMapScreen extends Screen {
 			SlashHud.config.save();
 		}
 		super.onClose();
+	}
+
+	/** Every way out of the map (closed, another screen opened over it, leaving the world) keeps the name typed. */
+	@Override
+	public void removed() {
+		saveName();
+		super.removed();
+	}
+
+	private void saveName() {
+		if (!renamed) return;
+		renamed = false;
+		Waypoints.save();
 	}
 
 	@Override

@@ -182,7 +182,7 @@ public final class Groups {
 					if (g == null) return;
 				}
 				List<Message> chat = chats.get(m.group());
-				if (chat != null && chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				if (chat != null) add(chat, m);
 				boolean mine = m.from().equals(Social.myId());
 				boolean open = m.group().equals(viewing);
 				bump(m.group(), mine || open || !m.event().isEmpty() ? 0 : 1, m.at());
@@ -205,6 +205,15 @@ public final class Groups {
 		}
 	}
 
+	/** A chat left open all evening keeps its newest messages only (opening one shows the last ones anyway). */
+	private static final int KEPT = 500;
+
+	/** A new message at the end of a chat, the oldest ones dropped past KEPT. */
+	private static void add(List<Message> chat, Message m) {
+		if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+		while (chat.size() > KEPT) chat.remove(0);
+	}
+
 	/** "[WOLF] Wilki" for a clan's chat, else the group's name. */
 	public static String title(Group g) {
 		Clan c = clan;
@@ -213,8 +222,7 @@ public final class Groups {
 
 	/** A message of our own the server took (a picture sent through the launcher). */
 	static void added(Message m) {
-		List<Message> chat = chats.computeIfAbsent(m.group(), k -> new CopyOnWriteArrayList<>());
-		if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+		add(chats.computeIfAbsent(m.group(), k -> new CopyOnWriteArrayList<>()), m);
 		bump(m.group(), 0, m.at());
 	}
 
@@ -288,8 +296,7 @@ public final class Groups {
 			try {
 				JsonObject res = Social.api("POST", "/v1/groups/" + id + "/messages", body);
 				Message m = messageFrom(res.getAsJsonObject("message"));
-				List<Message> chat = chats.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>());
-				if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				add(chats.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>()), m);
 				bump(id, 0, m.at());
 			} catch (Exception e) {
 				Social.toast(Component.translatable("slashclient-hud.friends.notSent").getString(), Social.errorText(e), "info");

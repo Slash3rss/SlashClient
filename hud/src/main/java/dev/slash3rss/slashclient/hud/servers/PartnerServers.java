@@ -35,7 +35,7 @@ public final class PartnerServers {
 	private static final Gson GSON = new Gson();
 	private static final long REFRESH_MS = 5 * 60_000;
 	/** A picture bigger than this is not read (the server takes up to 3 MB): a broken answer cannot fill the memory. */
-	private static final int MAX_PICTURE_BYTES = 4 * 1024 * 1024;
+	static final int MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 	/** Normalized address → the picture's address on the server (with its version). */
 	private static volatile Map<String, String> backgrounds = Map.of();
 	/** Every partner's normalized address, with a picture or without. */
