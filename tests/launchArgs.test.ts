@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { withClientJarIgnored } from '../src/main/launch';
+import { splitArgs, withClientJarIgnored } from '../src/main/launch';
 
 describe('Forge launch arguments', () => {
   it('leaves the shared vanilla jar out by its own name, so Minecraft is not loaded twice', () => {
@@ -12,5 +12,12 @@ describe('Forge launch arguments', () => {
     assert.equal(withClientJarIgnored(own, '/v/1.20.1/1.20.1.jar'), own);
     // other arguments untouched
     assert.equal(withClientJarIgnored('-Xmx4G', '/v/1.20.1/1.20.1.jar'), '-Xmx4G');
+  });
+});
+
+describe('JVM arguments of a profile', () => {
+  it('keeps a quoted value with spaces in one argument', () => {
+    assert.deepEqual(splitArgs('-Xmx4G -Dlog.path="C:\\My Logs" "-Dname=a b"  -XX:+UseG1GC'), ['-Xmx4G', '-Dlog.path=C:\\My Logs', '-Dname=a b', '-XX:+UseG1GC']);
+    assert.deepEqual(splitArgs('   '), []);
   });
 });

@@ -343,13 +343,13 @@ export async function copyInstance(inst: ForeignInstance, dest: string, onProgre
   await fs.mkdir(dest, { recursive: true });
   for (const [i, item] of items.entries()) {
     onProgress?.(i, total, item);
-    await fs.cp(path.join(inst.gameDir, item), path.join(dest, item), { recursive: true, force: false, errorOnExist: false, filter });
+    await fs.cp(path.join(inst.gameDir, item), path.join(dest, item), { recursive: true, force: false, errorOnExist: false, dereference: true, filter });
   }
   // the extra folders after: what the instance has itself stays
   for (const [i, x] of (inst.extra ?? []).entries()) {
     onProgress?.(items.length + i, total, x.to || path.basename(x.from));
     const names = (await fs.readdir(x.from).catch(() => [] as string[])).filter((n) => shouldCopy(n, false));
-    for (const n of names) await fs.cp(path.join(x.from, n), path.join(dest, x.to, n), { recursive: true, force: false, errorOnExist: false, filter });
+    for (const n of names) await fs.cp(path.join(x.from, n), path.join(dest, x.to, n), { recursive: true, force: false, errorOnExist: false, dereference: true, filter });
   }
   onProgress?.(total, total, '');
 }

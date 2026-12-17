@@ -53,9 +53,9 @@ export function withClientJarIgnored(arg: string, clientJar: string): string {
   return !jar || list.includes(jar) ? arg : `${arg},${jar}`;
 }
 
-/** Splits user-supplied JVM arguments, honouring double quotes. */
-function splitArgs(text: string): string[] {
-  return [...text.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+/** Splits user-supplied JVM arguments, honouring double quotes, also inside one argument (`-Dlog.path="C:\My Logs"`). */
+export function splitArgs(text: string): string[] {
+  return (text.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []).map((a) => a.replace(/"/g, ''));
 }
 
 export interface LaunchOptions {

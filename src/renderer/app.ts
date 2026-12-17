@@ -354,7 +354,7 @@ function trimStack() {
 }
 /** Installs the downloaded update; with a game running it waits for it to close (quitting would end the game). */
 async function installUpdateNow() {
-  if ((await api.installUpdate()) === 'after-game') toast(t('Aktualizacja zainstaluje się, gdy zamkniesz grę.'));
+  if ((await api.installUpdate()) === 'after-game') toast(t('Aktualizacja zainstaluje się, gdy zamkniesz grę lub skończy się instalacja.'));
 }
 
 function toast(message: string, isError = false, action?: { label: string; run: () => void; icon?: string; onGone?: () => void }) {
