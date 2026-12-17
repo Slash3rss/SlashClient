@@ -563,8 +563,8 @@ public final class SkyTasks {
 		return new java.util.TreeSet<>(data().done()).toString();
 	}
 
-	/** SkyUp in the chat once a task is handed in: "Wyzwania » Ukończono zadanie Składzik!". */
-	private static final java.util.regex.Pattern COMPLETED = java.util.regex.Pattern.compile("(?iu)wyzwania\\b.*?ukończono\\s+zadanie\\s*:?\\s+(.+?)[\\s!.«»]*$");
+	/** SkyUp in the chat once a task is handed in: "Wyzwania » Ukończono zadanie Składzik!" (at the line's start: a player saying it is not). */
+	private static final java.util.regex.Pattern COMPLETED = java.util.regex.Pattern.compile("(?iu)^\\s*wyzwania\\s*(?:»|>>).*?ukończono\\s+zadanie\\s*:?\\s+(.+?)[\\s!.«»]*$");
 
 	/** A task's name compared by its letters and digits only (SkyUp's arrows, glyphs and colours aside). */
 	private static String nameKey(String s) {

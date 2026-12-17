@@ -139,6 +139,8 @@ public final class SkyCase {
 				if (Files.exists(FILE)) lifetime = GSON.fromJson(Files.readString(FILE), Data.class);
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: SkyUp cases: {}", e.toString());
+				// kept aside, not overwritten by the next save: the case history can be got back
+				dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			}
 			if (lifetime == null) lifetime = new Data();
 			if (lifetime.cases == null) lifetime.cases = new LinkedHashMap<>();
@@ -217,9 +219,10 @@ public final class SkyCase {
 
 	/** Colour codes with § or & (also "&#rrggbb" and "§x§r§r…"), as the server may send them in the text itself. */
 	private static final Pattern CODES = Pattern.compile("(?i)[§&]x(?:[§&][0-9a-f]){6}|[§&]#[0-9a-f]{6}|[§&][0-9a-fk-or]");
-	private static final Pattern WIN = Pattern.compile("(?i)SkyCase\\s*(?:»|>>)\\s*Wygrano\\s*:\\s*(.+?)\\s*!*\\s*$");
+	/** SkyUp's lines start the line: a player writing "SkyCase » Wygrano: …" in the chat is no win. */
+	private static final Pattern WIN = Pattern.compile("(?i)^\\s*SkyCase\\s*(?:»|>>)\\s*Wygrano\\s*:\\s*(.+?)\\s*!*\\s*$");
 	/** SkyUp's newer line, said for everyone's wins: "SkyCase » Guardes otworzył Elementium i wygrał: :: Perun ::!" (player, case, reward). */
-	private static final Pattern OPENED = Pattern.compile("(?i)SkyCase\\s*(?:»|>>)\\s*(\\S+)\\s+otworzył\\s+(.+?)\\s+i\\s+wygrał\\s*:\\s*(.+?)\\s*!*\\s*$");
+	private static final Pattern OPENED = Pattern.compile("(?i)^\\s*SkyCase\\s*(?:»|>>)\\s*(\\S+)\\s+otworzył\\s+(.+?)\\s+i\\s+wygrał\\s*:\\s*(.+?)\\s*!*\\s*$");
 	/** ":: Karambit ::", "♦ Klejnot klucznika ♦": the name inside. */
 	private static final Pattern DECORATED = Pattern.compile("^(?::{2,}|♦+)\\s*(.+?)\\s*(?::{2,}|♦+)$");
 	private static final Pattern COUNT_BEFORE = Pattern.compile("(?i)^(\\d{1,5})\\s*[x×]\\s+(.+)$");
@@ -392,8 +395,8 @@ public final class SkyCase {
 		return same;
 	}
 
-	/** The game log's start of a chat line: "[14:08:00] [Render thread/INFO]: [System] [CHAT] ". */
-	private static final Pattern LOG_PREFIX = Pattern.compile("^\\s*(?:\\[[^\\]]*\\]\\s*)+?:?\\s*(?:\\[System\\]\\s*)?(?:\\[CHAT\\]\\s*)");
+	/** The game log's start of a chat line: "[14:08:00] [Render thread/INFO]: [System] [CHAT] ", then the chat's time stamp if on ("[14:08] "). */
+	private static final Pattern LOG_PREFIX = Pattern.compile("^\\s*(?:(?:\\[[^\\]]*\\]\\s*)+?:?\\s*(?:\\[System\\]\\s*)?\\[CHAT\\]\\s*)?(?:\\[\\d{2}:\\d{2}\\]\\s*)?");
 
 	/**
 	 * Wins the counter missed, added by hand from a part of the game's log (logs/latest.log) pasted
