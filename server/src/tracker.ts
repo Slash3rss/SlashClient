@@ -98,15 +98,24 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
       const d = today();
       const sender = owner || `ip:${ip}`;
       if (d.total + size > (ctx.dailyBytes?.() ?? LOGS_PER_DAY) || (d.each.get(sender) ?? 0) + size > (ctx.dailyBytesEach?.() ?? LOGS_PER_DAY_EACH)) ctx.fail(429, 'daily_limit');
-      if (ctx.diskFree && (await ctx.diskFree(ctx.dir).catch(() => Infinity)) - size < (ctx.minFreeBytes?.() ?? 0)) ctx.fail(507, 'storage_full');
-      d.total += size;
-      d.each.set(sender, (d.each.get(sender) ?? 0) + size);
-      let id: string;
-      do id = randomBytes(8).toString('base64url').replace(/[-_]/g, '').padEnd(10, 'x').slice(0, 10);
-      while (db.sharedLog(id));
-      await writeFile(fileOf(id), await pack(log));
-      db.addLog(id, owner, size, log.split('\n').length);
-      return { id, url: `/logi/${id}`, expiresAt: Date.now() + logDays() * 86_400_000 };
+      // taken before waiting for the disk, so logs sent at the same time cannot all slip under the share
+      const take = (n: number) => {
+        d.total += n;
+        d.each.set(sender, (d.each.get(sender) ?? 0) + n);
+      };
+      take(size);
+      try {
+        if (ctx.diskFree && (await ctx.diskFree(ctx.dir).catch(() => Infinity)) - size < (ctx.minFreeBytes?.() ?? 0)) ctx.fail(507, 'storage_full');
+        let id: string;
+        do id = randomBytes(8).toString('base64url').replace(/[-_]/g, '').padEnd(10, 'x').slice(0, 10);
+        while (db.sharedLog(id));
+        await writeFile(fileOf(id), await pack(log));
+        db.addLog(id, owner, size, log.split('\n').length);
+        return { id, url: `/logi/${id}`, expiresAt: Date.now() + logDays() * 86_400_000 };
+      } catch (e) {
+        take(-size);
+        throw e;
+      }
     }],
     ['GET', /^\/v1\/logs\/(\w+)$/, async (req, [id]) => {
       ctx.limitViews?.(`log-view:${ctx.clientIp(req)}`);

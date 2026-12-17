@@ -10,7 +10,7 @@ const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-tracker-'));
 let base = '';
 let app: ReturnType<typeof createApp>;
 /** The server's disk as the app sees it (tests fill it up). */
-const disk = { free: 100 * 1024 ** 3 };
+const disk: { free: number; slow?: Promise<unknown> } = { free: 100 * 1024 ** 3 };
 
 async function call(method: string, url: string, token?: string, body?: unknown, raw?: Buffer) {
   const res = await fetch(base + url, {
@@ -30,7 +30,7 @@ async function call(method: string, url: string, token?: string, body?: unknown,
 const login = async (name: string) => (await call('POST', '/v1/auth/dev', undefined, { name })).body as { token: string; user: { id: string } };
 
 before(async () => {
-  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'http://localhost', allowDevLogin: true, oauth: {}, adminHandles: ['Szef'], storage: { diskSpace: async () => ({ total: 200 * 1024 ** 3, free: disk.free }) } });
+  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'http://localhost', allowDevLogin: true, oauth: {}, adminHandles: ['Szef'], storage: { diskSpace: async () => (await disk.slow, { total: 200 * 1024 ** 3, free: disk.free }) } });
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
@@ -89,7 +89,18 @@ describe('shared logs', () => {
     assert.equal((await call('POST', '/v1/logs', boss.token, undefined, Buffer.from('mały log'))).status, 200);
     disk.free = 10 * 1024 * 1024;
     assert.equal((await call('POST', '/v1/logs', boss.token, undefined, Buffer.from('mały log'))).body.error, 'storage_full');
+    // a log the disk had no room for does not count to the sender's share
+    const late = await login('PoznyLog');
+    assert.equal((await call('POST', '/v1/logs', late.token, undefined, half)).body.error, 'storage_full');
     disk.free = 100 * 1024 ** 3;
+    assert.equal((await call('POST', '/v1/logs', late.token, undefined, half)).status, 200);
+    // logs sent at the same time share one day's limit too (all of them wait for a slow disk)
+    const many = await login('WieleLogow');
+    const third = Buffer.alloc(400 * 1024, 99);
+    disk.slow = new Promise((r) => setTimeout(r, 300));
+    const answers = await Promise.all([1, 2, 3].map(() => call('POST', '/v1/logs', many.token, undefined, third)));
+    disk.slow = undefined;
+    assert.deepEqual(answers.map((a) => a.status).sort(), [200, 200, 429]);
     await set({ 'security.reportsPerMinute': 6, 'logs.maxAnonymousBytes': 1024 * 1024, 'logs.dailyMbEach': 64 });
   });
 });
