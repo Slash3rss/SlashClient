@@ -152,6 +152,11 @@ const launching = new Set<string>();
 /** Profiles whose files are being replaced (a modpack update, the account's copy): no Play and no form save meanwhile. */
 const updating = new Set<string>();
 const profileBusy = (id: string) => games.has(id) || launching.has(id) || updating.has(id);
+/** The profile's files are whole again: a launcher update that waited for it can install now. */
+function doneUpdating(id: string) {
+  updating.delete(id);
+  installAfterLastGame();
+}
 let loginAbort: AbortController | undefined;
 let discord: DiscordPresence | undefined;
 
@@ -559,6 +564,8 @@ handle('settings:save', async (settings: Partial<Settings>) => {
 
 handle('profile:save', async (profile: Profile) => {
   const clean = newProfile(profile);
+  // the id names the profile's folder (and what Delete may trash): never a path like '..'; ids already saved stay usable
+  if (typeof clean.id !== 'string' || (!/^[\w-]{1,64}$/.test(clean.id) && !store.profiles.some((p) => p.id === clean.id))) throw new Error(t('Nie znaleziono profilu.'));
   // the update changes the profile in place (its version, its modpack): a form saved meanwhile would undo that
   if (updating.has(clean.id)) throw new Error(t('Poczekaj, aż skończy się aktualizacja profilu.'));
   const i = store.profiles.findIndex((p) => p.id === clean.id);
@@ -1310,10 +1317,11 @@ const manualNote = (manual: ManualFile[]) => manual.length
 
 async function installModpackTask(title: string, iconUrl: string | undefined, getPack: (task: ReturnType<typeof startTask>) => Promise<Pack>): Promise<string> {
   const task = startTask(t('Instalowanie modpacka: {0}', title), iconUrl);
+  let fresh: Profile | undefined;
   try {
     const pack = await getPack(task);
     const { file, version, source } = pack;
-    const profile = newProfile(newMemory());
+    const profile = (fresh = newProfile(newMemory()));
     const gameDir = profileGameDir(profile);
     const { info, manual } = await installPackFile(profile, file, false, task.progress);
     profile.name = info.name;
@@ -1340,6 +1348,8 @@ async function installModpackTask(title: string, iconUrl: string | undefined, ge
     task.finish(true, (manual.length ? t('Zainstalowano modpack {0}.', info.name) : t('Zainstalowano modpack {0}. Profil jest gotowy do gry.', info.name)) + memoryNote + manualNote(manual), profile.id, manual.length);
     return profile.id;
   } catch (err) {
+    // the half-filled folder of a profile never added would come back as a broken "Odzyskany profil"
+    if (fresh && !store.profiles.includes(fresh)) await fsp.rm(profileGameDir(fresh), { recursive: true, force: true }).catch(() => {});
     task.finish(false, t('Nie udało się zainstalować modpacka: {0}', (err as Error).message));
     throw err;
   }
@@ -1411,7 +1421,7 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
     task.finish(false, t('Nie udało się zaktualizować modpacka: {0}', message));
     throw restored ? new Error(message) : err;
   } finally {
-    updating.delete(profile.id);
+    doneUpdating(profile.id);
   }
 });
 
@@ -1847,7 +1857,7 @@ handle('snapshots:restore', async (profileId: string, id: string) => {
     await persist();
     return info;
   } finally {
-    updating.delete(profile.id);
+    doneUpdating(profile.id);
   }
 });
 handle('snapshots:delete', (profileId: string, id: string) => deleteSnapshot(snapshotsDirOf(profileById(profileId)), id));
@@ -1865,7 +1875,7 @@ const cloudProfiles = registerCloudProfiles({
   startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!store.settings.socialToken,
   pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage),
   snapshot: snapshotBefore, restore: restoreBefore, defaults: newMemory,
-  hold: (profileId, on) => void (on ? updating.add(profileId) : updating.delete(profileId)),
+  hold: (profileId, on) => void (on ? updating.add(profileId) : doneUpdating(profileId)),
   add: (profile) => {
     store.profiles.push(profile);
     store.settings.selectedProfileId = profile.id;
@@ -1874,6 +1884,7 @@ const cloudProfiles = registerCloudProfiles({
 });
 registerVersionMove({
   handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
+  hold: (profileId, on) => void (on ? updating.add(profileId) : doneUpdating(profileId)),
   startTask: (title) => startTask(title), resolveVersion: resolveVersionId, snapshot: snapshotBefore,
   loaderSupports: async (loader, gameVersion) => loader === 'vanilla' || (await loaderVersions(loader, gameVersion).catch(() => [])).length > 0,
   source: { ...modrinthSource, curseforge: (...args) => (curseforge(), curseForgeMoveCheck(...args)) },
@@ -1962,7 +1973,8 @@ handle('skin:save', async (accountId: string) => {
 });
 /** "Install" pressed while a game runs: the launcher quits to install, so it waits for the last game to close. */
 let installAfterGames = false;
-const gamesBusy = () => games.size > 0 || launching.size > 0;
+// a profile whose files are being replaced (modpack update, cloud download, snapshot) would be left half done
+const gamesBusy = () => games.size > 0 || launching.size > 0 || updating.size > 0;
 /**
  * The waiting update, a moment after the last game: what follows the game (settings, the session) is
  * written first. A game started again in that moment keeps the update waiting for it instead of the

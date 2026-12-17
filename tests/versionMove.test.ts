@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  applyMove, checkMove, missingDependencies, modLoaders, moveCounts, moveTargets, planMove, readMoveReport, saveMoveReport,
+  applyMove, checkMove, missingDependencies, modLoaders, moveCounts, moveTargets, planMove, readMoveReport, registerVersionMove, saveMoveReport,
   type ModFile, type MoveSource, type MoveVersion,
 } from '../src/main/versionMove';
 import { readManifest } from '../src/main/modrinth';
+import { newProfile } from '../src/main/store';
 
 const sha1 = (text: string) => createHash('sha1').update(text).digest('hex');
 
@@ -273,5 +274,35 @@ describe('moving a profile to another Minecraft version: mods from CurseForge', 
     const checked = await checkMove(game, '1.21.1', '1.21.4', 'fabric', source);
     assert.deepEqual(checked.plan.items.map((i) => i.status), ['unknown', 'unknown']);
     await fs.rm(game, { recursive: true, force: true });
+  });
+});
+
+describe('moving a profile to another Minecraft version: the lock', () => {
+  it('holds the profile while it moves and never starts under a running game', async () => {
+    const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-move-'));
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' });
+    const held = new Set<string>();
+    let playing = false;
+    let heldMeanwhile = false;
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    registerVersionMove({
+      handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => Promise<unknown>),
+      profiles: () => [profile], gameDir: () => ((heldMeanwhile = held.has(profile.id)), game),
+      running: (id) => playing || held.has(id), // like the launcher: a held profile counts as busy
+      hold: (id, on) => void (on ? held.add(id) : held.delete(id)),
+      persist: async () => {}, startTask: () => ({ progress: () => {}, finish: () => {} }),
+      resolveVersion: async (v) => v,
+      loaderSupports: async () => true, snapshot: async () => ({}), backupWorlds: async () => 0, installMod: async () => [],
+    });
+    try {
+      await handlers.get('move:recheck')!(profile.id);
+      assert.ok(heldMeanwhile);
+      assert.equal(held.size, 0);
+      playing = true;
+      await assert.rejects(handlers.get('move:recheck')!(profile.id), /Zamknij|Close/);
+      assert.equal(held.size, 0);
+    } finally {
+      await fs.rm(game, { recursive: true, force: true });
+    }
   });
 });
