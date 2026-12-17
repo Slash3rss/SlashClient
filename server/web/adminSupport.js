@@ -14,7 +14,7 @@ const ERRORS = {
   bad_taxCode: 'Kod podatkowy Stripe ma postać txcd_ i 8 cyfr, np. txcd_10000000.',
   bad_clientId: 'Zły Client ID PayPal.', bad_clientSecret: 'Zły Secret PayPal.', bad_webhookId: 'Zły Webhook ID PayPal (wielkie litery i cyfry).',
   bad_methods: 'Nieznana metoda płatności. Dozwolone: card, blik, p24, link, paypal, revolut_pay, klarna, sepa_debit, bancontact, ideal, eps.',
-  bad_tier_id: 'Id poziomu: małe litery, cyfry i _, 2–30 znaków.', bad_level: 'Poziom: liczba 1–9.', bad_color: 'Kolor w formacie #rrggbb.',
+  bad_tier_id: 'Id poziomu: małe litery, cyfry i _, 2–30 znaków.', bad_name: 'Podaj nazwę poziomu.', bad_level: 'Poziom: liczba 1–9.', bad_color: 'Kolor w formacie #rrggbb.',
   bad_price: 'Cena: 0 (brak) albo od 2 do 10 000.', bad_days: 'Liczba dni poza zakresem.', bad_limit_factor: 'Mnożnik limitów: 1–10.',
   tier_in_use: 'Ktoś miał albo opłacił ten poziom: zamiast usuwać, wyłącz go.', no_player: 'Nie ma takiego gracza.', bad_tier: 'Wybierz poziom.',
   not_extendable: 'Tego przyznania nie da się przedłużyć (odebrane albo na zawsze).', already_revoked: 'Już odebrane.',

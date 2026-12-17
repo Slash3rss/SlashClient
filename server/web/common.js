@@ -184,7 +184,6 @@ const ERRORS = {
   bad_alias: (d) => d.alias ? `„${d.alias}” nie wygląda na adres serwera.` : 'Któryś adres nie wygląda na adres serwera.',
   alias_taken: (d) => `Adres ${d.alias ?? ''} należy już do serwera partnerskiego ${d.partner ?? ''}.`,
   too_many_aliases: (d) => `Za dużo adresów (najwięcej ${d.max ?? 20}).`,
-  bad_name: 'Nick: 3–16 znaków, litery, cyfry i _.',
   bad_cape: 'Tej peleryny nie możesz teraz założyć.',
   provider_disabled: 'Ten sposób logowania jest wyłączony.',
   provider_failed: 'Logowanie się nie udało, spróbuj ponownie.',
