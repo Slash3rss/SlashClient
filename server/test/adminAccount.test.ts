@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import WebSocket from 'ws';
 import { createApp } from '../src/app.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-account-'));
@@ -223,6 +224,39 @@ describe('admin: export, delete and restore', () => {
     assert.ok(!list.accounts.some((a: any) => a.uuid === zosia.user.id));
     const d = (await call('GET', `/v1/admin/users/${zosia.user.id}/account`, boss.token)).body;
     assert.ok(d.log.some((e: any) => e.action === 'restore') && d.log.some((e: any) => e.action === 'delete'));
+  });
+
+  it('gives a restored account its communities\' live messages at once', async () => {
+    const boss = await login('Szef');
+    const owner = await login('WspolWlasc');
+    const ola = await login('WspolOla');
+    const made = (await call('POST', '/v1/communities', owner.token, { name: 'Czat przywrócony' })).body.community;
+    const general = made.channels.find((c: any) => c.kind === 'general').id as string;
+    assert.equal((await call('POST', `/v1/communities/${made.id}/join`, ola.token)).status, 200);
+    const send = (text: string) => call('POST', `/v1/communities/${made.id}/channels/${general}/messages`, owner.token, { text });
+    await call('DELETE', `/v1/admin/users/${ola.user.id}`, boss.token);
+    // someone joins while she is gone, and a message goes to the members as they are then
+    assert.equal((await call('POST', `/v1/communities/${made.id}/join`, (await login('WspolNowy')).token)).status, 200);
+    await send('w trakcie');
+    const entry = (await call('GET', '/v1/admin/deleted-accounts', boss.token)).body.accounts.find((a: any) => a.uuid === ola.user.id);
+    assert.equal((await call('POST', `/v1/admin/deleted-accounts/${entry.id}/restore`, boss.token)).body.ok, true);
+    const again = await login('WspolOla');
+    const ws = new WebSocket(base.replace('http', 'ws') + '/v1/ws');
+    const events: any[] = [];
+    ws.on('message', (d) => events.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ type: 'auth', token: again.token, presence: { status: 'online' } }));
+    const waitFor = async (pred: (e: any) => boolean) => {
+      for (let i = 0; i < 100; i++) {
+        if (events.some(pred)) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error('event did not come');
+    };
+    await waitFor((e) => e.type === 'ready');
+    await send('po');
+    await waitFor((e) => e.type === 'community-message' && e.message.text === 'po');
+    ws.close();
   });
 
   it('forgets deleted accounts after their time, or at once when asked', async () => {

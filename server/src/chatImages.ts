@@ -130,6 +130,15 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
 
   /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
   const slot = ctx.uploadSlot ?? uploadSlots(2, ctx.fail);
+  /** Bytes being written now, by owner ("o:") and by chat ("r:"): counted with the saved ones, so uploads at once cannot pass the limits together. */
+  const writing = new Map<string, number>();
+  const addWriting = (keys: string[], n: number) => {
+    for (const k of keys) {
+      const v = (writing.get(k) ?? 0) + n;
+      if (v) writing.set(k, v);
+      else writing.delete(k);
+    }
+  };
 
   async function readBlob(req: http.IncomingMessage, max: number): Promise<Buffer> {
     if (Number(req.headers['content-length']) > max) {
@@ -169,13 +178,19 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
     const data = await slot(me, req, () => readBlob(req, chat ? Math.min(limits.maxBytes, chat.maxBytes) : limits.maxBytes));
     if (data.length < MIN_BYTES) ctx.fail(400, 'bad_request');
     const bytesToday = (sql.prepare('SELECT COALESCE(SUM(size), 0) AS bytes FROM chat_images WHERE owner = ? AND created_at > ?').get(me, since) as { bytes: number }).bytes;
-    if (Number(bytesToday) + data.length > limits.bytesPerDay) ctx.fail(429, 'image_quota');
-    if (chat && usage(recipient).bytes + data.length > chat.quotaBytes) ctx.fail(409, 'chat_media_full');
+    if (Number(bytesToday) + (writing.get(`o:${me}`) ?? 0) + data.length > limits.bytesPerDay) ctx.fail(429, 'image_quota');
+    if (chat && usage(recipient).bytes + (writing.get(`r:${recipient}`) ?? 0) + data.length > chat.quotaBytes) ctx.fail(409, 'chat_media_full');
     const id = randomBytes(16).toString('base64url');
-    // written aside and moved in, so a half-written file is never served
-    await writeFile(`${fileOf(id)}.part`, data);
-    await rename(`${fileOf(id)}.part`, fileOf(id));
-    sql.prepare('INSERT INTO chat_images (id, owner, recipient, size, created_at) VALUES (?, ?, ?, ?, ?)').run(id, me, recipient, data.length, Date.now());
+    const keys = [`o:${me}`, `r:${recipient}`];
+    addWriting(keys, data.length);
+    try {
+      // written aside and moved in, so a half-written file is never served
+      await writeFile(`${fileOf(id)}.part`, data);
+      await rename(`${fileOf(id)}.part`, fileOf(id));
+      sql.prepare('INSERT INTO chat_images (id, owner, recipient, size, created_at) VALUES (?, ?, ?, ?, ?)').run(id, me, recipient, data.length, Date.now());
+    } finally {
+      addWriting(keys, -data.length);
+    }
     return { id, size: data.length };
   }
 
@@ -333,10 +348,12 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
     // the chat's own lower limits, by its owner (a clan's: its owner); nothing set: the panel's
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/media\/limits$/, async (req, [group]) => {
       const me = ctx.authed(req);
+      // the body first: a member taken out (or a role taken away) while it came in must not still count
+      const raw = await body(req);
       memberOrThrow(group, me);
       const global = ctx.groupLimits?.(group);
       if (!global || !ctx.overrides || !ctx.manages?.(group, me)) ctx.fail(403, 'not_allowed');
-      const own = cleanOverrides(await body(req), global!);
+      const own = cleanOverrides(raw, global!);
       if (own === 'bad_limits') ctx.fail(400, 'bad_limits');
       ctx.overrides!.set(`g:${group}`, own as Exclude<typeof own, 'bad_limits'>, me);
       return limitsView(group, me);

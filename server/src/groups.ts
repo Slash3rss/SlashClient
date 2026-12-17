@@ -392,9 +392,10 @@ export function createGroups(deps: Deps) {
     }],
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/messages$/, async (req, [id]) => {
       const me = authed(req);
+      // the body first: a member taken out while it came in gets no message through
+      const { text, image } = await body(req);
       groupOf(me, id);
       deps.limitMessages(me);
-      const { text, image } = await body(req);
       // a picture's message was counted with its upload
       if (image === undefined) deps.limitBurst?.(me, `g:${id}`);
       if (typeof text !== 'string' || !text.trim()) fail(400, 'empty');
@@ -415,13 +416,15 @@ export function createGroups(deps: Deps) {
     // the author changes their text within EDIT_WINDOW_MS, encrypted again for the members now (not pictures or the group's lines)
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/messages\/(\d{1,15})\/edit$/, async (req, [id, raw]) => {
       const me = authed(req);
+      // the body first: a member taken out while it came in edits nothing, and the message is read as it is now
+      const { text } = await body(req);
       groupOf(me, id);
       (deps.limitEdits ?? deps.limitMessages)(me);
       const old = store.message(id, Number(raw));
       if (!old || !store.readersOf(id, old.id).includes(me)) fail(404, 'not_found');
       const refusal = editRefusal(old!, me, !!deps.images?.().has(old!.id, id), Date.now(), editWindow());
       if (refusal) fail(...refusal);
-      const t = cleanText((await body(req)).text, old!.text.startsWith('e2e1:'));
+      const t = cleanText(text, old!.text.startsWith('e2e1:'));
       store.editMessage(old!.id, t);
       const message = store.message(id, old!.id)!;
       for (const m of store.readersOf(id, message.id)) push(m, { type: 'group-message-edit', message });
@@ -501,8 +504,10 @@ export function createGroups(deps: Deps) {
     // any member may rename it (as in most chats)
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/name$/, async (req, [id]) => {
       const me = authed(req);
+      // the body first: a member taken out while it came in renames nothing
+      const raw = await body(req);
       const g = plainGroup(me, id);
-      const name = cleanGroupName((await body(req)).name);
+      const name = cleanGroupName(raw.name);
       if (!name) fail(400, 'bad_group_name');
       if (name === g.name) return { group: view(id, me) };
       deps.limitChanges(me);
