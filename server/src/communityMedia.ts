@@ -421,6 +421,8 @@ export function createCommunityMedia(ctx: MediaContext) {
 
   /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
   const slot = ctx.uploadSlot ?? uploadSlots(2, fail);
+  /** Bytes being written now, by community: counted with its store, so uploads at once cannot overfill it together. */
+  const writing = new Map<string, number>();
 
   async function readBody(req: http.IncomingMessage, limit?: number): Promise<Buffer> {
     const max = Math.min(L.imageBytes, limit ?? Infinity);
@@ -537,22 +539,31 @@ export function createCommunityMedia(ctx: MediaContext) {
       }
       const clean = cleanJpeg(await slot(me, req, () => readBody(req, chat?.maxBytes)), L.imageSide);
       if (!clean) fail(400, 'not_an_image');
-      if (chat && store.usage(community).bytes + clean!.jpeg.length > chat.quotaBytes) fail(409, 'chat_media_full');
+      const size = clean!.jpeg.length;
+      if (chat && store.usage(community).bytes + (writing.get(community) ?? 0) + size > chat.quotaBytes) fail(409, 'chat_media_full');
       const id = randomBytes(16).toString('base64url');
-      // written aside and moved in, so a half-written file is never served
-      await writeFile(`${fileOf(id)}.part`, clean!.jpeg);
-      await rename(`${fileOf(id)}.part`, fileOf(id));
-      store.addImage({ id, community, channel, owner: me, size: clean!.jpeg.length, width: clean!.width, height: clean!.height, createdAt: Date.now() });
+      writing.set(community, (writing.get(community) ?? 0) + size);
+      try {
+        // written aside and moved in, so a half-written file is never served
+        await writeFile(`${fileOf(id)}.part`, clean!.jpeg);
+        await rename(`${fileOf(id)}.part`, fileOf(id));
+        store.addImage({ id, community, channel, owner: me, size, width: clean!.width, height: clean!.height, createdAt: Date.now() });
+      } finally {
+        const left = (writing.get(community) ?? 0) - size;
+        if (left) writing.set(community, left);
+        else writing.delete(community);
+      }
       return { id, w: clean!.width, h: clean!.height, size: clean!.jpeg.length };
     }],
     // a vote: `options` the chosen ones' numbers (one at most unless the poll allows several; none takes it back)
     ['POST', route(`/messages/${MID}/vote`), async (req, [community, channel, raw]) => {
       const me = ctx.authed(req);
+      // the body first: a member muted or taken out while it came in gets no vote in
+      const { options } = await ctx.body(req);
       const member = ctx.reader(community, channel, me);
       const { p } = pollMessage(community, channel, Number(raw), me);
       if (member.mutedUntil > Date.now()) fail(403, 'community_muted');
       if (p.closedAt || (p.endsAt && p.endsAt <= Date.now())) fail(409, 'poll_closed');
-      const { options } = await ctx.body(req);
       if (!Array.isArray(options) || options.some((o) => !Number.isInteger(o) || o < 0 || o >= p.options.length) || new Set(options).size !== options.length
         || (!p.multiple && options.length > 1)) fail(400, 'bad_vote');
       ctx.limitVotes?.(me);
@@ -592,10 +603,12 @@ export function createCommunityMedia(ctx: MediaContext) {
     // the community's own lower limits, by its admins (nothing set: the panel's)
     ['POST', new RegExp(`^/v1/communities/${ID}/media/limits$`), async (req, [community]) => {
       const me = ctx.authed(req);
+      // the body first: a role taken away while it came in must not still count
+      const raw = await ctx.body(req);
       const global = ctx.chatLimits?.();
       if (!global || !ctx.overrides || !ctx.manages?.(community, me)) fail(403, 'not_allowed');
       const g = { ...global!, maxBytes: Math.min(global!.maxBytes, L.imageBytes), days: Math.min(global!.days, L.imageDays) };
-      const own = cleanOverrides(await ctx.body(req), g);
+      const own = cleanOverrides(raw, g);
       if (own === 'bad_limits') fail(400, 'bad_limits');
       ctx.overrides!.set(`c:${community}`, own as Exclude<typeof own, 'bad_limits'>, me);
       ctx.log(community, me, 'media_limits', '', Object.entries(own).map(([k, v]) => `${k}=${v}`).join(', '));

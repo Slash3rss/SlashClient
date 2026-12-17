@@ -354,6 +354,15 @@ describe('the admin\'s queue', () => {
     assert.equal(res.body.refund.status, 'approved');
     assert.match(res.body.subscriptionError, /try again later/);
     assert.ok((await log()).some((e) => e.action === 'support_refund_cancel_error' && e.target === 'Monthly' && e.detail.includes('sub_r2')));
+
+    // given back by hand: the subscription is cancelled too
+    await sendStripe(stripeEvent('customer.subscription.deleted', { id: 'sub_r2', object: 'subscription', status: 'canceled', cancel_at_period_end: false }));
+    const third = await monthly('sub_r3');
+    const r3 = (await ask(mo.token, third)).body.refund;
+    const manual = await call('POST', `/v1/admin/support/refunds/${r3.id}/manual`, admin.token);
+    assert.equal(manual.body.refund.status, 'refunded');
+    assert.equal(manual.body.subscriptionError, undefined);
+    assert.ok(stripeCalls.some((c) => c.method === 'DELETE' && c.path === '/v1/subscriptions/sub_r3'));
   });
 
   it('refunds through PayPal on the capture with the request as PayPal-Request-Id', async () => {

@@ -1401,6 +1401,7 @@ export function createApp(cfg: Config) {
       cosmeticsChanged(id);
     },
     phones: phones && { of: (uuid) => phones!.store.of(uuid), remove: (pid) => phones!.store.remove(pid) },
+    recountCommunity: (id) => communities.store.recount(id),
     removeFiles: async (id) => {
       // the account's community messages went with it, their pictures go now too (first: nothing async can stop it)
       communities.media.dropDetached();
@@ -2061,9 +2062,10 @@ export function createApp(cfg: Config) {
     // "join me": a server address (and the game version) as a message with a Join button
     ['POST', /^\/v1\/invites\/([\w-]+)$/, async (req, [other]) => {
       const me = authed(req);
+      // the body first: a friend removed (or blocking) while it came in gets no invite through
+      const { server, version } = await body(req);
       friendOrThrow(me, other);
       limitMessages(me);
-      const { server, version } = await body(req);
       if (typeof server !== 'string' || !SERVER_ADDRESS.test(server)) throw new HttpError(400, 'bad_server');
       limitBurst(me, `d:${other}`);
       const invite = {

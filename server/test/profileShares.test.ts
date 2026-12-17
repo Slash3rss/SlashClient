@@ -159,6 +159,17 @@ describe('sharing a profile by code', () => {
     assert.equal(readdirSync(sharesDir).filter((f) => f.endsWith('.part')).length, 0);
   });
 
+  it('keeps uploads sent at once within the number of codes and the quota', async () => {
+    const n = await login('Rownolegly');
+    for (let i = 0; i < 2; i++) assert.equal((await call('POST', '/v1/profile-shares', n.token, pack())).status, 200);
+    const both = await Promise.all([0, 1].map(() => call('POST', '/v1/profile-shares', n.token, pack())));
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await call('GET', '/v1/profile-shares', n.token)).body.shares.length, 3);
+    const q = await login('RownoleglyKwota');
+    const big = await Promise.all([0, 1].map(() => call('POST', '/v1/profile-shares', q.token, pack('c'.repeat(900)))));
+    assert.deepEqual(big.map((r) => r.body.error ?? 'ok').sort(), ['ok', 'share_quota']);
+  });
+
   it('answers unknown and malformed codes with 404', async () => {
     assert.equal((await call('GET', '/v1/profile-shares/ZZZZZZZZ')).status, 404);
     assert.equal((await call('GET', '/v1/profile-shares/nope/file')).status, 404);

@@ -226,6 +226,16 @@ export function refundRoutes(d: RefundDeps) {
     }
   }
 
+  /** cancelSubscription for an admin's refund: a failure goes to the log, and back to the panel. */
+  async function cancelFor(me: string, r: RefundRequest, p: Payment) {
+    const cancelError = await cancelSubscription(p);
+    if (cancelError) {
+      console.error(`wsparcie: zwrot ${r.id}: subskrypcja ${p.subscription} nie anulowana: ${cancelError}`);
+      d.audit(me, 'support_refund_cancel_error', d.handleOf(r.user), `${r.id} (${p.subscription}): ${cancelError.slice(0, 200)}`);
+    }
+    return cancelError ? { subscriptionError: cancelError } : {};
+  }
+
   const routes: [string, RegExp, Handler][] = [
     // the player's own requests
     ['GET', /^\/v1\/me\/support\/refunds$/, (req) => {
@@ -287,7 +297,7 @@ export function refundRoutes(d: RefundDeps) {
       const p = d.store.payment(r.payment) ?? fail(404, 'not_found');
       if (p.status === 'refunded') {
         refunded(p);
-        return { refund: adminView(refunds.get(id)!) };
+        return { refund: adminView(refunds.get(id)!), ...(await cancelFor(me, r, p)) };
       }
       if (p.status !== 'paid' || !p.intent) fail(400, 'not_refundable');
       let ref: string;
@@ -304,13 +314,9 @@ export function refundRoutes(d: RefundDeps) {
       refunds.update(id, ['pending'], { status: 'approved', decidedBy: me, providerRef: ref });
       const now = refunds.get(id)!;
       d.audit(me, 'support_refund', d.handleOf(r.user), `${r.id}: ${p.provider} ${p.id}, ${p.amount / 100} ${p.currency}${ref ? `, ${ref}` : ''}`);
-      const cancelError = await cancelSubscription(p);
-      if (cancelError) {
-        console.error(`wsparcie: zwrot ${r.id}: subskrypcja ${p.subscription} nie anulowana: ${cancelError}`);
-        d.audit(me, 'support_refund_cancel_error', d.handleOf(r.user), `${r.id} (${p.subscription}): ${cancelError.slice(0, 200)}`);
-      }
+      const cancelled = await cancelFor(me, r, p);
       tell(now);
-      return { refund: adminView(now), ...(cancelError ? { subscriptionError: cancelError } : {}) };
+      return { refund: adminView(now), ...cancelled };
     }],
     ['POST', /^\/v1\/admin\/support\/refunds\/(r_[\w-]{6,20})\/reject$/, async (req, [id]) => {
       const me = d.admin(req);
@@ -338,8 +344,10 @@ export function refundRoutes(d: RefundDeps) {
       });
       d.audit(me, 'support_refund_manual', d.handleOf(r.user), `${r.id} (${p.id})${taken ? '' : ', płatność już była zwrócona'}${note ? `: ${note}` : ''}`);
       if (taken) d.changed(r.user);
+      // money given back by hand must not be charged again next month
+      const cancelled = await cancelFor(me, r, p);
       tell(refunds.get(id)!);
-      return { refund: adminView(refunds.get(id)!) };
+      return { refund: adminView(refunds.get(id)!), ...cancelled };
     }],
   ];
 

@@ -290,6 +290,20 @@ describe('the Multimedia panel of group and clan chats', () => {
     }
   });
 
+  it('keeps pictures uploaded at once within the chat\'s store', async () => {
+    const own = await login('ParMedOwn');
+    const bob = await login('ParMedBob');
+    await befriend(own, bob);
+    const group = (await call('POST', '/v1/groups', own.token, { name: 'Naraz', members: [bob.user.id] })).body.group.id as string;
+    await setSettings(admin, { 'chatMedia.groupQuotaBytes': 1024 * 1024 });
+    try {
+      const both = await Promise.all([own, bob].map((p) => upload(`/v1/groups/${group}/images`, p.token, Buffer.alloc(600 * 1024, 7))));
+      assert.deepEqual(both.map((r) => r.body.error ?? 'ok').sort(), ['chat_media_full', 'ok']);
+    } finally {
+      await setSettings(admin, { 'chatMedia.groupQuotaBytes': CHAT_MEDIA_DEFAULTS.group.quotaBytes });
+    }
+  });
+
   it('drops pictures past the chat\'s keeping time, the message kept with the mark', async () => {
     const own = await login('RtMedOwn');
     const bob = await login('RtMedBob');

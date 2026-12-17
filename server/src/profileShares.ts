@@ -106,6 +106,8 @@ export function profileShareRoutes(ctx: ShareContext) {
 
   /** Uploads of an account read at once, counted with its other kinds of uploads (uploadSlots.ts). */
   const slot = ctx.uploadSlot ?? uploadSlots(2, ctx.fail);
+  /** Packs of an account being written now: counted with its shares, so uploads at once cannot pass the limits together. */
+  const saving = new Map<string, { bytes: number }[]>();
 
   /** The upload, up to the limit; the rest of a too big one is read and dropped so the launcher gets the answer. */
   async function readPack(req: http.IncomingMessage): Promise<Buffer> {
@@ -136,19 +138,32 @@ export function profileShareRoutes(ctx: ShareContext) {
       const data = await slot(me, req, () => readPack(req));
       const names = zipEntryNames(data);
       if (!names?.includes('modrinth.index.json')) ctx.fail(400, 'not_a_pack');
-      if (mine.reduce((sum, s) => sum + s.size, 0) + data.length > limits.quotaBytes) ctx.fail(409, 'share_quota');
+      // checked again now that the file is here (reading it took a while): what is shared, and what is being shared
+      const others = saving.get(me) ?? [];
+      const shared = db.profileShares(me);
+      if (shared.length + others.length >= limits.maxActive) ctx.fail(409, 'share_limit');
+      const used = shared.reduce((sum, s) => sum + s.size, 0) + others.reduce((sum, o) => sum + o.bytes, 0);
+      if (used + data.length > limits.quotaBytes) ctx.fail(409, 'share_quota');
+      const own = { bytes: data.length };
+      saving.set(me, [...others, own]);
       let code: string;
-      do code = newCode();
-      while (db.profileShare(code) || (await stat(fileOf(code)).then(() => true, () => false)));
-      // written aside and moved in, so a half-written file is never served
-      const tmp = `${fileOf(code)}.part`;
-      await writeFile(tmp, data);
-      await rename(tmp, fileOf(code));
-      const expiresAt = Date.now() + limits.days * 86_400_000;
-      db.addProfileShare({
-        code, owner: me, size: data.length, expiresAt,
-        name: text(url.searchParams.get('name'), 60), gameVersion: text(url.searchParams.get('game'), 40), loader: text(url.searchParams.get('loader'), 20),
-      });
+      try {
+        do code = newCode();
+        while (db.profileShare(code) || (await stat(fileOf(code)).then(() => true, () => false)));
+        // written aside and moved in, so a half-written file is never served
+        const tmp = `${fileOf(code)}.part`;
+        await writeFile(tmp, data);
+        await rename(tmp, fileOf(code));
+        const expiresAt = Date.now() + limits.days * 86_400_000;
+        db.addProfileShare({
+          code, owner: me, size: data.length, expiresAt,
+          name: text(url.searchParams.get('name'), 60), gameVersion: text(url.searchParams.get('game'), 40), loader: text(url.searchParams.get('loader'), 20),
+        });
+      } finally {
+        const left = (saving.get(me) ?? []).filter((o) => o !== own);
+        if (left.length) saving.set(me, left);
+        else saving.delete(me);
+      }
       return { share: view(db.profileShare(code)!) };
     }],
     // the player's own codes, with what is left of the quota
