@@ -1249,7 +1249,9 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     try {
       const before = chat.messages[0]?.id;
       const { messages, editWindowMs }: { messages: Message[]; editWindowMs?: number } = await api.socialApi('GET', `/v1/messages/${id}?limit=${PAGE}${before ? `&before=${before}` : ''}`);
-      chat.messages = [...messages, ...chat.messages];
+      // a live message may have come in while the first page was on its way
+      const known = new Set(chat.messages.map((m) => m.id));
+      chat.messages = [...messages.filter((m) => !known.has(m.id)), ...chat.messages];
       chat.editWindowMs = editWindowMs;
       chat.more = messages.length === PAGE;
       // keep the view where it was when older messages come in on top
@@ -1260,6 +1262,11 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
       }
     } catch (err) {
       deps.toast(deps.errorText(err), true);
+      // nothing loaded: forget the empty chat so it shows the spinner, not "the start of the conversation", and opening it again retries
+      if (!chat.messages.length && chats.get(id) === chat) {
+        chats.delete(id);
+        if (id === selected) renderMessages();
+      }
     } finally {
       chat.loading = false;
     }

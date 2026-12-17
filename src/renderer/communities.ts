@@ -406,7 +406,9 @@ export function createCommunities(deps: Deps) {
       const before = chat.messages[0]?.id;
       const res = await api.socialApi('GET', `/v1/communities/${at.community}/channels/${at.channel}/messages?limit=${PAGE}${before ? `&before=${before}` : ''}`);
       const messages: CommunityMessage[] = res.messages ?? [];
-      chat.messages = [...messages, ...chat.messages];
+      // a live message may have come in while the first page was on its way
+      const known = new Set(chat.messages.map((m) => m.id));
+      chat.messages = [...messages.filter((m) => !known.has(m.id)), ...chat.messages];
       Object.assign(chat, { editWindowMs: res.editWindowMs, moderator: !!res.moderator, canPost: res.canPost !== false, mutedUntil: res.mutedUntil, more: messages.length === PAGE });
       if (!before) {
         // the header's pin count and the slow mode line come with the first page
@@ -422,6 +424,11 @@ export function createCommunities(deps: Deps) {
       }
     } catch (err) {
       deps.toast(deps.errorText(err), true);
+      // nothing loaded: forget the empty chat so it shows the spinner, not "the start of the conversation", and opening it again retries
+      if (!chat.messages.length && chats.get(at.channel) === chat) {
+        chats.delete(at.channel);
+        if (open?.channel === at.channel && parts) renderMessages();
+      }
     } finally {
       chat.loading = false;
     }
