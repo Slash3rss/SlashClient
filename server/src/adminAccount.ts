@@ -37,6 +37,8 @@ export interface AccountContext {
   phones?: { of: (uuid: string) => { id: string; label: string; lang: string; createdAt: number; usedAt: number }[]; remove: (id: string) => void };
   /** Files the account left (chat pictures, shared profiles and logs, screenshots, cloud profiles): removed after the rows. */
   removeFiles?: (userId: string) => Promise<void>;
+  /** A community's members changed under it: its count and the list its live messages go to are read again (communityStore.ts). */
+  recountCommunity?: (id: string) => void;
   /** How many days a deleted account can be restored (the admin panel's setting). */
   keepDays: () => number;
   now?: () => number;
@@ -104,6 +106,11 @@ export function createAccountAdmin(ctx: AccountContext) {
 
   /** Recounts the members of these communities (deleting or restoring an account changes them). */
   function recountCommunities(ids: Set<string>) {
+    // a restored member gets the community's live messages and mentions again at once, not after a restart
+    if (ctx.recountCommunity) {
+      for (const c of ids) ctx.recountCommunity(c);
+      return;
+    }
     if (!ids.size || !sql.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'communities'").get()) return;
     const columns = (sql.prepare('PRAGMA table_info(communities)').all() as { name: string }[]).map((c) => c.name);
     if (!columns.includes('member_count')) return;
