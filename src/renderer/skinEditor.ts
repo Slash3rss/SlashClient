@@ -60,6 +60,7 @@ export async function openSkinEditor(opts: SkinEditorOptions): Promise<void> {
   const img = await loadImage(opts.dataUrl);
   sctx.drawImage(img, 0, 0);
   if (img.height === 32) sctx.putImageData(new ImageData(upgradeLegacySkin(sctx.getImageData(0, 0, 64, 32).data), 64, 64), 0, 0);
+  const original = sctx.getImageData(0, 0, 64, 64).data;
 
   let slim = opts.slim;
   let regions = skinRegions(slim);
@@ -352,7 +353,8 @@ export async function openSkinEditor(opts: SkinEditorOptions): Promise<void> {
   document.addEventListener('keydown', onKey, true);
 
   // ---- leaving ----
-  const changed = () => undo.length > 0;
+  // the pixels themselves: the undo list keeps only the last steps, and undoing back to the start is no change
+  const changed = () => sctx.getImageData(0, 0, 64, 64).data.some((v, i) => v !== original[i]);
   // while the question is open, Escape or another click on close does not ask again
   let asking = false;
   async function finish(force = false) {
