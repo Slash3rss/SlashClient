@@ -54,7 +54,7 @@ public final class DungeonMap implements HudModule {
 	private static final int RANGE = 128;
 	private static final int FAR_COLUMNS_PER_TICK = 320;
 	private static final int UNKNOWN = 0, WALL = 0xFF0E131C;
-	private static final Pattern LEVEL = Pattern.compile("Dungeon\\s+poz\\.?\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+	private static final Pattern LEVEL = Pattern.compile("Dungeon\\s+poz\\.?\\s*(\\d{1,6})", Pattern.CASE_INSENSITIVE);
 	/** Compiled once: every chat line and every name on the map goes through these. */
 	private static final Pattern COLOR_CODE = Pattern.compile("§."), DUNGEON_PREFIX = Pattern.compile("^Dungeon\\s*(»|>>)\\s*");
 
@@ -586,13 +586,13 @@ public final class DungeonMap implements HudModule {
 				DungeonRun.level(dungeonLevel);
 				try {
 					DungeonRun.xp(Integer.parseInt(dungeonLevel), event.getProgress());
+					// how far the player got, for SkyUp's task "Dotrzyj do poziomu w dungeonach" (the tasks are on 26.3)
+					//#if MC >= 26.3
+					SkyCounters.dungeonLevel(Long.parseLong(dungeonLevel));
+					//#endif
 				} catch (NumberFormatException e) {
 					// a level too long for a number: no XP
 				}
-				// how far the player got, for SkyUp's task "Dotrzyj do poziomu w dungeonach" (the tasks are on 26.3)
-				//#if MC >= 26.3
-				SkyCounters.dungeonLevel(Long.parseLong(dungeonLevel));
-				//#endif
 				return true;
 			}
 		}
