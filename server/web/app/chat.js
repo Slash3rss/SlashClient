@@ -84,15 +84,21 @@ export function closeChat() {
 async function older() {
   const c = chat;
   const first = c.messages[0];
-  if (!first) return;
-  const res = await guard(() => api('GET', `${paths[c.kind](c)}?limit=40&before=${first.id}`));
-  if (!res || chat !== c) return;
-  const scroll = c.list.parentElement;
-  const from = scroll.scrollHeight - scroll.scrollTop;
-  c.messages = [...(await Promise.all(res.messages.map(open))), ...c.messages];
-  c.more.classList.toggle('hidden', res.messages.length < 40);
-  render(false);
-  scroll.scrollTop = scroll.scrollHeight - from;
+  // a second tap while the page is loading would put the same older messages in twice
+  if (!first || c.more.disabled) return;
+  c.more.disabled = true;
+  try {
+    const res = await guard(() => api('GET', `${paths[c.kind](c)}?limit=40&before=${first.id}`));
+    if (!res || chat !== c) return;
+    const scroll = c.list.parentElement;
+    const from = scroll.scrollHeight - scroll.scrollTop;
+    c.messages = [...(await Promise.all(res.messages.map(open))), ...c.messages];
+    c.more.classList.toggle('hidden', res.messages.length < 40);
+    render(false);
+    scroll.scrollTop = scroll.scrollHeight - from;
+  } finally {
+    c.more.disabled = false;
+  }
 }
 
 function markRead() {
@@ -105,7 +111,8 @@ function markRead() {
 async function send() {
   const c = chat;
   const text = c.input.value.trim();
-  if (!text) return;
+  // a second tap on "send" while the first is on its way would post the message twice
+  if (!text || c.input.disabled) return;
   c.input.disabled = true;
   if (await post(text) && chat === c) {
     c.input.value = '';
