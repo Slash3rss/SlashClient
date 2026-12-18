@@ -205,10 +205,11 @@ export async function installDatapack(
   const filename = plainName(file.filename);
   await fs.mkdir(dir, { recursive: true });
   const manifest = await readDatapackManifest(gameDir);
+  await downloadAll([{ url: file.url, dest: path.join(dir, filename), sha1: file.sha1, size: file.size }], onProgress, { verifyHash: true });
+  // the old version goes only once the new one is here: a failed download leaves the world as it was
   for (const old of manifest.filter((m) => m.world === world && m.projectId === file.projectId && m.filename !== filename)) {
     await fs.rm(path.join(dir, plainName(old.filename)), { force: true }).catch(() => {});
   }
-  await downloadAll([{ url: file.url, dest: path.join(dir, filename), sha1: file.sha1, size: file.size }], onProgress, { verifyHash: true });
   const entry: DatapackEntry = {
     world, filename, projectId: file.projectId, versionId: file.versionId, versionNumber: file.versionNumber, title: file.title, iconUrl: file.iconUrl,
   };

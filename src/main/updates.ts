@@ -340,7 +340,23 @@ export async function rollbackTo(version: string): Promise<UpdateStatus> {
 
 /** Turns automatic updates back on after going back to an older version. */
 export async function resumeUpdates(): Promise<UpdateStatus> {
+  const goingBack = !!rollbackTarget;
+  // a going back still on its way is called off: the older version never installs after this
+  if (goingBack) {
+    rollbackTarget = undefined;
+    feedOverride = undefined;
+    winReady = undefined;
+    macReady = undefined;
+    if (app.isPackaged) {
+      autoUpdater.allowDowngrade = false;
+      autoUpdater.setFeedURL({ provider: 'generic', url: channelFeed() });
+    }
+  }
   await setPause(undefined);
+  if (goingBack) {
+    set({ state: 'none' });
+    return checkForUpdates();
+  }
   return status;
 }
 
