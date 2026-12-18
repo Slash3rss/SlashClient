@@ -2350,6 +2350,8 @@ async function startGame(profileId: string, accountId: string, server: string | 
     hud.jvmArgs.push(`-Dslashclient.game=${profile.id}`);
     // the mod names SlashClient with its version: on F3 and to the servers (the client's brand)
     hud.jvmArgs.push(`-Dslashclient.version=${app.getVersion()}`);
+    // the game window's title starts with the profile's name: two games side by side tell apart on the taskbar
+    hud.jvmArgs.push(`-Dslashclient.profileName=${encodeURIComponent(profile.name)}`);
     // the launcher makes each new clip a WebM and trashes the AVI: the game's chat names and opens the WebM
     if (autoWebm()) hud.jvmArgs.push('-Dslashclient.clipsWebm=true');
     // an offline account's skin for SlashClient players: the player sees it on themselves too, in the
