@@ -554,9 +554,18 @@ export function createApp(cfg: Config) {
   /** Phones' notifications (push.ts), made below once the modules they ask about exist. */
   let phones: ReturnType<typeof createPush> | undefined;
 
+  /**
+   * A connection that stopped reading (a frozen computer, a stalled network) would keep every event in the server's
+   * memory: past 1 MB waiting it is dropped, and the launcher reconnects on its own.
+   */
+  function sendLive(ws: WebSocket, data: string) {
+    if (ws.bufferedAmount > 1024 * 1024) ws.terminate();
+    else ws.send(data);
+  }
+
   function push(userId: string, event: unknown) {
     const data = JSON.stringify(event);
-    for (const ws of sockets.get(userId) ?? []) ws.send(data);
+    for (const ws of sockets.get(userId) ?? []) sendLive(ws, data);
     // the same event may be worth a notification on the player's phone
     void phones?.onEvent(userId, event);
   }
@@ -567,7 +576,7 @@ export function createApp(cfg: Config) {
     const send = (set: Set<WebSocket> | undefined) => {
       if (!set?.size) return;
       data ??= JSON.stringify(event);
-      for (const ws of set) ws.send(data);
+      for (const ws of set) sendLive(ws, data);
     };
     if (sockets.size < users.size) {
       for (const [id, set] of sockets) if (users.has(id)) send(set);
@@ -584,7 +593,7 @@ export function createApp(cfg: Config) {
   settings.onChange((changes) => {
     if (!changes.some((c) => c.key.startsWith('feature.') || c.key.startsWith('banner.'))) return;
     const data = JSON.stringify({ type: 'features', features: featuresOf(settings), banner: bannerOf(settings) });
-    for (const set of sockets.values()) for (const ws of set) ws.send(data);
+    for (const set of sockets.values()) for (const ws of set) sendLive(ws, data);
   });
 
   /** `known`: the account's setting and last visit when the caller read them already (the friends list). */
@@ -651,6 +660,8 @@ export function createApp(cfg: Config) {
       value = { owner: owner.id, badge, worn: wornBy(owner, link.character, settings()) };
     }
     if (!mine) lookupKept.set(link.user, (mine = new Map()));
+    // an account is seen by a handful of HUD versions and characters: more keys than that start it over
+    if (mine.size >= 64) mine.clear();
     mine.set(key, { at: now, value });
     // players who left are not kept for good
     if (lookupKept.size > 20_000) {
@@ -1828,7 +1839,8 @@ export function createApp(cfg: Config) {
       limitGame(clientIp(req));
       const { uuids, knownRanks, server } = await body(req);
       // the pink friend came in 0.9.12, the supporter and any rank in its colour ('colors') in 0.9.23: older HUDs get what they know (ranks.ts)
-      const known = Array.isArray(knownRanks) ? knownRanks.filter((k): k is string => typeof k === 'string') : [];
+      // kept short, sorted and without repeats: it is part of the lookup cache's key, so any odd list would grow the cache
+      const known = Array.isArray(knownRanks) ? [...new Set(knownRanks.filter((k): k is string => typeof k === 'string' && k.length <= 32))].sort().slice(0, 32) : [];
       if (!Array.isArray(uuids) || uuids.length > settings.num('security.lookupUuids')) throw new HttpError(400, 'bad_request');
       const now = Date.now();
       const active = uuids.filter((u): u is string => typeof u === 'string' && now - (inGame.get(u.toLowerCase()) ?? 0) < IN_GAME_TTL_MS);
@@ -2914,6 +2926,8 @@ export function createApp(cfg: Config) {
       let paused = false;
       from.on('message', (data, binary) => {
         if (!binary || to.readyState !== to.OPEN) return;
+        // a side that stopped reading would make everything sent to it wait in the server's memory
+        if (to.bufferedAmount > 8 * 1024 * 1024) return end(4008, 'slow_peer');
         const size = Buffer.isBuffer(data) ? data.length : Array.isArray(data) ? data.reduce((n, x) => n + x.length, 0) : (data as ArrayBuffer).byteLength;
         to.send(data, { binary: true });
         if (users.some((u) => lanUsed(u, size) > lanDailyBytes())) return end(4029, 'daily_limit');

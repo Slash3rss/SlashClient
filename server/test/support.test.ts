@@ -363,6 +363,28 @@ describe('Stripe webhooks', () => {
     assert.equal((await call('POST', '/v1/me', carol.token, { cape: 'supporter_heart' })).body.error, 'bad_cape');
   });
 
+  it('moves support bought later back by the days of an earlier one taken back', async () => {
+    const stack = await login('Stos');
+    const buy = async () => {
+      const c = await stripeCheckout(stack.token);
+      await sendStripe(paidSession(c.session, c.payment, 1500));
+      return c;
+    };
+    const first = await buy();
+    const second = await buy();
+    assert.equal((await me(stack.token)).supporter.expiresAt, clock + 60 * DAY);
+    // a chargeback on the first: the second covers only its own 30 days; won, it is 60 again
+    const dispute = (status: string) => ({ id: 'dp_stack', object: 'dispute', payment_intent: `pi_${first.session}`, status });
+    await sendStripe(stripeEvent('charge.dispute.created', dispute('needs_response')));
+    assert.equal((await me(stack.token)).supporter.expiresAt, clock + 30 * DAY);
+    await sendStripe(stripeEvent('charge.dispute.closed', dispute('won')));
+    assert.equal((await me(stack.token)).supporter.expiresAt, clock + 60 * DAY);
+    // refunded for good: 30 days left, from the second alone
+    await sendStripe(stripeEvent('charge.refunded', { id: 'ch_stack', object: 'charge', payment_intent: `pi_${first.session}`, refunded: true, amount_refunded: 1500 }));
+    assert.equal((await me(stack.token)).supporter.expiresAt, clock + 30 * DAY);
+    assert.ok(!(await mySupport(stack.token)).grants.find((g: any) => g.ref === second.payment)?.revokedAt);
+  });
+
   it('gives back what a chargeback took once the seller wins it', async () => {
     const spornik = await login('Spornik');
     const c = await stripeCheckout(spornik.token);
