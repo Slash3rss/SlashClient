@@ -121,6 +121,8 @@ export class RankStore {
   readonly sql: DatabaseSync;
   readonly icons: LogoStore;
   private now: () => number;
+  /** defs() as last read: every friend in a list asks for it, and only the admin changes it (save, remove, iconChanged). */
+  private kept?: RankDef[];
 
   constructor(sql: DatabaseSync, now: () => number = Date.now) {
     this.sql = sql;
@@ -153,8 +155,14 @@ CREATE TABLE IF NOT EXISTS rank_badge_character (
   }
 
   defs(): RankDef[] {
+    if (this.kept) return this.kept;
     const rows = this.sql.prepare('SELECT * FROM ranks ORDER BY priority DESC, id').all() as unknown as DefRow[];
-    return rows.map((r) => toDef(r, this.icons.version(r.id)));
+    return (this.kept = rows.map((r) => toDef(r, this.icons.version(r.id))));
+  }
+
+  /** A rank's icon was set or removed: defs() carries its version, so it is read again. */
+  iconChanged() {
+    this.kept = undefined;
   }
 
   def(id: string): RankDef | undefined {
@@ -165,6 +173,7 @@ CREATE TABLE IF NOT EXISTS rank_badge_character (
   /** A new rank (always one admins give) or changes to one; `patch` is already checked. */
   save(id: string, patch: Partial<Pick<RankDef, 'name' | 'nameEn' | 'color' | 'priority' | 'description' | 'descriptionEn' | 'enabled'>>): RankDef {
     const at = this.now();
+    this.kept = undefined;
     const cur = this.def(id);
     const next = { name: '', nameEn: '', color: '#9ca3af', priority: 50, description: '', descriptionEn: '', enabled: true, ...cur, ...patch };
     this.sql.prepare(`INSERT INTO ranks (id, name, name_en, color, priority, description, description_en, auto, enabled, builtin, created_at, updated_at)
@@ -177,6 +186,7 @@ CREATE TABLE IF NOT EXISTS rank_badge_character (
 
   /** Deletes a rank and every grant of it (and choices of it fall back to the default). */
   remove(id: string): boolean {
+    this.kept = undefined;
     this.sql.prepare('DELETE FROM rank_badge_choice WHERE rank = ?').run(id);
     this.sql.prepare('DELETE FROM rank_badge_character WHERE rank = ?').run(id);
     return Number(this.sql.prepare('DELETE FROM ranks WHERE id = ?').run(id).changes) > 0;
@@ -495,6 +505,7 @@ export function createRanks(deps: RankDeps) {
       const problem = iconProblem(png);
       if (problem) fail(problem === 'too_large' ? 413 : 400, problem);
       store.icons.set(id, png, now());
+      store.iconChanged();
       deps.audit(me, 'rank_icon', id, `${png.readUInt32BE(16)}px`);
       touchHolders(id);
       return adminView(store.def(id)!, store.holderCounts());
@@ -503,6 +514,7 @@ export function createRanks(deps: RankDeps) {
       const me = deps.admin(req);
       defOr404(id);
       if (store.icons.remove(id)) {
+        store.iconChanged();
         deps.audit(me, 'rank_icon', id, '—');
         touchHolders(id);
       }

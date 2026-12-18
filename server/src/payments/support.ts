@@ -237,13 +237,30 @@ export function supportRoutes(ctx: SupportContext) {
   const DISPUTED = 'płatność zakwestionowana';
   /** What a payment gave: its own grants, or those of its subscription. */
   const grantsOf = (p: Payment) => p.kind === 'one_time' ? store.grantsByRef('payment', p.id) : p.subscription ? store.grantsByRef('subscription', p.subscription) : [];
+  /**
+   * One-time support bought while another one ran starts where that one ends (latestEnd). When the earlier one is
+   * taken back, those bought after it move earlier by its days, or they would still cover the refunded period;
+   * a chargeback the seller won moves them back (only those that were there when it was taken).
+   */
+  function shiftStacked(g: Grant, days: number, madeBy = Infinity) {
+    if (g.expiresAt === null) return;
+    for (const x of store.grantsOf(g.user)) {
+      if (x.source === 'payment' && x.tier === g.tier && x.id > g.id && !x.revokedAt && x.expiresAt !== null && x.startsAt < g.expiresAt && x.createdAt <= madeBy) {
+        store.setGrantExpiry(x.id, x.expiresAt + days * DAY);
+      }
+    }
+  }
+
   /** A refund or a chargeback takes back what that payment gave. */
   function takeBack(p: Payment, status: 'refunded' | 'disputed') {
     if (p.status !== 'paid' && p.status !== 'mismatch') return false;
     store.updatePayment(p.id, { status, refundedAt: now() });
     if (status === 'refunded') refunds.refunded(p);
     const reason = status === 'refunded' ? 'zwrot płatności' : DISPUTED;
-    for (const g of grantsOf(p)) store.revokeGrant(g.id, reason);
+    for (const g of grantsOf(p)) {
+      if (p.kind === 'one_time' && !g.revokedAt) shiftStacked(g, -p.days);
+      store.revokeGrant(g.id, reason);
+    }
     return true;
   }
 
@@ -251,7 +268,10 @@ export function supportRoutes(ctx: SupportContext) {
   function giveBack(p: Payment) {
     if (p.status !== 'disputed') return false;
     store.updatePayment(p.id, { status: 'paid', refundedAt: 0 });
-    for (const g of grantsOf(p)) store.unrevokeGrant(g.id, DISPUTED);
+    for (const g of grantsOf(p)) {
+      if (p.kind === 'one_time' && g.revokedAt && g.revokedReason === DISPUTED) shiftStacked(g, p.days, g.revokedAt);
+      store.unrevokeGrant(g.id, DISPUTED);
+    }
     return true;
   }
 
