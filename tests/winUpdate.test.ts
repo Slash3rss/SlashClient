@@ -102,6 +102,8 @@ describe('Windows updates in place', () => {
     assert.deepEqual(await fs.readFile(path.join(root, 'a.zip')), body);
     assert.equal(seen.at(-1), 100);
     await assert.rejects(downloadVerified(url, { url: 'x.zip', sha512: sha(Buffer.from('other')) }, path.join(root, 'b.zip'), () => {}), /suma kontrolna/);
+    // a file that cannot be written (here: no folder; a full disk alike) fails the download instead of hanging it
+    await assert.rejects(downloadVerified(url, { url: 'x.zip', sha512: sha(body) }, path.join(root, 'none', 'c.zip'), () => {}), /ENOENT/);
     server.close();
     await fs.rm(root, { recursive: true });
   });

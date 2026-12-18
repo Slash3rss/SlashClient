@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import nodeFs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
@@ -90,15 +91,19 @@ export async function downloadMacUpdate(feed: string, version: string, file: Mac
   const total = file.size ?? Number(res.headers.get('content-length') ?? 0);
   const hash = createHash('sha512');
   const out = createWriteStream(zip);
+  // a full disk says so through `error`: the download then fails (and the usual fallback runs) instead of waiting forever
+  out.on('error', () => {});
   let got = 0;
   let shown = -1;
   for await (const chunk of throttled(chunks)) {
     hash.update(chunk);
-    if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+    if (out.errored) throw out.errored;
+    if (!out.write(chunk)) await once(out, 'drain');
     got += chunk.length;
     const percent = total ? Math.floor((got / total) * 100) : 0;
     if (percent !== shown) progress((shown = percent));
   }
+  if (out.errored) throw out.errored;
   await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
   if (hash.digest('base64') !== file.sha512) throw new Error(t('Pobrana aktualizacja jest uszkodzona (zła suma kontrolna).'));
   // macOS 15 lets no unsigned app write into another app's bundle, so the new one is unpacked under

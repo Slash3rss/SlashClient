@@ -501,6 +501,9 @@ document.addEventListener('visibilitychange', updateSkinRendering);
 // "Masz niezapisane zmiany" for the profile's and the launcher's settings; a form with changes is not
 // filled again by a store update (the player's edits stay until they save or go back)
 let loadedProfileId: string | undefined;
+/** The game version, loader and its version the form was filled with (a modpack update can change them meanwhile). */
+let loadedVersion = '';
+const versionKey = (p: Profile) => JSON.stringify([p.versionId, p.loader ?? 'vanilla', p.loaderVersion ?? '']);
 const profileUnsaved = trackUnsaved($<HTMLFormElement>('#profile-form'), {
   label: () => t('w profilu „{0}”', store.profiles.find((p) => p.id === loadedProfileId)?.name ?? ''),
   revert: () => {
@@ -1288,6 +1291,7 @@ api.on('benchmark:done', ({ profileId, result, before }: { profileId: string; re
 
 function loadProfileForm(profile: Profile) {
   loadedProfileId = profile.id;
+  loadedVersion = versionKey(profile);
   profileUnsaved.clean();
   $<HTMLSelectElement>('#bench-display').value = store.settings.benchDisplay ?? '';
   renderBenchmarks(profile.id);
@@ -1822,11 +1826,13 @@ $('#profile-form').addEventListener('submit', async (e) => {
   if (!current) return;
   const data = new FormData(e.target as HTMLFormElement);
   const str = (k: string) => String(data.get(k) ?? '').trim();
+  // a version changed in the background since the form was filled (a modpack update) is kept, not undone by an older form
+  const versionMoved = versionKey(current) !== loadedVersion;
   const updated: Profile = {
     ...current,
     name: str('name') || 'Profil',
-    versionId: str('versionId'),
-    loader: str('loader') as Profile['loader'],
+    versionId: versionMoved ? current.versionId : str('versionId'),
+    loader: versionMoved ? current.loader : str('loader') as Profile['loader'],
     accountId: str('accountId') || undefined,
     syncOptions: data.get('syncOptions') === 'on',
     hud: data.get('hud') === 'on',
@@ -1834,7 +1840,7 @@ $('#profile-form').addEventListener('submit', async (e) => {
     perfPreset: isPerfPreset(str('perfPreset')) ? str('perfPreset') as PerfPreset : 'off',
     // the parts left unticked are the ones switched off
     perfOff: PERF_PARTS.filter((part) => !data.getAll('perfPart').includes(part)),
-    loaderVersion: str('loaderVersion'),
+    loaderVersion: versionMoved ? current.loaderVersion : str('loaderVersion'),
     gameDir: str('gameDir'),
     jvmArgs: str('jvmArgs'),
     ...javaChoice.values(data),

@@ -523,7 +523,7 @@ export function safeJoin(root: string, rel: string): string {
 export type StageProgress = (stage: string, done: number, total: number, stats?: { bytes: number; totalBytes: number; speed: number }) => void;
 
 /** `include` (by path in the game folder) leaves out parts the player unticked when importing a profile. */
-export async function installMrpack(mrpack: string, gameDir: string, onStage?: StageProgress, include: (rel: string) => boolean = () => true): Promise<ModpackInfo> {
+export async function installMrpack(mrpack: string, gameDir: string, onStage?: StageProgress, include: (rel: string) => boolean = () => true, update = false): Promise<ModpackInfo> {
   const zip = new AdmZip(mrpack);
   const indexEntry = zip.getEntry('modrinth.index.json');
   if (!indexEntry) throw new Error('To nie jest modpack Modrinth (.mrpack).');
@@ -548,6 +548,7 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
     const m = entry.entryName.match(/^(overrides|client-overrides)\/(.+)$/);
     if (!m) continue;
+    if (update && await playerKeeps(gameDir, m[2])) continue;
     const dest = safeJoin(gameDir, m[2]);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.writeFile(dest, entry.getData());
@@ -563,6 +564,13 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
     loader: deps['fabric-loader'] ? 'fabric' : deps['quilt-loader'] ? 'quilt' : deps.neoforge ? 'neoforge' : deps.forge ? 'forge' : 'vanilla',
     loaderVersion: deps['fabric-loader'] ?? deps['quilt-loader'] ?? deps.neoforge ?? deps.forge ?? '',
   };
+}
+
+/** On an update the pack's copy never replaces a world the player already has, nor their keybinds, video settings or server list. */
+export async function playerKeeps(gameDir: string, rel: string): Promise<boolean> {
+  const parts = rel.split(/[\\/]/);
+  const own = parts[0] === 'saves' && parts.length > 2 ? parts.slice(0, 2).join('/') : ['options.txt', 'optionsof.txt', 'servers.dat'].includes(rel) ? rel : '';
+  return !!own && fs.access(safeJoin(gameDir, own)).then(() => true, () => false);
 }
 
 export const packSnapshot = (gameDir: string) => path.join(gameDir, '.slashclient', 'modpack-files.json');
@@ -604,7 +612,7 @@ export async function updateMrpack(mrpack: string, gameDir: string, onStage?: St
     await fs.rm(file, { force: true });
     await fs.rm(`${file}.disabled`, { force: true });
   }
-  return installMrpack(mrpack, gameDir, onStage);
+  return installMrpack(mrpack, gameDir, onStage, undefined, true);
 }
 
 /** Downloads a modpack's .mrpack (the given version, or the newest) to a temp file. */

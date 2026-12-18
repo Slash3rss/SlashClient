@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { appendFileSync, createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
 import nodeFs from 'node:fs/promises';
 import path from 'node:path';
@@ -143,19 +144,24 @@ export async function downloadVerified(url: string, file: WinFile, dest: string,
   const total = file.size ?? Number(res.headers.get('content-length') ?? 0);
   const hash = createHash('sha512');
   const out = createWriteStream(dest);
+  // a full disk says so through `error`: the download then fails (and the usual fallback runs) instead of waiting forever
+  out.on('error', () => {});
   let got = 0;
   let shown = -1;
   try {
     for await (const chunk of throttled(chunks)) {
       hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      if (out.errored) throw out.errored;
+      if (!out.write(chunk)) await once(out, 'drain');
       got += chunk.length;
       const percent = total ? Math.min(100, Math.floor((got / total) * 100)) : 0;
       if (percent !== shown) progress((shown = percent));
     }
   } finally {
-    await new Promise<void>((resolve) => out.end(() => resolve()));
+    // a stream broken by a write error is closed already (its error is the one to report)
+    if (!out.destroyed) await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
   }
+  if (out.errored) throw out.errored;
   if (hash.digest('base64') !== file.sha512) throw new Error(t('Pobrana aktualizacja jest uszkodzona (zła suma kontrolna).'));
 }
 

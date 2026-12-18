@@ -1766,7 +1766,7 @@ registerMediaSharing({ handle, gameDirOf, session: () => shareSession(), copy: (
 // ---------- config editor and disk cleanup (maintenance.ts) ----------
 
 registerMaintenance({
-  handle, profiles: () => store.profiles, running: profileBusy, anyRunning: () => games.size > 0 || launching.size > 0,
+  handle, profiles: () => store.profiles, running: profileBusy, anyRunning: () => games.size > 0 || launching.size > 0 || updating.size > 0 || making > 0,
   trash: (file) => shell.trashItem(file), openPath: (dir) => shell.openPath(dir), defaultJavaVendor: () => store.settings.javaVendor,
 });
 registerLauncherTools({
