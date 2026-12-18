@@ -18,8 +18,9 @@ export function signInNote() {
 export async function legalNotices() {
   const res = await api('GET', '/v1/me/legal-notices').catch(() => undefined);
   return (res?.notices ?? []).map((n) => {
-    const ack = () => api('POST', '/v1/me/legal-notices/ack', { doc: n.doc, version: n.version }).catch(() => {});
     const card = el('div', { class: 'glass card legal-notice', role: 'status' });
+    // the account page keeps its cards between renders: a seen notice must not come back with the next one
+    const ack = () => { card.dataset.seen = '1'; return api('POST', '/v1/me/legal-notices/ack', { doc: n.doc, version: n.version }).catch(() => {}); };
     const close = () => { void ack(); card.remove(); };
     card.append(
       el('div', { class: 'row' }, icon('fa-solid fa-scale-balanced'),
