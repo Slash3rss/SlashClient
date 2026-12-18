@@ -105,10 +105,13 @@ export function registerMaintenance(deps: MaintenanceDeps): void {
   });
 
   handle('disk:clean', async (ids: string[]) => {
-    if (deps.anyRunning()) throw new Error(t('Zamknij grę przed sprzątaniem.'));
+    if (deps.anyRunning()) throw new Error(t('Zamknij grę i poczekaj na koniec instalacji przed sprzątaniem.'));
     if (!last || Date.now() - last.report.scannedAt > 30 * 60_000) throw new Error(t('Wynik sprawdzania jest nieaktualny: sprawdź jeszcze raz.'));
-    const chosen = (Array.isArray(ids) ? ids : []).map((id) => last!.items.get(id)).filter((i): i is CleanupItem => !!i);
     const allowed = [paths.root, os.tmpdir(), ...deps.profiles().map(profileGameDir)];
+    // a folder scanned while its profile was still installing is that profile's by now: never a leftover
+    const mine = new Set(deps.profiles().map((p) => path.resolve(profileGameDir(p))));
+    const chosen = (Array.isArray(ids) ? ids : []).map((id) => last!.items.get(id))
+      .filter((i): i is CleanupItem => !!i && !(i.group === 'orphans' && i.paths.some((p) => mine.has(path.resolve(p)))));
     // installers in the temporary folder: only our own files there
     for (const item of chosen) {
       if (item.group === 'caches' && item.id.startsWith('cache:installer:') && !item.paths.every((p) => path.basename(p).startsWith('slashclient-'))) throw new Error(t('Nieprawidłowa ścieżka pliku.'));

@@ -6,7 +6,7 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  contentFile, dependencyMark, FOLDERS, mergeManifest, readManifest, readPackSnapshot, removeContent, safeJoin, writeManifest, writePackSnapshot,
+  contentFile, dependencyMark, FOLDERS, mergeManifest, playerKeeps, readManifest, readPackSnapshot, removeContent, safeJoin, writeManifest, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
 import type { ManualFile } from './manualFiles';
@@ -471,7 +471,7 @@ export function isCurseForgePack(zipFile: string): boolean {
  * overrides. Files the authors keep on CurseForge are returned in `manual` (with the folder
  * to put them in); everything else is installed.
  */
-export async function installCurseForgePack(zipFile: string, gameDir: string, onStage?: StageProgress): Promise<CurseModpackInfo> {
+export async function installCurseForgePack(zipFile: string, gameDir: string, onStage?: StageProgress, update = false): Promise<CurseModpackInfo> {
   const { zip, manifest } = readCursePack(zipFile);
   const wanted = manifest.files.filter((f) => f.required);
   await fs.mkdir(gameDir, { recursive: true });
@@ -499,7 +499,9 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
   let copied = 0;
   for (const entry of overrides) {
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
-    const dest = safeJoin(gameDir, entry.entryName.slice(prefix.length));
+    const rel = entry.entryName.slice(prefix.length);
+    if (update && await playerKeeps(gameDir, rel)) continue;
+    const dest = safeJoin(gameDir, rel);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.writeFile(dest, entry.getData());
   }
@@ -527,7 +529,7 @@ export async function updateCurseForgePack(zipFile: string, gameDir: string, onS
     await fs.rm(file, { force: true });
     await fs.rm(`${file}.disabled`, { force: true });
   }
-  return installCurseForgePack(zipFile, gameDir, onStage);
+  return installCurseForgePack(zipFile, gameDir, onStage, true);
 }
 
 /** Downloads a modpack's zip (the given file, or the newest) to a temp file. */

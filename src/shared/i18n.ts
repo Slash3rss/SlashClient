@@ -1527,7 +1527,7 @@ const EN: Record<string, string> = {
   'Sprawdź': 'Check',
   'Sprzątanie…': 'Cleaning up…',
   'Gra jest uruchomiona: zamknij ją, żeby posprzątać.': 'A game is running: close it to clean up.',
-  'Zamknij grę przed sprzątaniem.': 'Close the game before cleaning up.',
+  'Zamknij grę i poczekaj na koniec instalacji przed sprzątaniem.': 'Close the game and wait for installs to finish before cleaning up.',
   'Wynik sprawdzania jest nieaktualny: sprawdź jeszcze raz.': 'The check is out of date: check again.',
   'Przenieś do kosza': 'Move to trash',
   'Przenieść do kosza {0}?': 'Move {0} to the trash?',
