@@ -466,7 +466,7 @@ function renderAccount(reload = false) {
     walk: slot === 'prop' });
   place(cards.partners, partner);
   // "Zaktualizowaliśmy regulamin": important changes not seen yet, above everything else
-  into(cards.legal, (list) => $('#account').prepend(...list));
+  into(cards.legal, (list) => $('#account').prepend(...list.filter((c) => !c.dataset.seen)));
 }
 
 /** A partner account's own servers: the background shown behind them in the game's server list. */
