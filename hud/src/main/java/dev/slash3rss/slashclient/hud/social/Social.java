@@ -205,6 +205,15 @@ public final class Social {
 		return chats.getOrDefault(friendId, List.of());
 	}
 
+	/** A chat left open all evening keeps its newest messages only (opening one shows the last ones anyway). */
+	private static final int KEPT = 500;
+
+	/** A new message at the end of a chat, the oldest ones dropped past KEPT. */
+	private static void add(List<Message> chat, Message m) {
+		if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+		while (chat.size() > KEPT) chat.remove(0);
+	}
+
 	public static boolean typing(String friendId) {
 		return typingUntil.getOrDefault(friendId, 0L) > System.currentTimeMillis();
 	}
@@ -506,7 +515,7 @@ public final class Social {
 				if (myId.isEmpty()) return;
 				String other = m.from().equals(myId) ? m.to() : m.from();
 				List<Message> chat = chats.get(other);
-				if (chat != null && chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				if (chat != null) add(chat, m);
 				if (m.from().equals(myId)) return;
 				typingUntil.remove(other);
 				// a shared waypoint goes into the waypoints (or waits) even with the chat open
@@ -756,8 +765,7 @@ public final class Social {
 					return;
 				}
 				Message m = messageFrom(res.getAsJsonObject("message"));
-				List<Message> chat = chats.computeIfAbsent(friendId, k -> new CopyOnWriteArrayList<>());
-				if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				add(chats.computeIfAbsent(friendId, k -> new CopyOnWriteArrayList<>()), m);
 				bump(friendId, 0, m.at());
 				if (sent != null) Minecraft.getInstance().execute(sent);
 			} catch (Exception e) {
@@ -963,8 +971,7 @@ public final class Social {
 			try {
 				JsonObject res = request("POST", "/v1/messages/" + friendId, body, 8);
 				Message m = messageFrom(res.getAsJsonObject("message"));
-				List<Message> chat = chats.computeIfAbsent(friendId, k -> new CopyOnWriteArrayList<>());
-				if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				add(chats.computeIfAbsent(friendId, k -> new CopyOnWriteArrayList<>()), m);
 				bump(friendId, 0, m.at());
 			} catch (Exception e) {
 				toast(Component.translatable("slashclient-hud.friends.notSent").getString(), errorText(e), "info");
@@ -1129,8 +1136,7 @@ public final class Social {
 			try {
 				JsonObject res = request("POST", "/v1/invites/" + friendId, body, 8);
 				Message m = messageFrom(res.getAsJsonObject("message"));
-				List<Message> chat = chats.computeIfAbsent(friendId, k -> new CopyOnWriteArrayList<>());
-				if (chat.stream().noneMatch(x -> x.id() == m.id())) chat.add(m);
+				add(chats.computeIfAbsent(friendId, k -> new CopyOnWriteArrayList<>()), m);
 				bump(friendId, 0, m.at());
 			} catch (Exception e) {
 				toast(Component.translatable("slashclient-hud.friends.notSent").getString(), errorText(e), "info");

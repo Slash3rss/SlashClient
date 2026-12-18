@@ -1,5 +1,7 @@
 package dev.slash3rss.slashclient.hud;
 
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
 
@@ -13,8 +15,11 @@ public final class CrashSave {
 	private CrashSave() {}
 
 	private static volatile boolean stopped;
+	/** The game's own thread (mods start on it), for the saves when the game is stopped from outside. */
+	private static Thread game;
 
 	public static void register() {
+		game = Thread.currentThread();
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> stopped = true);
 		Runtime.getRuntime().addShutdownHook(new Thread(CrashSave::onExit, "SlashClient crash save"));
 	}
@@ -23,7 +28,10 @@ public final class CrashSave {
 		Minecraft mc = Minecraft.getInstance();
 		if (stopped || mc == null) return;
 		stopped = true;
-		Thread save = new Thread(() -> {
+		// done once, by whichever thread gets to it first
+		AtomicBoolean claimed = new AtomicBoolean();
+		Runnable work = () -> {
+			if (!claimed.compareAndSet(false, true)) return;
 			try {
 				mc.options.save();
 			} catch (Throwable e) {
@@ -39,7 +47,18 @@ public final class CrashSave {
 			} catch (Throwable e) {
 				SlashHud.LOG.warn("SlashClient: mods' closing after a crash: {}", e.toString());
 			}
-		}, "SlashClient crash save worker");
+		};
+		// stopped from outside while the game still runs (the launcher's Stop on macOS and Linux): the saves
+		// and the mods' closing go to the game's own thread, as on a normal close, not alongside its frames
+		Thread g = game;
+		if (g != null && g.isAlive() && !exiting(g)) {
+			try {
+				mc.submit(work).get(3, TimeUnit.SECONDS);
+			} catch (Exception e) {
+				// the game is stuck: done here below
+			}
+		}
+		Thread save = new Thread(work, "SlashClient crash save worker");
 		save.setDaemon(true);
 		save.start();
 		try {
@@ -47,5 +66,11 @@ public final class CrashSave {
 		} catch (InterruptedException ignored) {
 		}
 		SlashHud.LOG.info("SlashClient: settings saved after a crash{}", save.isAlive() ? " (not all within 5 s)" : "");
+	}
+
+	/** Whether the thread is the one ending the game (a crash): it waits for this hook and runs nothing more. */
+	private static boolean exiting(Thread t) {
+		for (StackTraceElement f : t.getStackTrace()) if ("java.lang.Shutdown".equals(f.getClassName())) return true;
+		return false;
 	}
 }

@@ -183,6 +183,11 @@ public abstract class WikiSource {
 	/** An article was opened (to be remembered as read). */
 	protected void opened(Article article) {}
 
+	/** A picture already loaded, or null: nothing is asked for (laying out a long article must not load all its pictures). */
+	public Picture peek(String id) {
+		return pictures.get(id);
+	}
+
 	/** A picture of an article: its texture once loaded, null while it loads (or when it cannot be read). */
 	public Picture picture(String id) {
 		Picture p = pictures.get(id);
