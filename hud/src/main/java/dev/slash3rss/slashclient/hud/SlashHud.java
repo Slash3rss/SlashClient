@@ -752,6 +752,17 @@ public class SlashHud implements ClientModInitializer {
 		return v.matches("[0-9A-Za-z.+-]{1,32}") ? v : "";
 	}
 
+	/** The launcher profile's name ("Haze"), URL-encoded by the launcher so any letters survive Windows' command line; "" from an older launcher. */
+	public static String profileName() {
+		try {
+			String name = java.net.URLDecoder.decode(System.getProperty("slashclient.profileName", ""), java.nio.charset.StandardCharsets.UTF_8);
+			name = name.replaceAll("\\p{Cntrl}", "").strip();
+			return name.length() > 48 ? name.substring(0, 48) : name;
+		} catch (IllegalArgumentException e) {
+			return "";
+		}
+	}
+
 	/** The name the servers see (the client's brand): "slashclient", its version (when known) and the game's, no spaces ("slashclient-0.9.50/1.21.4"). */
 	public static String brand() {
 		String v = version();
