@@ -215,7 +215,8 @@ export class Db {
   constructor(file: string) {
     this.db = new DatabaseSync(file);
     this.stmt = statements(this.db);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    // with WAL a write is safe without waiting for the disk each time (a power cut may lose only the last moments)
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
     // added after the first release: older files get the column on start
     const columns = this.db.prepare('PRAGMA table_info(messages)').all() as { name: string }[];

@@ -273,6 +273,7 @@ describe('ranks', () => {
     // its look changes for everyone holding it
     await call('POST', '/v1/admin/ranks/vip', boss.token, { color: '#0ea5e9', name: 'VIP+' });
     assert.equal((await lookup(mc, NEW_HUD)).badgeColors[mc], '#0ea5e9');
+    assert.equal((await me(ida.token)).badgeRank.color, '#0ea5e9');
     // an icon: 16×16 or 32×32 PNG only
     assert.equal((await call('PUT', '/v1/admin/ranks/vip/icon', boss.token, undefined, png(64))).body.error, 'bad_logo_size');
     assert.equal((await call('PUT', '/v1/admin/ranks/vip/icon', boss.token, undefined, Buffer.from('not a png at all, not at all, not at all, not at all'))).body.error, 'not_png');
@@ -284,6 +285,10 @@ describe('ranks', () => {
     assert.equal(icon.type, 'image/png');
     assert.equal((await me(ida.token)).badgeRank.icon, withIcon.body.iconUrl);
     assert.equal((await call('GET', '/v1/ranks')).body.ranks.find((r: any) => r.id === 'vip').icon, withIcon.body.iconUrl);
+    // taken away, it is gone at once too
+    assert.equal((await call('DELETE', '/v1/admin/ranks/vip/icon', boss.token)).status, 200);
+    assert.equal((await call('GET', '/v1/ranks')).body.ranks.find((r: any) => r.id === 'vip').icon, undefined);
+    assert.equal((await me(ida.token)).badgeRank.icon, undefined);
     // switched off: nobody shows it
     await call('POST', '/v1/admin/ranks/vip', boss.token, { enabled: false });
     assert.equal((await me(ida.token)).badge, 'partner');
