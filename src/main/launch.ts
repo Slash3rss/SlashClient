@@ -184,6 +184,8 @@ export async function launch({ profile, account, onStage, onLog, server, world, 
   const child = spawn(command, commandArgs, { cwd: gameDir, stdio: ['ignore', 'pipe', 'pipe'], env, detached: process.platform === 'win32', windowsHide: true });
   child.stdout?.setEncoding('utf8').on('data', createLogParser(onLog));
   child.stderr?.setEncoding('utf8').on('data', createLogParser(onLog));
+  // a missing or blocked Java never sends `exit`, only `error`: the launch fails here and the player sees why
+  await new Promise((ok, fail) => { child.once('spawn', ok); child.once('error', fail); });
   return child;
 }
 

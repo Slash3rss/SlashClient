@@ -29,6 +29,9 @@ describe('modpack update', () => {
       files: mods.map((m) => ({ path: `mods/${m}`, hashes: { sha1: sha1(files[m]) }, downloads: [`https://local.test/${m}`], fileSize: files[m].length })),
     })));
     zip.addFile('overrides/config/pack.txt', Buffer.from(config));
+    zip.addFile('overrides/options.txt', Buffer.from(config));
+    zip.addFile('overrides/saves/World/level.dat', Buffer.from(config));
+    zip.addFile('overrides/saves/Spawn/level.dat', Buffer.from(config));
     const file = path.join(dir, name);
     zip.writeZip(file);
     return file;
@@ -45,14 +48,19 @@ describe('modpack update', () => {
       const v2 = await pack(dir, 'v2.mrpack', ['a.jar', 'c.jar'], 'v2');
 
       await installMrpack(v1, game);
-      await fs.mkdir(path.join(game, 'saves', 'World'), { recursive: true });
+      assert.equal(await fs.readFile(path.join(game, 'options.txt'), 'utf8'), 'v1');
       await fs.writeFile(path.join(game, 'saves', 'World', 'level.dat'), 'world');
+      await fs.writeFile(path.join(game, 'options.txt'), 'my keys');
+      await fs.rm(path.join(game, 'saves', 'Spawn'), { recursive: true });
 
       const info = await updateMrpack(v2, game);
       assert.equal(info.loader, 'fabric');
       assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['a.jar', 'c.jar']);
       assert.equal(await fs.readFile(path.join(game, 'config', 'pack.txt'), 'utf8'), 'v2');
       assert.equal(await fs.readFile(path.join(game, 'saves', 'World', 'level.dat'), 'utf8'), 'world');
+      assert.equal(await fs.readFile(path.join(game, 'options.txt'), 'utf8'), 'my keys');
+      // a pack world the player doesn't have (deleted here) comes back fresh
+      assert.equal(await fs.readFile(path.join(game, 'saves', 'Spawn', 'level.dat'), 'utf8'), 'v2');
     } finally {
       globalThis.fetch = realFetch;
     }

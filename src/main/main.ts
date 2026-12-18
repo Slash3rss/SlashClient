@@ -761,15 +761,19 @@ handle('profile:openMods', async (id: string) => {
 });
 // ---------- background tasks (shown in the page's task panel) ----------
 
+/** Tasks on the way (installs, imports, copies): their half-made profile folders are not leftovers to clean up. */
+const tasksRunning = new Set<string>();
 /** A long-running job the page shows with its own progress panel and a completion message. */
 function startTask(title: string, icon?: string) {
   const id = randomUUID();
+  tasksRunning.add(id);
   send('task:start', { id, title, icon });
   return {
     progress: (stage: string, done: number, total: number, stats?: { bytes: number; totalBytes: number; speed: number }) =>
       send('task:progress', { id, stage, done, total, ...stats }),
     /** `missing`: files the player still has to download by hand (no "Play now" until they are there). */
     finish: (ok: boolean, message: string, profileId?: string, missing = 0) => {
+      tasksRunning.delete(id);
       send('task:done', { id, ok, message, profileId, missing });
       // tell the player even when the launcher is in the background
       if (!win?.isFocused()) notifier.show({ title: 'SlashClient', body: message });
@@ -1729,7 +1733,7 @@ registerMediaSharing({ handle, gameDirOf, session: () => shareSession(), copy: (
 // ---------- config editor and disk cleanup (maintenance.ts) ----------
 
 registerMaintenance({
-  handle, profiles: () => store.profiles, running: profileBusy, anyRunning: () => games.size > 0 || launching.size > 0,
+  handle, profiles: () => store.profiles, running: profileBusy, anyRunning: () => games.size > 0 || launching.size > 0 || updating.size > 0 || tasksRunning.size > 0,
   trash: (file) => shell.trashItem(file), openPath: (dir) => shell.openPath(dir), defaultJavaVendor: () => store.settings.javaVendor,
 });
 registerLauncherTools({
