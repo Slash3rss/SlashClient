@@ -1,0 +1,7 @@
+.gradle/
+build/
+app/build/
+local.properties
+# the upload key never goes into the repo
+*.jks
+*.keystore

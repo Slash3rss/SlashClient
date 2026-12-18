@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The phone app (server/web/app) in a Trusted Web Activity: Chrome shows it full screen, with no
+// address bar, once https://slashclient.pl/.well-known/assetlinks.json names this app's signing key.
+def host = 'slashclient.pl'
+
+// The upload key lives outside the repo (never committed): its path and passwords come from
+// ~/.gradle/gradle.properties or the environment, see android/README.md.
+def keyProp = { String name -> project.findProperty(name) ?: System.getenv(name) }
+
+android {
+    namespace 'pl.slashclient.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'pl.slashclient.app'
+        minSdk 23
+        targetSdk 36
+        // one more for every upload to Google Play
+        versionCode 1
+        versionName '1.0.0'
+
+        manifestPlaceholders = [
+            hostName: host,
+            defaultUrl: "https://${host}/app/#/friends",
+            launcherName: 'SlashClient',
+        ]
+        resValue 'string', 'assetStatements', """[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "web", "site": "https://${host}" } }]"""
+    }
+
+    signingConfigs {
+        upload {
+            if (keyProp('SLASHCLIENT_ANDROID_KEYSTORE')) {
+                storeFile file(keyProp('SLASHCLIENT_ANDROID_KEYSTORE'))
+                storePassword keyProp('SLASHCLIENT_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias keyProp('SLASHCLIENT_ANDROID_KEY_ALIAS') ?: 'upload'
+                keyPassword keyProp('SLASHCLIENT_ANDROID_KEY_PASSWORD') ?: keyProp('SLASHCLIENT_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keyProp('SLASHCLIENT_ANDROID_KEYSTORE')) signingConfig signingConfigs.upload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

@@ -1479,6 +1479,11 @@ export function createApp(cfg: Config) {
     }],
     // `node`: which server answered (with failover, deploy/failover/)
     // `signup`: the sign-ins that also create an account (servers from 0.9.75; older ones only sign in with them)
+    // the Android app (android/) may show the phone app full screen: Chrome checks the app's signing key here
+    ['GET', /^\/\.well-known\/assetlinks\.json$/, () => {
+      const prints = settings.list('push.androidFingerprints').map((p) => p.trim().toUpperCase()).filter((p) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(p));
+      return prints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'pl.slashclient.app', sha256_cert_fingerprints: prints } }] : [];
+    }],
     ['GET', /^\/v1\/health$/, () => ({ ok: true, providers: Object.keys(providers), signup: signupProviders(), dev: cfg.allowDevLogin, ...(cfg.node ? { node: cfg.node } : {}) })],
 
     // -- signing in --
