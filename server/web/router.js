@@ -124,6 +124,9 @@ function busy(on) {
   requestAnimationFrame(() => { if (bar) bar.style.width = '85%'; });
 }
 
+/** The page change started last: a slower one started before it must not replace it when it finally loads. */
+let navSeq = 0;
+
 /** Shows another page of the site; `push` adds it to the history (not when going back or forward). */
 export async function go(href, { push = true } = {}) {
   const url = new URL(href, location.href);
@@ -131,23 +134,26 @@ export async function go(href, { push = true } = {}) {
     location.href = url.href;
     return;
   }
+  const seq = ++navSeq;
   const slow = native.setTimeout(() => busy(true), 120);
   try {
-    await show(url, push);
+    await show(url, push, seq);
   } finally {
     clearTimeout(slow);
-    busy(false);
+    // the bar stays while a newer page change is still loading
+    if (seq === navSeq) busy(false);
   }
 }
 
-async function show(url, push) {
+async function show(url, push, seq) {
   let html;
   try {
     html = await fetchPage(url);
   } catch {
-    location.href = url.href;
+    if (seq === navSeq) location.href = url.href;
     return;
   }
+  if (seq !== navSeq) return;
   const next = new DOMParser().parseFromString(html, 'text/html');
   // its look first (a stylesheet this page lacks), so it does not show unstyled
   await Promise.all([...next.querySelectorAll('link[rel="stylesheet"]')].map((link) => {
@@ -159,6 +165,7 @@ async function show(url, push) {
     document.head.append(added);
     return new Promise((done) => { added.onload = added.onerror = done; });
   }));
+  if (seq !== navSeq) return;
   const swap = async () => {
     leave();
     if (push) history.pushState(null, '', url.href);
