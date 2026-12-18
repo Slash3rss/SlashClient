@@ -810,7 +810,8 @@ public final class SkyCounters {
 		String plain = SkyTaskParser.plain(message.getString());
 		// a mob summoned with shamanism (SkyShaman)
 		if (SkyTasks.onSkyUp(Minecraft.getInstance())) SkyShaman.onChat(plain);
-		if (!plain.contains("Wyłowiono") || !SkyTasks.onSkyUp(Minecraft.getInstance())) return;
+		// only SkyUp's own line: a player's chat quoting it (with a fish on hover) is not a catch
+		if (!plain.startsWith("Wędkarstwo » Wyłowiono") || !SkyTasks.onSkyUp(Minecraft.getInstance())) return;
 		var fish = message.visit((net.minecraft.network.chat.Style style, String text) ->
 			style.getHoverEvent() instanceof net.minecraft.network.chat.HoverEvent.ShowItem show ? java.util.Optional.of(show.item().create()) : java.util.Optional.<ItemStack>empty(),
 			net.minecraft.network.chat.Style.EMPTY);
@@ -819,7 +820,8 @@ public final class SkyCounters {
 		Minecraft mc = Minecraft.getInstance();
 		for (var line : SkyDump.lore(fish.get())) {
 			String text = SkyTaskParser.plain(line.getString());
-			if (text.startsWith("Wyłowił") && mc.player != null && !text.endsWith(mc.player.getName().getString())) return;
+			// the whole nick: "Wyłowił » xAla" ends with "Ala" too
+			if (text.startsWith("Wyłowił") && mc.player != null && !text.replaceFirst("^Wyłowił\\s*(?:»|>>|:)?\\s*", "").equals(mc.player.getName().getString())) return;
 		}
 		chatCatches = true;
 		fished(fish.get(), 1);

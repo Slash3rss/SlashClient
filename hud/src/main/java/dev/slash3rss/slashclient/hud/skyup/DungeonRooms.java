@@ -126,8 +126,8 @@ public final class DungeonRooms {
 	private static final List<long[]> cleared = new ArrayList<>();
 	/** What spawner holograms said, by their place: x, z, mobs left (-1), respawn time (0), when read. */
 	private static final Map<Long, long[]> holograms = new HashMap<>();
-	private static final java.util.regex.Pattern LEFT = java.util.regex.Pattern.compile("Pozosta\\S*\\s+moby:?\\s*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE);
-	private static final java.util.regex.Pattern BACK = java.util.regex.Pattern.compile("Posi\\S*\\s+za:?\\s*(\\d+)\\s*s", java.util.regex.Pattern.CASE_INSENSITIVE);
+	private static final java.util.regex.Pattern LEFT = java.util.regex.Pattern.compile("Pozosta\\S*\\s+moby:?\\s*(\\d{1,6})", java.util.regex.Pattern.CASE_INSENSITIVE);
+	private static final java.util.regex.Pattern BACK = java.util.regex.Pattern.compile("Posi\\S*\\s+za:?\\s*(\\d{1,6})\\s*s", java.util.regex.Pattern.CASE_INSENSITIVE);
 
 	/**
 	 * The start room, where the player stands when the dungeon's boss bar shows: no loot, mobs or
@@ -905,7 +905,7 @@ public final class DungeonRooms {
 	 * room never), so the corner the sign is in tells which way the room lies.
 	 */
 	static final int CELL = 13;
-	private static final java.util.regex.Pattern SIGN_SIZE = java.util.regex.Pattern.compile("(\\d+)\\s*x\\s*(\\d+)");
+	private static final java.util.regex.Pattern SIGN_SIZE = java.util.regex.Pattern.compile("(\\d{1,6})\\s*x\\s*(\\d{1,6})");
 
 	/** One tile of the simple map: where (map blocks, inclusive) and what is going on in it. */
 	private static final class Tile {

@@ -383,13 +383,14 @@ public class WikiScreen extends Screen {
 		int[] size = pictureSize(img, w, false);
 		int x = center ? (w - size[0]) / 2 : 0;
 		out.add(new Op(x, y, size[0], size[1], null, 0, id, null));
-		source.picture(id);
 		return y + size[1];
 	}
 
 	/** A picture's size in the article: the wiki's (or the picture's) halved, never wider than `max`; in a line, as tall as the text. */
 	private int[] pictureSize(JsonObject img, int max, boolean inline) {
-		WikiSource.Picture p = source.picture(str(img, "id"));
+		// only the pictures on screen are loaded (when drawn): asking for all of them here would, past the
+		// cache's size, throw out and load again the same pictures after every load's new layout
+		WikiSource.Picture p = source.peek(str(img, "id"));
 		int w = img.has("w") ? img.get("w").getAsInt() : 0, h = img.has("h") ? img.get("h").getAsInt() : 0;
 		if ((w == 0 || h == 0) && p != null) {
 			w = p.w();
@@ -604,7 +605,6 @@ public class WikiScreen extends Screen {
 			else if (p.img != null) {
 				int[] size = pictureSize(p.img, 0, true);
 				out.add(new Op(cx, y + (lineH - 1 - size[1]) / 2, size[0], size[1], null, 0, str(p.img, "id"), null));
-				source.picture(str(p.img, "id"));
 			}
 			if (p.link != null) out.add(new Op(cx, y - 1, pw, lineH, null, 0, null, p.link));
 			cx += pw;
