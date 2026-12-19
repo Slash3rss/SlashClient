@@ -7,8 +7,8 @@ buduje się od nowa tylko przy zmianie ikony, nazwy albo ustawień tego projektu
 
 ## Czego trzeba
 
-- JDK 21 lub nowszy (`JAVA_HOME`).
-- Android SDK z `platforms;android-36` i `build-tools;36.1.0` (`ANDROID_HOME` albo `sdk.dir` w `local.properties`).
+- JDK 21 lub nowszy (`JAVA_HOME`). Aplikacja działa od Androida 7.0 (minSdk 24).
+- Android SDK z `platforms;android-36` i `build-tools;36.0.0` (`ANDROID_HOME` albo `sdk.dir` w `local.properties`).
 
 ## Klucz do wysyłania (upload key)
 

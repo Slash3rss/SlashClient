@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId 'pl.slashclient.app'
-        minSdk 23
+        minSdk 24
         targetSdk 36
         // one more for every upload to Google Play
         versionCode 1
@@ -46,6 +46,10 @@ android {
             minifyEnabled false
             if (keyProp('SLASHCLIENT_ANDROID_KEYSTORE')) signingConfig signingConfigs.upload
         }
+    }
+
+    buildFeatures {
+        resValues true
     }
 
     compileOptions {
