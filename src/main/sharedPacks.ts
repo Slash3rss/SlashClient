@@ -16,10 +16,18 @@ export const PACK_FOLDER = 'resourcepacks';
 export const sharedPacksRoot = () => path.join(paths.root, 'shared', 'packs');
 
 let sharing: (gameDir: string) => boolean = () => false;
-/** How to tell whether a game folder belongs to a profile with shared packs (main.ts knows the profiles). */
-export function usePackSharing(fn: (gameDir: string) => boolean): void {
+let mixed: () => boolean = () => false;
+/**
+ * How to tell whether a game folder belongs to a profile with shared packs, and whether the profiles sharing
+ * them play different game versions (main.ts knows the profiles).
+ */
+export function usePackSharing(fn: (gameDir: string) => boolean, versionsDiffer: () => boolean = () => false): void {
   sharing = fn;
+  mixed = versionsDiffer;
 }
+
+/** A pack's older file stays beside the new one when another profile, on another game version, may still need it. */
+export const keepsOldPacks = (gameDir: string) => sharing(gameDir) && mixed();
 
 export const sharesPacks = (gameDir: string) => sharing(gameDir);
 
@@ -73,6 +81,8 @@ async function same(a: string, b: string): Promise<boolean> {
 }
 
 const bare = (name: string) => name.replace(/\.disabled$/, '');
+/** Windows and macOS take "Pack.zip" and "pack.zip" for one file, so the names are compared that way everywhere. */
+const sameName = (name: string) => bare(name).toLowerCase();
 
 /**
  * Sharing switched on: the profile's packs copied into the shared folder. Its own stay where they are,
@@ -83,14 +93,15 @@ export async function shareOwnPacks(gameDir: string): Promise<{ copied: string[]
   const own = path.join(gameDir, PACK_FOLDER);
   const shared = path.join(sharedPacksRoot(), PACK_FOLDER);
   await fs.mkdir(shared, { recursive: true });
-  const there = new Map((await fs.readdir(shared)).map((name) => [bare(name), name]));
+  const there = new Map((await fs.readdir(shared)).map((name) => [sameName(name), name]));
   const copied: string[] = [];
   const kept: string[] = [];
   for (const name of await fs.readdir(own).catch(() => [] as string[])) {
     if (name.startsWith('.')) continue;
-    const taken = there.get(bare(name));
+    const taken = there.get(sameName(name));
     if (taken === undefined) {
       await copyWhole(path.join(own, name), path.join(shared, name));
+      there.set(sameName(name), name);
       copied.push(bare(name));
     } else if (!(await same(path.join(own, name), path.join(shared, taken)))) kept.push(bare(name));
   }

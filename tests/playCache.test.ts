@@ -4,9 +4,32 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { cachedJson } from '../src/main/jsonCache';
-import { installedLoaderProfile, loaderProfileId } from '../src/main/loaders';
+import { paths } from '../src/main/paths';
+import { forgeLikeId, forgeLikeInstalled, installedLoaderProfile, installLoader, loaderProfileId } from '../src/main/loaders';
 
 describe('what the Play click keeps on disk', () => {
+  it('starts an installed Forge without the internet, and runs an installer cut short again', async () => {
+    const root = paths.root;
+    const real = globalThis.fetch;
+    paths.root = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-forge-'));
+    globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+    const ctx = { gameDir: paths.root, onStage: () => {}, onLog: () => {} };
+    try {
+      const id = forgeLikeId('forge', '1.20.1', '47.4.23');
+      assert.equal(id, '1.20.1-forge-47.4.23');
+      await fs.mkdir(paths.versionDir(id), { recursive: true });
+      await fs.writeFile(paths.versionJson(id), '{}');
+      // the JSON is written first: alone it does not say the installer got to its end
+      assert.equal(await forgeLikeInstalled(id), false);
+      await assert.rejects(installLoader('forge', '1.20.1', '47.4.23', ctx));
+      await fs.writeFile(path.join(paths.versionDir(id), '.installed'), '');
+      assert.equal(await installLoader('forge', '1.20.1', '47.4.23', ctx), id);
+    } finally {
+      paths.root = root;
+      globalThis.fetch = real;
+    }
+  });
+
   it('asks the internet at most every few hours, and uses the last copy offline', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-meta-'));
     let asked = 0;

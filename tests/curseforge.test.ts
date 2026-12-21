@@ -181,6 +181,10 @@ describe('curseforge modpack install', () => {
     assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['jei.jar', 'new.jar']);
     assert.equal(await fs.readFile(path.join(game, 'config', 'pack.txt'), 'utf8'), 'v2');
     assert.equal(await fs.readFile(path.join(game, 'saves', 'World', 'level.dat'), 'utf8'), 'world');
+    // a mod switched off stays off, once
+    await fs.rename(path.join(game, 'mods', 'jei.jar'), path.join(game, 'mods', 'jei.jar.disabled'));
+    await updateCurseForgePack(await packZip(dir, 'v3', [{ projectID: 1, fileID: 11 }, { projectID: 5, fileID: 51 }]), game);
+    assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['jei.jar.disabled', 'new.jar']);
   });
 });
 
@@ -203,6 +207,14 @@ describe('curseforge content', () => {
     await assert.rejects(installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '22'));
     assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['lib.jar']);
     assert.deepEqual((await listInstalled(game)).map((i) => i.filename), ['lib.jar']);
+  });
+
+  it('a mod switched off stays off when its new version has the same file name', async () => {
+    const game = await tmp();
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric');
+    await fs.rename(path.join(game, 'mods', 'lib.jar'), path.join(game, 'mods', 'lib.jar.disabled'));
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric');
+    assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['lib.jar.disabled']);
   });
 
   it('a file the author keeps on CurseForge comes back as "download manually" with its page', async () => {

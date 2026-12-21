@@ -799,6 +799,7 @@ const EN: Record<string, string> = {
   'Poprzednie mody i konfiguracja wróciły z migawki.': 'The previous mods and config were restored from the snapshot.',
   'Ten profil nie pochodzi z modpacka Modrinth.': 'This profile was not created from a Modrinth modpack.',
   'Zamknij grę przed aktualizacją modpacka.': 'Close the game before updating the modpack.',
+  'Zamknij grę przed aktualizacją modów.': 'Close the game before updating mods.',
   'Importuję…': 'Importing…',
   '{0} mln': '{0}M',
   '{0} tys.': '{0}K',

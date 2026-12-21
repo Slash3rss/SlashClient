@@ -6,10 +6,10 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  contentFile, dependencyMark, FOLDERS, mergeManifest, packDest, playerKeeps, readManifest, readPackSnapshot, removeContent, safeJoin, writeManifest, writePackSnapshot,
+  contentFile, dependencyMark, dropOldPackFiles, FOLDERS, mergeManifest, packTarget, playerKeeps, readManifest, removeContent, switchOffAgain, writeManifest, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
-import { inGame, rootOf } from './sharedPacks';
+import { inGame, keepsOldPacks } from './sharedPacks';
 import type { ManualFile } from './manualFiles';
 import type { MoveVersion } from './versionMove';
 import { t } from '../shared/i18n';
@@ -234,7 +234,7 @@ export async function installCurseForgeProject(
   fileId?: string,
   role: InstallRole = 'direct',
 ): Promise<{ installed: string[]; manual: ManualFile[] }> {
-  const manifest = await readManifest(gameDir);
+  let manifest = await readManifest(gameDir);
   const installed: string[] = [];
   const manual: ManualFile[] = [];
   const queue = [projectId];
@@ -260,9 +260,12 @@ export async function installCurseForgeProject(
       let keepDisabled = false;
       const previous = manifest.filter((m) => m.source === 'curseforge' && m.projectId === id && m.filename !== filename);
       for (const old of previous) keepDisabled ||= await fs.access(`${contentFile(gameDir, old.type, old.filename)}.disabled`).then(() => true, () => false);
+      // the new version may come under the same file name
+      if (!previous.length) keepDisabled = !present.has(filename) && present.has(`${filename}.disabled`);
       await downloadAll([taskOf(file, dest)], onProgress, { verifyHash: true });
       // dropped only now: a failed download leaves the player the version they had
-      for (const old of previous) await removeContent(gameDir, old.type, old.filename).catch(() => {});
+      const gone = type === 'resourcepack' && keepsOldPacks(gameDir) ? [] : previous;
+      for (const old of gone) await removeContent(gameDir, old.type, old.filename).catch(() => {});
       // a dependency the profile already has under another file (another version, from the modpack): not twice
       if (type === 'mod' && id !== projectId && await presentMods.duplicateOf(filename)) {
         await fs.rm(dest, { force: true });
@@ -270,13 +273,11 @@ export async function installCurseForgeProject(
       }
       if (type === 'mod') await presentMods.add(filename);
       if (keepDisabled) await fs.rename(dest, `${dest}.disabled`);
-      const i = manifest.findIndex((m) => m.source === 'curseforge' && m.projectId === id);
       const entry: ManifestEntry = {
         type, filename, projectId: id, versionId: String(file.id), versionNumber: file.displayName || filename, title: mod.name, iconUrl: mod.logo?.thumbnailUrl || undefined, source: 'curseforge',
-        ...dependencyMark(id === projectId, role, manifest[i]),
+        ...dependencyMark(id === projectId, role, manifest.find((m) => m.source === 'curseforge' && m.projectId === id)),
       };
-      if (i >= 0) manifest[i] = entry;
-      else manifest.push(entry);
+      manifest = [...manifest.filter((m) => !gone.includes(m) && !(m.type === type && m.filename === filename)), entry];
       installed.push(mod.name);
     }
 
@@ -304,6 +305,8 @@ export async function checkCurseForgeUpdates(gameDir: string, gameVersion: strin
     const now = current.find((f) => String(f.id) === entry.versionId);
     const files = await listFiles(entry.projectId, { gameVersion, loader: loaderFor(entry.type, loader) }).catch(() => []);
     const next = files.find((f) => f.releaseType <= (now?.releaseType ?? 1) && f.downloadUrl);
+    // shared packs: the version for this game version is there already, next to another profile's
+    if (entry.type === 'resourcepack' && tracked.some((m) => m.versionId === String(next?.id))) continue;
     if (!next || String(next.id) === entry.versionId || (now && Date.parse(next.fileDate) <= Date.parse(now.fileDate))) continue;
     updates.push({
       type: entry.type, filename: entry.filename, projectId: entry.projectId, title: entry.title,
@@ -472,7 +475,7 @@ export function isCurseForgePack(zipFile: string): boolean {
  * overrides. Files the authors keep on CurseForge are returned in `manual` (with the folder
  * to put them in); everything else is installed.
  */
-export async function installCurseForgePack(zipFile: string, gameDir: string, onStage?: StageProgress, update = false): Promise<CurseModpackInfo> {
+export async function installCurseForgePack(zipFile: string, gameDir: string, onStage?: StageProgress, update?: { off: Set<string> }): Promise<CurseModpackInfo> {
   const { zip, manifest } = readCursePack(zipFile);
   const wanted = manifest.files.filter((f) => f.required);
   await fs.mkdir(gameDir, { recursive: true });
@@ -489,8 +492,9 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
     if (!file) throw new Error(t('CurseForge nie zna pliku {0} z modpacka.', want.fileID));
     const folder = folderOf(mod.classId);
     const rel = path.join(folder, path.basename(file.fileName));
-    const dest = packDest(gameDir, rel);
+    const dest = await packTarget(gameDir, rel);
     placed.push(rel);
+    if (!dest) continue;
     if (file.downloadUrl) tasks.push(taskOf(file, dest));
     else if (!(await fs.access(dest).then(() => true, () => false))) manual.push({ title: mod.name, fileName: path.basename(file.fileName), url: filePage(mod, file.id), folder, ...expected(file) });
   }
@@ -503,7 +507,8 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
     const rel = entry.entryName.slice(prefix.length);
     if (update && await playerKeeps(gameDir, rel)) continue;
-    const dest = packDest(gameDir, rel);
+    const dest = await packTarget(gameDir, rel);
+    if (!dest) continue;
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.writeFile(dest, entry.getData());
   }
@@ -511,6 +516,7 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
   // remember what this pack version installed, so an update can remove files it no longer ships
   await fs.mkdir(path.join(gameDir, '.slashclient'), { recursive: true });
   await writePackSnapshot(gameDir, placed);
+  if (update) await switchOffAgain(gameDir, placed, update.off);
 
   return {
     name: manifest.name, gameVersion: manifest.gameVersion, loader: manifest.loader, loaderVersion: manifest.loaderVersion, manual,
@@ -524,15 +530,8 @@ export async function updateCurseForgePack(zipFile: string, gameDir: string, onS
   const wanted = manifest.files.filter((f) => f.required);
   const files = wanted.length ? await bulk<CfFile>('/mods/files', 'fileIds', wanted.map((f) => f.fileID)) : [];
   const keep = new Set(files.map((f) => path.basename(f.fileName)));
-  const previous = await readPackSnapshot(gameDir);
-  for (const rel of previous) {
-    // a shared resource pack may be another profile's too: an update of this one never takes it away
-    if (keep.has(path.basename(rel)) || rootOf(gameDir, rel) !== gameDir) continue;
-    const file = safeJoin(gameDir, rel);
-    await fs.rm(file, { force: true });
-    await fs.rm(`${file}.disabled`, { force: true });
-  }
-  return installCurseForgePack(zipFile, gameDir, onStage, true);
+  const off = await dropOldPackFiles(gameDir, (rel) => keep.has(path.basename(rel)));
+  return installCurseForgePack(zipFile, gameDir, onStage, { off });
 }
 
 /** Downloads a modpack's zip (the given file, or the newest) to a temp file. */

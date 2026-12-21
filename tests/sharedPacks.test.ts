@@ -3,9 +3,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { createHash } from 'node:crypto';
+import AdmZip from 'adm-zip';
 import { binContent, restoreContent } from '../src/main/contentBin';
 import { copyManualFiles } from '../src/main/manualFiles';
-import { listInstalled, packDest, readManifest, shareManifest, writeManifest, type ManifestEntry } from '../src/main/modrinth';
+import { checkUpdates, installMrpack, installProject, listInstalled, packDest, readManifest, shareManifest, writeManifest, type ManifestEntry } from '../src/main/modrinth';
 import { paths } from '../src/main/paths';
 import { countParts } from '../src/main/profilePack';
 import { inGame, shareOwnPacks, sharedPacksRoot, usePackSharing } from '../src/main/sharedPacks';
@@ -91,5 +93,72 @@ describe('shared resource packs', () => {
     const file = { title: 'Hand', fileName: 'hand.zip', url: '', folder: 'resourcepacks' };
     assert.deepEqual(await copyManualFiles(a, [file], new Map([['resourcepacks/hand.zip', from]])), ['resourcepacks/hand.zip']);
     assert.ok(await exists(path.join(shared, 'hand.zip')));
+  });
+
+  it('a pack whose name differs only in letter case is a different pack, not a new version', async () => {
+    const c = path.join(base, 'case');
+    await write(path.join(sharedPacksRoot(), 'resourcepacks/Case.zip'), 'shared');
+    await write(path.join(c, 'resourcepacks/case.zip'), 'mine');
+    assert.deepEqual((await shareOwnPacks(c)).kept, ['case.zip']);
+    assert.equal(await fs.readFile(path.join(sharedPacksRoot(), 'resourcepacks/Case.zip'), 'utf8'), 'shared');
+  });
+
+  it('a modpack never overwrites a shared pack of the same name', async () => {
+    const dir = path.join(base, 'pack');
+    on.add(dir);
+    await write(path.join(sharedPacksRoot(), 'resourcepacks/both.zip'), 'shared');
+    await write(path.join(sharedPacksRoot(), 'resourcepacks/off.zip.disabled'), 'shared off');
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ name: 'P', dependencies: { minecraft: '26.3' }, files: [] })));
+    for (const n of ['both', 'off', 'fresh']) zip.addFile(`overrides/resourcepacks/${n}.zip`, Buffer.from('from the pack'));
+    zip.writeZip(path.join(base, 'p.mrpack'));
+    await installMrpack(path.join(base, 'p.mrpack'), dir);
+    const read = (n: string) => fs.readFile(path.join(sharedPacksRoot(), 'resourcepacks', n), 'utf8');
+    assert.deepEqual([await read('both.zip'), await read('off.zip.disabled'), await read('fresh.zip')], ['shared', 'shared off', 'from the pack']);
+    assert.equal(await exists(path.join(sharedPacksRoot(), 'resourcepacks/off.zip')), false);
+  });
+
+  it('profiles on different game versions each keep their version of a pack', async () => {
+    const [x, y] = ['x', 'y'].map((n) => path.join(base, n));
+    on.add(x).add(y);
+    const sha1 = (text: string) => createHash('sha1').update(text).digest('hex');
+    const version = (id: string, game: string) => ({
+      id, project_id: 'pp', version_number: id, version_type: 'release', game_versions: [game], loaders: ['minecraft'], dependencies: [], date_published: '2026-01-01T00:00:00Z',
+      files: [{ url: `https://cdn.modrinth.com/${id}`, filename: `pack-${id}.zip`, primary: true, size: id.length, hashes: { sha1: sha1(id) } }],
+    });
+    const all = [version('for-1.21.4', '1.21.4'), version('for-26.3', '26.3')];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.host === 'cdn.modrinth.com') return new Response(url.pathname.slice(1));
+      const body = init?.body ? JSON.parse(String(init.body)) as { hashes: string[]; game_versions?: string[] } : undefined;
+      if (url.pathname.endsWith('/project/pp')) return Response.json({ title: 'Pack' });
+      const one = all.find((v) => url.pathname.endsWith(`/version/${v.id}`));
+      if (one) return Response.json(one);
+      const known = (body?.hashes ?? []).filter((h) => all.some((v) => v.files[0].hashes.sha1 === h));
+      return Response.json(Object.fromEntries(known.map((h) => [h, body?.game_versions
+        ? all.find((v) => v.game_versions[0] === body.game_versions![0]) : all.find((v) => v.files[0].hashes.sha1 === h)])));
+    }) as typeof fetch;
+    let differ = true;
+    usePackSharing((dir) => on.has(dir), () => differ);
+    const packs = async () => (await fs.readdir(path.join(sharedPacksRoot(), 'resourcepacks'))).filter((f) => f.startsWith('pack-')).sort();
+    try {
+      await installProject(x, 'pp', 'resourcepack', '1.21.4', undefined, undefined, 'for-1.21.4');
+      assert.deepEqual((await checkUpdates(y, '26.3', 'fabric')).map((u) => u.latestVersionId), ['for-26.3']);
+      await installProject(y, 'pp', 'resourcepack', '26.3', undefined, undefined, 'for-26.3');
+      assert.deepEqual(await packs(), ['pack-for-1.21.4.zip', 'pack-for-26.3.zip']);
+      // neither profile is told to go to the other's version
+      assert.deepEqual(await checkUpdates(x, '1.21.4', 'fabric'), []);
+      assert.deepEqual(await checkUpdates(y, '26.3', 'fabric'), []);
+      assert.deepEqual((await readManifest(x)).filter((m) => m.projectId === 'pp').map((m) => m.versionId).sort(), ['for-1.21.4', 'for-26.3']);
+      // one game version everywhere: the older file goes, with its note
+      differ = false;
+      await installProject(y, 'pp', 'resourcepack', '26.3', undefined, undefined, 'for-26.3');
+      assert.deepEqual(await packs(), ['pack-for-26.3.zip']);
+      assert.deepEqual((await readManifest(x)).filter((m) => m.projectId === 'pp').map((m) => m.versionId), ['for-26.3']);
+    } finally {
+      globalThis.fetch = real;
+      usePackSharing((dir) => on.has(dir));
+    }
   });
 });

@@ -202,10 +202,19 @@ async function oldBackups(dir: string, before: number): Promise<{ paths: string[
   const out = { paths: [] as string[], bytes: 0 };
   const byWorld = new Map<string, { file: string; at: number; size: number }[]>();
   for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
-    if (!name.endsWith('.zip')) continue;
+    if (!/\.zip(\.part)?$/.test(name)) continue;
     const file = path.join(dir, name);
     const st = await fs.stat(file).catch(() => undefined);
     if (!st?.isFile()) continue;
+    // left by a launcher closed in the middle of a backup (an empty file holding the name, a zip cut short):
+    // never the world's newest backup, only leftovers
+    if (!st.size || name.endsWith('.part')) {
+      if (st.mtimeMs < before) {
+        out.paths.push(file);
+        out.bytes += st.size;
+      }
+      continue;
+    }
     const world = name.replace(BACKUP_STAMP, '').replace(/\.zip$/, '');
     byWorld.set(world, [...(byWorld.get(world) ?? []), { file, at: st.mtimeMs, size: st.size }]);
   }

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { createWriteStream, existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -205,19 +206,22 @@ async function readInstalled(dir: string): Promise<Installed | undefined> {
 }
 
 /** Downloads `url` to `file` while hashing it; a file whose SHA-256 is not the vendor's is removed. */
-async function downloadChecked(build: JavaBuild, file: string, onProgress?: ProgressFn): Promise<void> {
+export async function downloadChecked(build: JavaBuild, file: string, onProgress?: ProgressFn): Promise<void> {
   const { res, chunks } = await fetchWatched(build.url);
   if (!res.ok || !res.body) throw new Error(httpMessage(res.status, build.url));
   const total = build.size ?? Number(res.headers.get('content-length') ?? 0);
   const hash = createHash('sha256');
   const out = createWriteStream(file);
+  // a full disk says so through `error`: the download then fails instead of waiting forever (as in winUpdate.ts)
+  out.on('error', () => {});
   const started = Date.now();
   let got = 0;
   let last = 0;
   try {
     for await (const chunk of throttled(chunks)) {
       hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      if (out.errored) throw out.errored;
+      if (!out.write(chunk)) await once(out, 'drain');
       got += chunk.length;
       if (Date.now() - last > 150) {
         last = Date.now();
@@ -225,8 +229,10 @@ async function downloadChecked(build: JavaBuild, file: string, onProgress?: Prog
       }
     }
   } finally {
-    await new Promise<void>((resolve) => out.end(() => resolve()));
+    // a stream broken by a write error is closed already (its error is the one to report)
+    if (!out.destroyed) await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
   }
+  if (out.errored) throw out.errored;
   const digest = hash.digest('hex');
   if (digest !== build.sha256) {
     await fs.rm(file, { force: true });

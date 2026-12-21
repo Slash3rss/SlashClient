@@ -34,8 +34,8 @@ const LOADER_LIST_MS = 6 * 60 * 60_000;
  */
 export async function loaderVersions(loader: Loader, gameVersion: string, cached = false): Promise<LoaderVersion[]> {
   if (loader === 'vanilla') return [];
-  if (loader === 'forge') return forgeVersions(gameVersion);
-  if (loader === 'neoforge') return neoforgeVersions(gameVersion);
+  if (loader === 'forge') return forgeVersions(gameVersion, cached);
+  if (loader === 'neoforge') return neoforgeVersions(gameVersion, cached);
   const url = `${META[loader]}/versions/loader/${encodeURIComponent(gameVersion)}`;
   type Row = { loader: { version: string; stable?: boolean } };
   const list = cached ? await cachedJson<Row[]>(url, `${loader}-loaders-${gameVersion}`, LOADER_LIST_MS) : await fetchJson<Row[]>(url);
@@ -117,10 +117,13 @@ export async function installedLoaderProfile(loader: 'fabric' | 'quilt', gameVer
 const FORGE_MAVEN = 'https://maven.minecraftforge.net/net/minecraftforge/forge';
 const NEOFORGE_MAVEN = 'https://maven.neoforged.net/releases/net/neoforged/neoforge';
 
-async function forgeVersions(gameVersion: string): Promise<LoaderVersion[]> {
+/** One of the lists from the internet: the kept copy for the Play click, fresh for the profile editor. */
+const listFrom = <T>(url: string, name: string, cached: boolean) => (cached ? cachedJson<T>(url, name, LOADER_LIST_MS) : fetchJson<T>(url));
+
+async function forgeVersions(gameVersion: string, cached: boolean): Promise<LoaderVersion[]> {
   const [meta, promos] = await Promise.all([
-    fetchJson<Record<string, string[]>>('https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json'),
-    fetchJson<{ promos: Record<string, string> }>('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json'),
+    listFrom<Record<string, string[]>>('https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json', 'forge-versions', cached),
+    listFrom<{ promos: Record<string, string> }>('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json', 'forge-promotions', cached),
   ]);
   const recommended = promos.promos[`${gameVersion}-recommended`];
   return (meta[gameVersion] ?? [])
@@ -130,9 +133,9 @@ async function forgeVersions(gameVersion: string): Promise<LoaderVersion[]> {
 }
 
 /** NeoForge numbers follow the game: MC 1.21.1 → 21.1.x, MC 26.3 → 26.3.x. */
-async function neoforgeVersions(gameVersion: string): Promise<LoaderVersion[]> {
+async function neoforgeVersions(gameVersion: string, cached: boolean): Promise<LoaderVersion[]> {
   const prefix = `${gameVersion.replace(/^1\./, '')}${gameVersion.split('.').length === 2 && gameVersion.startsWith('1.') ? '.0' : ''}.`;
-  const { versions } = await fetchJson<{ versions: string[] }>('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge');
+  const { versions } = await listFrom<{ versions: string[] }>('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge', 'neoforge-versions', cached);
   return versions
     .filter((v) => v.startsWith(prefix))
     .map((version) => ({ version, stable: !/beta|alpha/.test(version) }))
@@ -145,6 +148,21 @@ function installerUrl(loader: 'forge' | 'neoforge', gameVersion: string, version
     : `${NEOFORGE_MAVEN}/${version}/neoforge-${version}-installer.jar`;
 }
 
+/** The id the installers give their version ("1.20.1-forge-47.4.23", "neoforge-21.1.200"). */
+export const forgeLikeId = (loader: 'forge' | 'neoforge', gameVersion: string, version: string) => (loader === 'forge' ? `${gameVersion}-forge-${version}` : `neoforge-${version}`);
+
+/**
+ * Written next to the version's JSON once the installer has finished. The JSON alone says nothing: the
+ * installer writes it first and builds the patched game after, so one cut short would never be run again.
+ */
+const doneMarker = (versionId: string) => path.join(paths.versionDir(versionId), '.installed');
+
+/** Whether the installer of this version ran to its end (its JSON still being there). */
+export async function forgeLikeInstalled(versionId: string): Promise<boolean> {
+  const there = (file: string) => fs.access(file).then(() => true, () => false);
+  return (await there(doneMarker(versionId))) && (await there(paths.versionJson(versionId)));
+}
+
 /**
  * Runs the official Forge/NeoForge installer headless into the launcher's
  * folder (it uses the same versions/ and libraries/ layout as Mojang's launcher)
@@ -155,6 +173,9 @@ async function installForgeLike(loader: 'forge' | 'neoforge', gameVersion: strin
   if (loader === 'forge' && compareVersions(gameVersion, '1.13') < 0 && /^1\./.test(gameVersion)) {
     throw new Error('Forge jest obsługiwany od Minecraft 1.13.');
   }
+  // all there: nothing to download, so the game starts offline too
+  const known = forgeLikeId(loader, gameVersion, version);
+  if (await forgeLikeInstalled(known)) return known;
   // a fresh folder of its own and the checksum Maven keeps next to the installer: the jar runs as a program,
   // so a file left in the shared temp folder (or changed on the way) is never run
   const work = await fs.mkdtemp(path.join(os.tmpdir(), `slashclient-${loader}-`));
@@ -172,12 +193,7 @@ async function installForgeLike(loader: 'forge' | 'neoforge', gameVersion: strin
     const profileEntry = new AdmZip(installer).getEntry('install_profile.json');
     if (!profileEntry) throw new Error(t('Nieobsługiwany instalator {0} (brak install_profile.json).', name));
     versionId = String(JSON.parse(profileEntry.getData().toString('utf8')).version);
-    try {
-      await fs.access(paths.versionJson(versionId));
-      return versionId; // installed earlier
-    } catch {
-      // not installed yet
-    }
+    if (await forgeLikeInstalled(versionId)) return versionId; // under an id of its own
 
     // the installer needs the vanilla client and a launcher_profiles.json next to it
     await installVersion(gameVersion, ctx.gameDir, ctx.onStage);
@@ -200,5 +216,6 @@ async function installForgeLike(loader: 'forge' | 'neoforge', gameVersion: strin
   await fs.access(paths.versionJson(versionId)).catch(() => {
     throw new Error(t('Instalator {0} nie utworzył wersji {1}.', name, versionId));
   });
+  await fs.writeFile(doneMarker(versionId), '');
   return versionId;
 }

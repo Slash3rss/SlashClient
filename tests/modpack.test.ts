@@ -66,6 +66,29 @@ describe('modpack update', () => {
     }
   });
 
+  it('leaves the mods the player switched off switched off, also under a new file name', async () => {
+    const jar = (id: string, version: string) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id, version })));
+      return zip.toBuffer();
+    };
+    Object.assign(files, { 'same.jar': jar('same', '1'), 'map-1.jar': jar('map', '1'), 'map-2.jar': jar('map', '2') });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = ((url: string | URL, init?: RequestInit) => realFetch(String(url).replace('https://local.test', base), init)) as typeof fetch;
+    try {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
+      const game = path.join(dir, 'game');
+      await installMrpack(await pack(dir, 'v1.mrpack', ['a.jar', 'same.jar', 'map-1.jar'], 'v1'), game);
+      for (const m of ['same.jar', 'map-1.jar']) await fs.rename(path.join(game, 'mods', m), path.join(game, 'mods', `${m}.disabled`));
+      files['same.jar'] = jar('same', '2');
+      await updateMrpack(await pack(dir, 'v2.mrpack', ['a.jar', 'same.jar', 'map-2.jar'], 'v2'), game);
+      assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['a.jar', 'map-2.jar.disabled', 'same.jar.disabled']);
+      assert.deepEqual(await fs.readFile(path.join(game, 'mods', 'same.jar.disabled')), files['same.jar']);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('lets client-overrides win over overrides, whatever the order in the zip', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
     const zip = new AdmZip();

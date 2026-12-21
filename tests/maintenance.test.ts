@@ -211,6 +211,9 @@ describe('disk cleanup', () => {
     await put(path.join(game, 'backups', 'World_2024-01-01-10-00-00.zip'), 'b1', old - DAY);
     await put(path.join(game, 'backups', 'World_2024-01-02-10-00-00.zip'), 'b2', old);
     await put(path.join(game, 'backups', 'Other_2024-01-01-10-00-00.zip'), 'only one', old);
+    // backups cut short by closing the launcher: leftovers, not Other's newest backup
+    await put(path.join(game, 'backups', 'Other_2024-01-03-10-00-00.zip'), '', old);
+    await put(path.join(game, 'backups', 'Other_2024-01-03-10-00-00.zip.part'), 'half', old);
     await put(path.join(layout.hudCache, 'fabric-api', '1.21.1', 'fabric-api.jar'), 'keep');
     await put(path.join(layout.hudCache, 'fabric-api', '1.20.4', 'fabric-api.jar'), 'old');
     await put(path.join(layout.tmp, 'slashclient-forge-1.20.1-47.1.0-installer.jar'), 'installer');
@@ -231,7 +234,7 @@ describe('disk cleanup', () => {
     assert.equal(item('libraries').bytes, 'unused!!'.length + 'unused'.length);
     assert.deepEqual(item('logs:p1').paths.map((p) => path.basename(p)).sort(), ['1.log', '2024-01-01-1.log.gz', 'crash-old.txt']);
     // the newest backup of each world stays
-    assert.deepEqual(item('backups:p1').paths.map((p) => path.basename(p)), ['World_2024-01-01-10-00-00.zip']);
+    assert.deepEqual(item('backups:p1').paths.map((p) => path.basename(p)).sort(), ['Other_2024-01-03-10-00-00.zip', 'Other_2024-01-03-10-00-00.zip.part', 'World_2024-01-01-10-00-00.zip']);
     // a folder that may hold worlds is offered, but not ticked
     assert.equal(item('orphan:deleted-profile').selected, false);
     assert.equal(item('version:1.16.5').selected, true);

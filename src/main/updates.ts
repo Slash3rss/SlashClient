@@ -63,7 +63,7 @@ let winInstalled: WinInstall | undefined;
 let winReady: { next: string; version: string } | undefined;
 let winDownloading = false;
 let winSwapped = false;
-/** Windows: the installer downloaded is not signed like this launcher, so it is not run. */
+/** The installer downloaded is not to be run: not signed like this launcher (Windows), not checked yet, or called off. */
 let installerBlocked = false;
 let status: UpdateStatus = { state: app.isPackaged ? 'idle' : 'dev' };
 let send: (status: UpdateStatus) => void = () => {};
@@ -190,6 +190,12 @@ export function startUpdateChecks({ serverUrl, send: sendStatus, onLog, pause: p
   setInterval(() => void checkForUpdates(), 6 * 60 * 60 * 1000);
 }
 
+/** The installer downloaded, if any, is not to run: neither now nor when the launcher quits. */
+function dropInstaller() {
+  autoUpdater.autoInstallOnAppQuit = false;
+  installerBlocked = true;
+}
+
 /**
  * Windows: the downloaded installer is signed like this launcher, else it is not run. electron-updater checks
  * the signature only with a publisher name in the build, which a signed release does not get from our own
@@ -197,14 +203,21 @@ export function startUpdateChecks({ serverUrl, send: sendStatus, onLog, pause: p
  */
 async function installerChecked(version: string, file: string, onLog?: (message: string) => void) {
   // quitting during the few seconds the check takes must not run an installer nobody has checked yet
-  autoUpdater.autoInstallOnAppQuit = false;
+  dropInstaller();
   const problem = process.platform === 'win32' ? signatureProblem(await readSignature(process.execPath), await readSignature(file)) : undefined;
+  // going back was called off meanwhile: the older version never runs, the newest one is looked for again
+  if (!rollbackTarget && compareVersion(version, app.getVersion()) < 0) {
+    set({ state: 'none' });
+    return void checkForUpdates();
+  }
   if (!problem) {
     installerBlocked = false;
     autoUpdater.autoInstallOnAppQuit = !MANUAL;
+    // electron-updater sets this up only right after the download, when the check above still had it off
+    // (once; at the quit it looks at autoInstallOnAppQuit again)
+    if (!MANUAL) (autoUpdater as unknown as { addQuitHandler: () => void }).addQuitHandler();
     return set({ state: 'ready', version });
   }
-  installerBlocked = true;
   winLog(`instalator ${version}: ${problem}`, onLog);
   set({ state: 'error', error: problem });
 }
@@ -236,6 +249,9 @@ async function winDownload(feed: string, version: string, onLog?: (message: stri
   const install = winInstalled;
   if (!install || winDownloading || winReady?.version === version) return;
   winDownloading = true;
+  // turning updates back on while the older version downloads calls it off (resumeUpdates)
+  const target = rollbackTarget;
+  const calledOff = () => rollbackTarget !== target;
   // a newer version than the one already downloaded replaces it
   winReady = undefined;
   try {
@@ -243,11 +259,13 @@ async function winDownload(feed: string, version: string, onLog?: (message: stri
     const res = await netFetch(`${feed}/${manifestName(version)}`);
     const manifest = res.ok ? parseManifest(await res.json().catch(() => undefined), version) : undefined;
     if (!manifest) throw new Error(`brak ${manifestName(version)} (HTTP ${res.status})`);
-    const next = await downloadWinUpdate(feed, install, manifest, (percent) => set({ state: 'downloading', version, percent }), (m) => winLog(m, onLog));
+    const next = await downloadWinUpdate(feed, install, manifest, (percent) => calledOff() || set({ state: 'downloading', version, percent }), (m) => winLog(m, onLog));
+    if (calledOff()) return;
     winReady = { next, version };
     winLog(`${version} gotowa w ${next}`, onLog);
     set({ state: 'ready', version });
   } catch (err) {
+    if (calledOff()) return;
     winLog(`${(err as Error).message}; pobieranie instalatora`, onLog);
     await cleanupWinUpdate(install.dir);
     // the installer, as before this existed
@@ -257,6 +275,11 @@ async function winDownload(feed: string, version: string, onLog?: (message: stri
     void autoUpdater.downloadUpdate().catch(() => {});
   } finally {
     winDownloading = false;
+    if (calledOff()) {
+      winLog(`${version}: powrót odwołany`, onLog);
+      set({ state: 'none' });
+      void checkForUpdates();
+    }
   }
 }
 
@@ -279,6 +302,9 @@ async function macDownload(feed: string, version: string, files: MacFile[], onLo
   // one, "Spróbuj ponownie") would otherwise both download into the same folder and delete each
   // other's files (a download stuck at 0%, "ENOTEMPTY" while unpacking)
   macDownloading = true;
+  // as in winDownload
+  const target = rollbackTarget;
+  const calledOff = () => rollbackTarget !== target;
   const manual = (reason: NonNullable<UpdateStatus['reason']>, error?: string) => {
     macLog(`bez samodzielnej podmiany (${reason})${error ? `: ${error}` : ''}`, onLog);
     set({ state: 'available', version, manual: true, reason, ...(error ? { error } : {}) });
@@ -294,16 +320,22 @@ async function macDownload(feed: string, version: string, files: MacFile[], onLo
     macLog(`pobieranie ${version}: ${file.url} (${Math.round((file.size ?? 0) / 1e6)} MB)`, onLog);
     let logged = 0;
     const next = await downloadMacUpdate(feed, version, file, (percent) => {
-      set({ state: 'downloading', version, percent });
+      if (!calledOff()) set({ state: 'downloading', version, percent });
       if (percent >= logged + 25) macLog(`pobrano ${(logged = percent)}%`, onLog);
     });
+    if (calledOff()) return;
     macLog(`gotowe: ${next}`, onLog);
     macReady = { current, next };
     set({ state: 'ready', version });
   } catch (err) {
-    manual('failed', (err as Error).message);
+    if (!calledOff()) manual('failed', (err as Error).message);
   } finally {
     macDownloading = false;
+    if (calledOff()) {
+      macLog(`${version}: powrót odwołany`, onLog);
+      set({ state: 'none' });
+      void checkForUpdates();
+    }
   }
 }
 
@@ -326,6 +358,7 @@ export async function rollbackTo(version: string): Promise<UpdateStatus> {
   feedOverride = `${feedUrl(serverOf())}/v/${version}`;
   winReady = undefined;
   macReady = undefined;
+  dropInstaller();
   // going back further keeps waiting for the newest version left
   const left = pause?.get();
   await setPause(left && compareVersion(left, current) > 0 ? left : current);
@@ -347,6 +380,7 @@ export async function resumeUpdates(): Promise<UpdateStatus> {
     feedOverride = undefined;
     winReady = undefined;
     macReady = undefined;
+    dropInstaller();
     if (app.isPackaged) {
       autoUpdater.allowDowngrade = false;
       autoUpdater.setFeedURL({ provider: 'generic', url: channelFeed() });

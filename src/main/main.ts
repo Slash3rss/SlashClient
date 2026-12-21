@@ -918,6 +918,8 @@ handle('content:checkUpdates', async (profileId: string) => {
 /** Updates (or changes the version of) installed items, one task for the whole batch. */
 handle('content:update', async (profileId: string, items: Pick<UpdateInfo, 'type' | 'projectId' | 'latestVersionId' | 'title' | 'source'>[]) => {
   const { profile, gameDir, gameVersion } = await profileTarget(profileId);
+  // Windows does not let go of a jar the game runs from: the old version would stay next to the new one
+  if (profileBusy(profileId) && items.some((i) => i.type === 'mod')) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
   const task = startTask(items.length === 1 ? t('Aktualizowanie: {0}', items[0].title) : t('Aktualizowanie {0} elementów', items.length));
   try {
     for (const [i, item] of items.entries()) {
@@ -1137,6 +1139,8 @@ handle('mods:fixMissing', async (profileId: string, ids: string[]) => {
 handle('content:install', async (profileId: string, projectId: string, type: ContentType, title?: string, icon?: string, versionId?: string, source: Source = 'modrinth') => {
   const { profile, gameDir, gameVersion } = await profileTarget(profileId);
   if (type === 'mod' && profile.loader === 'vanilla') throw new Error('Ten profil nie ma mod loadera. Ustaw Fabric w ustawieniach profilu.');
+  // the same when this replaces the version there is
+  if (type === 'mod' && profileBusy(profileId) && (await installedProjectIds(gameDir)).has(projectId)) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
   const task = startTask(t('Instalowanie: {0}', title ?? ''), icon);
   try {
     const progress = (done: number, total: number, stats: { bytes: number; totalBytes: number; speed: number }) => task.progress(t('Pobieranie'), done, total, stats);
@@ -3656,7 +3660,10 @@ app.whenReady().then(async () => {
   // In development the Dock would otherwise show Electron's default icon.
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICON));
   store = await loadStore();
-  usePackSharing((dir) => store.profiles.some((p) => p.sharedPacks && path.resolve(profileGameDir(p)) === path.resolve(dir)));
+  usePackSharing(
+    (dir) => store.profiles.some((p) => p.sharedPacks && path.resolve(profileGameDir(p)) === path.resolve(dir)),
+    () => new Set(store.profiles.filter((p) => p.sharedPacks).map((p) => p.versionId)).size > 1,
+  );
   // the list of profiles could not be read: the profiles' folders on disk come back as profiles
   if (storeRecovered) {
     const found = await orphanProfiles(store.profiles);

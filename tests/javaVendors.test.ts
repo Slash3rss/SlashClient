@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  adoptiumUrl, findBuild, findJavaIn, GRAAL_RELEASES_URL, hostPlatform, javaMajorOf, NoJavaBuild, parseAdoptium, parseSha256File, parseZuluPackage,
+  adoptiumUrl, downloadChecked, findBuild, findJavaIn, GRAAL_RELEASES_URL, hostPlatform, javaMajorOf, NoJavaBuild, parseAdoptium, parseSha256File, parseZuluPackage,
   pickGraal, pickZulu, resolveJava, vendorDirName, vendorMajor, zuluListUrl, zuluPackageUrl, type VendorDeps,
 } from '../src/main/javaVendors';
 import { compareRuns, type CompareRun } from '../src/main/javaCompare';
@@ -302,5 +302,19 @@ describe('Java installs at the same time', () => {
     oneInstallAt(path.join(os.tmpdir(), 'java-x'), install);
     finish('again');
     assert.equal(runs, 2);
+  });
+});
+
+describe('downloading Java', () => {
+  it('fails instead of waiting forever when the disk refuses the file', { timeout: 10_000 }, async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(new Uint8Array(1_000_000))) as typeof fetch;
+    try {
+      // a folder that is not there refuses every write, as a full disk does
+      const build = { url: 'https://java.test/x.zip', sha256: SHA('0'), size: 1_000_000 } as unknown as Parameters<typeof downloadChecked>[0];
+      await assert.rejects(downloadChecked(build, path.join(os.tmpdir(), 'slash-no-such-folder', 'x.zip')), { code: 'ENOENT' });
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

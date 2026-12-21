@@ -12,5 +12,5 @@ await build({
   external: ['electron', 'original-fs'], define: { __APP_VERSION__: JSON.stringify(version) },
 });
 const files = readdirSync(out).filter((f) => f.endsWith('.js')).map((f) => `${out}/${f}`);
-const { status } = spawnSync(process.execPath, ['--enable-source-maps', '--test', ...files], { stdio: 'inherit' });
+const { status } = spawnSync(process.execPath, ['--enable-source-maps', '--import', './scripts/testHome.mjs', '--test', ...files], { stdio: 'inherit' });
 process.exit(status ?? 1);
