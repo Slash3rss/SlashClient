@@ -121,7 +121,8 @@ export function partnerRoutes(ctx: PartnerContext): {
     const data = await rawBody(req, ctx.fail);
     const kind = pictureType(data);
     if (!kind) ctx.fail(400, 'bad_picture');
-    const name = `${p.id}-${Date.now()}.${kind}`;
+    // the random part: two uploads in the same millisecond would share a file, and replacing one would delete both
+    const name = `${p.id}-${Date.now()}-${randomBytes(4).toString('hex')}.${kind}`;
     await writeFile(path.join(ctx.dir, name), data);
     const fresh = current(p.id, name, owner);
     db.setPartnerBackground(p.id, name);
@@ -148,7 +149,7 @@ export function partnerRoutes(ctx: PartnerContext): {
       if (e instanceof IconError) ctx.fail(400, e.message);
       throw e;
     }
-    const name = `${p.id}-icon-${Date.now()}.png`;
+    const name = `${p.id}-icon-${Date.now()}-${randomBytes(4).toString('hex')}.png`;
     await writeFile(path.join(ctx.dir, name), made!.png);
     const fresh = current(p.id, name, owner);
     db.setPartnerIcon(p.id, name, made!.size, made!.delays);
