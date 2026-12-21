@@ -74,7 +74,7 @@ Strona: <https://slashclient.pl>. Poradniki dla graczy: [wiki](https://github.co
 - status na Discordzie (na SkyUp.pl z sektorem).
 
 **Mod SlashClient** (mod Fabric w `hud/`, dawniej „SlashClient HUD”), instalowany przez launcher razem z Fabric API.
-Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.5, 1.21.6–1.21.8, 1.21.9–1.21.10, 1.21.11, 26.1.x, 26.2 i 26.3:
+Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.5, 1.21.6–1.21.8, 1.21.9–1.21.10, 1.21.11, 26.1.x, 26.2, 26.3 i 26.4:
 
 - moduły: FPS, ping, CPS, współrzędne (też Netheru), prędkość, zegar, serwer, gracze, pamięć, CPU, GPU, TPS, sieć, biom,
   pora dnia, światło, czas sesji, combo, zasięg, sprint/skradanie, nasycenie, licznik przedmiotów, cel, pancerz, efekty,

@@ -23,4 +23,10 @@ public interface PlayerTabOverlayAccessor {
 	/** The server's text under the list, or null. */
 	@Accessor("footer")
 	Component slashclient$footer();
+
+	//#if MC >= 26.4
+	/** The list itself, drawn whether or not Tab is held (26.4 draws it only then). */
+	@Invoker("extractContents")
+	void slashclient$extractContents(net.minecraft.client.gui.GuiGraphicsExtractor g, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective);
+	//#endif
 }

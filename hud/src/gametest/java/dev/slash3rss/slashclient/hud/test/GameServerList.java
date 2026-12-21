@@ -220,7 +220,12 @@ public class GameServerList implements FabricClientGameTest {
 
 		// a click chooses the card under the mouse (the third: list at y 54 + 14, cards 39 apart, GUI scale 2)
 		context.getInput().setCursorPos(427, 2 * (54 + 14 + 2 * 39 + 18));
-		context.getInput().pressMouse(0);
+		//#if MC >= 26.4
+		// 26.4 hands a click with no such button to no one: the left one, as a player clicks
+		context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+		//#else
+		//$ context.getInput().pressMouse(0);
+		//#endif
 		context.waitTicks(3);
 		String clicked = context.computeOnClient(mc -> screen().selectedForTest());
 		if (!clicked.equals(shown.get(2))) throw new AssertionError("The click chose '" + clicked + "', expected " + shown.get(2));

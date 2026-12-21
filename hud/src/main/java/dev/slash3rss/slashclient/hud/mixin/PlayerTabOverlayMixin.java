@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the list as the player set it up: without the server's text above or below, with fewer players,
  * its backgrounds as see-through as set.
  */
+// 26.4 draws the list in extractContents, called only while Tab is held (the HUD editor calls it itself)
 @Mixin(PlayerTabOverlay.class)
 abstract class PlayerTabOverlayMixin {
 	@Shadow
@@ -31,7 +32,11 @@ abstract class PlayerTabOverlayMixin {
 	/** The server's texts while the list is drawn without them, put back after. */
 	private Component slashclient$header, slashclient$footer;
 
-	@Inject(method = "extractRenderState", at = @At("HEAD"))
+	//#if MC >= 26.4
+	@Inject(method = "extractContents", at = @At("HEAD"))
+	//#else
+	//$ @Inject(method = "extractRenderState", at = @At("HEAD"))
+	//#endif
 	private void slashclient$hideTexts(CallbackInfo ci) {
 		slashclient$header = header;
 		slashclient$footer = footer;
@@ -42,7 +47,11 @@ abstract class PlayerTabOverlayMixin {
 		dev.slash3rss.slashclient.hud.gamehud.GameRound.begin("tablist", () -> dev.slash3rss.slashclient.hud.gamehud.GameParts.tabListRect(Minecraft.getInstance()));
 	}
 
-	@Inject(method = "extractRenderState", at = @At("RETURN"))
+	//#if MC >= 26.4
+	@Inject(method = "extractContents", at = @At("RETURN"))
+	//#else
+	//$ @Inject(method = "extractRenderState", at = @At("RETURN"))
+	//#endif
 	private void slashclient$restoreTexts(CallbackInfo ci) {
 		dev.slash3rss.slashclient.hud.gamehud.GameRound.end();
 		header = slashclient$header;
@@ -50,14 +59,22 @@ abstract class PlayerTabOverlayMixin {
 	}
 
 	/** The background under each player: the game's (it follows the text background in Accessibility) until set otherwise. */
-	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;getBackgroundColor(I)I"))
+	//#if MC >= 26.4
+	@ModifyExpressionValue(method = "extractContents", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;getBackgroundColor(I)I"))
+	//#else
+	//$ @ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;getBackgroundColor(I)I"))
+	//#endif
 	private int slashclient$rowBackground(int color) {
 		int set = SlashHud.config == null ? HudConfig.TAB_ROW_DEFAULT : SlashHud.config.tabRowOpacity;
 		return set == HudConfig.TAB_ROW_DEFAULT ? color : slashclient$alpha(color, set);
 	}
 
 	/** The list's own background (behind the players, the server's texts above and below). */
-	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "CONSTANT", args = "intValue=-2147483648"))
+	//#if MC >= 26.4
+	@ModifyExpressionValue(method = "extractContents", at = @At(value = "CONSTANT", args = "intValue=-2147483648"))
+	//#else
+	//$ @ModifyExpressionValue(method = "extractRenderState", at = @At(value = "CONSTANT", args = "intValue=-2147483648"))
+	//#endif
 	private int slashclient$panelBackground(int color) {
 		int set = SlashHud.config == null ? HudConfig.TAB_PANEL_DEFAULT : SlashHud.config.tabPanelOpacity;
 		return set == HudConfig.TAB_PANEL_DEFAULT ? color : slashclient$alpha(color, set);

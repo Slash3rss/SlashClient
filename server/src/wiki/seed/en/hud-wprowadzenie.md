@@ -45,14 +45,14 @@ The mod is built separately for every supported Minecraft version (Fabric). The 
 
 | Game versions | Notes |
 |---|---|
-| 26.3 | everything, including the SkyUp.pl modules and the mouse over VNC |
-| 26.2, 26.1–26.1.2 | everything except the 26.3-only features |
+| 26.4–26.4.1, 26.3 | everything, including the SkyUp.pl modules and the mouse over VNC |
+| 26.2, 26.1–26.1.2 | everything except the features from 26.3 on |
 | 1.21.11, 1.21.9–1.21.10, 1.21.6–1.21.8, 1.21.5, 1.21.4 | the full HUD, maps, chat, friends |
 | 1.21–1.21.1, 1.20.5–1.20.6 | no wings, pets and some of the cosmetics drawn on the player model |
 | 1.20.3–1.20.4 | as 1.20.5–1.20.6, and no action bar box in the editor |
 | 1.20.1 | the oldest supported version; no action bar box in the editor |
 
-Only on 26.3:
+From 26.3 on (26.4 too):
 - the SkyUp.pl modules and windows (tasks, fish counter, SkyCase, wardrobe, SkyUp XP calculator, fish atlas, SkyUp wiki, plan of the week, shamanism, GUI dump) – see [SkyUp.pl modules](/wiki/hud-skyup);
 - **Mouse over VNC**;
 - switching the dungeon map's view with H (on older versions this key is unbound).

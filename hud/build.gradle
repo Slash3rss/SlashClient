@@ -15,6 +15,8 @@ def obfuscated = v.getProperty('obfuscated') == 'true'
 def javaLevel = v.getProperty('java').toInteger()
 ext.minecraft_version = v.getProperty('minecraft_version')
 ext.fabric_api_version = v.getProperty('fabric_api_version')
+// a version's own loader when its Fabric API needs a newer one (gradle.properties has the default)
+ext.loader_version = v.getProperty('loader_version') ?: project.loader_version
 
 apply plugin: obfuscated ? 'fabric-loom' : 'net.fabricmc.fabric-loom'
 
@@ -29,10 +31,10 @@ dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
 	if (obfuscated) {
 		mappings loom.officialMojangMappings()
-		modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+		modImplementation "net.fabricmc:fabric-loader:${loader_version}"
 		modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 	} else {
-		implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+		implementation "net.fabricmc:fabric-loader:${loader_version}"
 		implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 	}
 	// an MP3 file as a notice's own sound (CustomSounds): decoded by JLayer (LGPL), shipped inside the mod
@@ -76,7 +78,7 @@ static boolean condition(String expr, String mc, String where) {
 	}
 }
 
-static String preprocess(String text, String mc, Map<String, String> renames, Map<String, String> replaces, String where) {
+static String preprocess(String text, String mc, Map<String, String> renames, Map<String, String> replaces, Map<String, String> regexes, String where) {
 	// a stack of [this branch is on, a branch of this block was already taken]
 	def stack = []
 	def out = new StringBuilder()
@@ -120,6 +122,7 @@ static String preprocess(String text, String mc, Map<String, String> renames, Ma
 		def code = line.replaceFirst(/^(\s*)\/\/\$ ?/, '$1')
 		renames.each { from, to -> code = code.replaceAll("\\b${java.util.regex.Pattern.quote(from)}\\b", java.util.regex.Matcher.quoteReplacement(to)) }
 		replaces.each { from, to -> code = code.replace(from, to) }
+		regexes.each { from, to -> code = code.replaceAll(from, to) }
 		out << code << '\n'
 	}
 	if (!stack.isEmpty()) throw new GradleException("${where}: //#if without //#endif")
@@ -129,6 +132,11 @@ static String preprocess(String text, String mc, Map<String, String> renames, Ma
 def renames = v.stringPropertyNames().findAll { it.startsWith('rename.') }.collectEntries { [(it.substring(7)): v.getProperty(it)] }
 // `replace.text=other` replaces exact text anywhere (e.g. a method call with its receiver)
 def replaces = v.stringPropertyNames().findAll { it.startsWith('replace.') }.collectEntries { [(it.substring(8)): v.getProperty(it)] }
+// `regex.name=pattern => replacement` rewrites by a regular expression (e.g. whole signatures)
+def regexes = v.stringPropertyNames().findAll { it.startsWith('regex.') }.sort().collectEntries {
+	def parts = v.getProperty(it).split(' => ', 2)
+	[(parts[0]): parts.length > 1 ? parts[1] : '']
+}
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 
 // done while configuring, so Loom and the IDE see plain Java folders
@@ -141,7 +149,7 @@ def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 		def rel = from.toPath().relativize(f.toPath()).toString()
 		def target = new File(to, rel)
 		target.parentFile.mkdirs()
-		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, renames, replaces, "src/${set}/java/${rel}") : f.text
+		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, renames, replaces, regexes, "src/${set}/java/${rel}") : f.text
 	}
 }
 sourceSets.main.java.srcDirs = [new File(generated, 'main/java')]
@@ -156,6 +164,7 @@ processResources {
 
 tasks.withType(JavaCompile).configureEach {
 	it.options.release = javaLevel
+	it.options.compilerArgs += ["-Xmaxerrs", "1000"]
 }
 
 java {
@@ -186,6 +195,9 @@ if (gametests) {
 	def testMemory = project.findProperty('testMemory') ?: '1536M'
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Xmx${testMemory}"
+		// test_graphics=opengl: 26.4.1 on Vulkan loses the graphics card when the test resizes the window
+		// (the game alone does it too, NVIDIA 616.92), so its tests draw with OpenGL
+		if (v.getProperty('test_graphics')) programArgs "--graphicsBackend", v.getProperty('test_graphics')
 	}
 }
 

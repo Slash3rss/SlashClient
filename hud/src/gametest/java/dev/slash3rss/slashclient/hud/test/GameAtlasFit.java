@@ -30,8 +30,13 @@ public class GameAtlasFit implements FabricClientGameTest {
 	//#if MC >= 1.21.11
 	/** The test pack's first big texture and the game's diamond in the items atlas, as "WxH WxH". */
 	private static String sizes() {
-		var atlas = (net.minecraft.client.renderer.texture.TextureAtlas) net.minecraft.client.Minecraft.getInstance().getTextureManager()
-			.getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_ITEMS);
+		//#if MC >= 26.4
+		// atlases live in the atlas manager now, not among the textures
+		var atlas = net.minecraft.client.Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.ITEMS);
+		//#else
+		//$ var atlas = (net.minecraft.client.renderer.texture.TextureAtlas) net.minecraft.client.Minecraft.getInstance().getTextureManager()
+		//$ 	.getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_ITEMS);
+		//#endif
 		var big = atlas.getSprite(net.minecraft.resources.Identifier.fromNamespaceAndPath("slashclient-hud-test", "item/atlas_fit_0")).contents();
 		var diamond = atlas.getSprite(net.minecraft.resources.Identifier.withDefaultNamespace("item/diamond")).contents();
 		return big.width() + "x" + big.height() + " " + diamond.width() + "x" + diamond.height();

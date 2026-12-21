@@ -35,12 +35,34 @@ public final class Compat {
 		//$ if (list.isF3Visible()) return true;
 		//#endif
 		for (var id : list.getCurrentlyEnabled())
-			if (!(net.minecraft.client.gui.components.debug.DebugScreenEntries.getEntry(id) instanceof net.minecraft.client.gui.components.debug.DebugEntryNoop)) return true;
+			//#if MC >= 26.4
+			if (!(net.minecraft.client.core.registries.BuiltInClientRegistries.DEBUG_SCREEN_ENTRY.getValue(id) instanceof net.minecraft.client.gui.components.debug.DebugEntryNoop)) return true;
+			//#else
+			//$ if (!(net.minecraft.client.gui.components.debug.DebugScreenEntries.getEntry(id) instanceof net.minecraft.client.gui.components.debug.DebugEntryNoop)) return true;
+			//#endif
 		return false;
 		//#else
 		//$ return mc.getDebugOverlay().showDebugScreen();
 		//#endif
 	}
+
+	//#if MC >= 26.4
+	/**
+	 * The inventory slot under the mouse, or null. 26.4 has no such field any more, and its own lookup answers nothing
+	 * once a key was pressed (an arrow key moving a SkyUp task, say), so it is found from the mouse here.
+	 */
+	public static net.minecraft.world.inventory.Slot hoveredSlot(net.minecraft.client.gui.screens.Screen screen) {
+		if (!(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> container)) return null;
+		var at = (dev.slash3rss.slashclient.hud.mixin.ContainerScreenAccessor) container;
+		Minecraft mc = Minecraft.getInstance();
+		double mx = mc.mouseHandler.getScaledXPos(mc.getWindow()) - at.slashclient$leftPos();
+		double my = mc.mouseHandler.getScaledYPos(mc.getWindow()) - at.slashclient$topPos();
+		for (var slot : container.getMenu().slots) {
+			if (slot.isActive() && mx >= slot.x - 1 && mx < slot.x + 17 && my >= slot.y - 1 && my < slot.y + 17) return slot;
+		}
+		return null;
+	}
+	//#endif
 
 	public static ChatComponent chat(Minecraft mc) {
 		//#if MC >= 26.2
@@ -391,7 +413,11 @@ public final class Compat {
 	public static void drawTabList(net.minecraft.client.gui.GuiGraphicsExtractor g, Minecraft mc) {
 		var tab = tabList(mc);
 		tab.setVisible(true);
-		tab.extractRenderState(g, g.guiWidth(), mc.level.getScoreboard(), displayed(mc, false));
+		//#if MC >= 26.4
+		((dev.slash3rss.slashclient.hud.mixin.PlayerTabOverlayAccessor) tab).slashclient$extractContents(g, g.guiWidth(), mc.level.getScoreboard(), displayed(mc, false));
+		//#else
+		//$ tab.extractRenderState(g, g.guiWidth(), mc.level.getScoreboard(), displayed(mc, false));
+		//#endif
 	}
 
 	/** The boss bars on screen. */

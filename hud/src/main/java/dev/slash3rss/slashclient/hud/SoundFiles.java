@@ -387,15 +387,22 @@ public final class SoundFiles {
 			//#endif
 		}
 
-		//#if MC >= 26.3
+		//#if MC >= 26.4
 		@Override
-		public WeighedSoundEvents getOrResolve(SoundManager manager) {
-			if (soundEvent == null) {
-				soundEvent = new WeighedSoundEvents(id, null);
-				sound = own();
-			}
-			return soundEvent;
+		public boolean resolveAndSelectSound(SoundManager manager) {
+			soundEvent = new WeighedSoundEvents(null);
+			sound = own();
+			return true;
 		}
+		//#elif MC >= 26.3
+		//$ @Override
+		//$ public WeighedSoundEvents getOrResolve(SoundManager manager) {
+			if (soundEvent == null) {
+		//$ 		soundEvent = new WeighedSoundEvents(id, null);
+		//$ 		sound = own();
+		//$ 	}
+		//$ 	return soundEvent;
+		//$ }
 		//#endif
 		//#if MC < 26.3
 		//$ @Override

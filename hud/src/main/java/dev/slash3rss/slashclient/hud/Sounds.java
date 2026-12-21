@@ -133,6 +133,10 @@ public final class Sounds {
 			return;
 		}
 		lastVolume = volume;
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(event, pitch, volume));
+		//#if MC >= 26.4
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(event), pitch, volume));
+		//#else
+		//$ Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(event, pitch, volume));
+		//#endif
 	}
 }

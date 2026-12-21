@@ -189,7 +189,12 @@ public final class Clips {
 		var encoder = device.createCommandEncoder();
 		GpuBuffer buffer = device.createBuffer(() -> "SlashClient clip frame", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
 		try {
-			encoder.copyTextureToBuffer(texture, buffer, 0, () -> {
+			//#if MC >= 26.4
+			encoder.copyTextureToBuffer(texture, buffer, 0L, 0);
+			RenderSystem.queueFencedTask(() -> {
+			//#else
+			//$ encoder.copyTextureToBuffer(texture, buffer, 0, () -> {
+			//#endif
 				byte[] pixels = null;
 				try {
 					//#if MC >= 26.2
@@ -210,7 +215,11 @@ public final class Clips {
 				}
 				byte[] got = pixels;
 				if (got != null) WORKER.execute(() -> encode(got, w, h, at, scale));
-			}, 0);
+			//#if MC >= 26.4
+			});
+			//#else
+			//$ }, 0);
+			//#endif
 		} catch (RuntimeException e) {
 			buffer.close();
 			throw e;

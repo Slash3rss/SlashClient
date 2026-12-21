@@ -21,11 +21,17 @@ import org.spongepowered.asm.mixin.injection.At;
 // the frame loop is runTick in 1.21.11 and renderFrame from 26.1 on
 @Mixin(Minecraft.class)
 abstract class GpuTimerMixin {
-	//#if MC >= 1.21.9
-	@WrapOperation(method = { "renderFrame", "runTick" }, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/debug/DebugScreenEntryList;isCurrentlyEnabled(Lnet/minecraft/resources/Identifier;)Z"))
-	private boolean slashclient$gpuTimer(DebugScreenEntryList list, Identifier id, Operation<Boolean> original) {
+	//#if MC >= 26.4
+	// 26.4 names the entries by registry key
+	@WrapOperation(method = "renderFrame", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/debug/DebugScreenEntryList;isCurrentlyEnabled(Lnet/minecraft/resources/ResourceKey;)Z"))
+	private boolean slashclient$gpuTimer(DebugScreenEntryList list, net.minecraft.resources.ResourceKey<?> id, Operation<Boolean> original) {
 		return original.call(list, id) || id.equals(DebugScreenEntries.GPU_UTILIZATION) && (SlashHud.config.placement("gpu").enabled || dev.slash3rss.slashclient.hud.benchmark.Benchmark.running());
 	}
+	//#elif MC >= 1.21.9
+	//$ @WrapOperation(method = { "renderFrame", "runTick" }, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/debug/DebugScreenEntryList;isCurrentlyEnabled(Lnet/minecraft/resources/Identifier;)Z"))
+	//$ private boolean slashclient$gpuTimer(DebugScreenEntryList list, Identifier id, Operation<Boolean> original) {
+	//$ 	return original.call(list, id) || id.equals(DebugScreenEntries.GPU_UTILIZATION) && (SlashHud.config.placement("gpu").enabled || dev.slash3rss.slashclient.hud.benchmark.Benchmark.running());
+	//$ }
 	//#elif MC >= 1.20.2
 	//$ // before 1.21.9 the frame is timed whenever F3 is open
 	//$ @WrapOperation(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/DebugScreenOverlay;showDebugScreen()Z"))

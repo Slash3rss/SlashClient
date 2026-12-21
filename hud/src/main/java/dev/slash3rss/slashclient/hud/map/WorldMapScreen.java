@@ -267,7 +267,11 @@ public class WorldMapScreen extends Screen {
 	/** Whether the player may use one of the game's commands (the server sends those among the ones they can use). */
 	private static boolean has(Minecraft mc, String command) {
 		var connection = mc.getConnection();
-		return connection != null && connection.getCommands().getRoot().getChild(command) != null;
+		//#if MC >= 26.4
+		return connection != null && !connection.commandSuggestions().parse(command, connection.getSuggestionsProvider()).parseResults().getContext().getNodes().isEmpty();
+		//#else
+		//$ return connection != null && connection.getCommands().getRoot().getChild(command) != null;
+		//#endif
 	}
 
 	/** Whether the player may teleport: /tp, or /spreadplayers for places the map has no height of. */

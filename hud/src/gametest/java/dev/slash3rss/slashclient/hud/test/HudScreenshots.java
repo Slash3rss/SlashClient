@@ -63,7 +63,12 @@ public class HudScreenshots implements FabricClientGameTest {
 		context.setScreen(() -> new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(new net.minecraft.client.gui.screens.TitleScreen()));
 		context.waitTicks(20);
 		context.getInput().setCursorPos(427, 98);
-		context.getInput().pressMouse(0);
+		//#if MC >= 26.4
+		// 26.4 hands a click with no such button to no one: the left one, as a player clicks
+		context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+		//#else
+		//$ context.getInput().pressMouse(0);
+		//#endif
 		context.waitTicks(5);
 		boolean deleteActive = context.computeOnClient(mc -> TestHooks.buttonActive("selectServer.delete"));
 		boolean editActive = context.computeOnClient(mc -> TestHooks.buttonActive("selectServer.edit"));

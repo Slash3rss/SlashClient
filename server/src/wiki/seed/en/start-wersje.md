@@ -7,6 +7,7 @@ The launcher starts any Minecraft version, including older ones, snapshots and m
 
 | Game version | Java |
 |---|---|
+| 26.4, 26.4.1 | 25 |
 | 26.3 | 25 |
 | 26.2 | 25 |
 | 26.1, 26.1.1, 26.1.2 | 25 |

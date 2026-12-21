@@ -15,8 +15,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //$ @Mixin(net.minecraft.client.renderer.entity.player.PlayerRenderer.class)
 //#endif
 abstract class HandWearMixin {
+	//#if MC >= 26.4
+	@Inject(method = "submitHand", at = @At("TAIL"))
+	//#elif MC >= 1.21.2
+	//$ @Inject(method = "renderHand", at = @At("TAIL"))
+	//#endif
 	//#if MC >= 1.21.2
-	@Inject(method = "renderHand", at = @At("TAIL"))
 	private void slashclient$handWear(PoseStack pose, net.minecraft.client.renderer.SubmitNodeCollector out, int light, net.minecraft.resources.Identifier skin,
 			ModelPart arm, boolean sleeve, CallbackInfo ci) {
 		// only our own arm is drawn this way

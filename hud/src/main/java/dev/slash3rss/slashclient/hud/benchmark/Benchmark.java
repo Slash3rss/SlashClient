@@ -139,7 +139,13 @@ public final class Benchmark {
 			SlashHud.LOG.debug("Benchmark: no GPU name", e);
 		}
 		try {
-			h.cpu = new oshi.SystemInfo().getHardware().getProcessor().getProcessorIdentifier().getName().trim();
+			//#if MC >= 26.4
+			// OSHI is not on the compile path here: the game's own "16x CPU name" line, without the core count
+			String cpu = net.minecraft.client.gui.components.debug.DebugEntrySystemSpecs.getCpuInfo().replaceFirst("^\\d+x ", "").trim();
+			if (!cpu.isEmpty() && !cpu.equals("<unknown>")) h.cpu = cpu;
+			//#else
+			//$ h.cpu = new oshi.SystemInfo().getHardware().getProcessor().getProcessorIdentifier().getName().trim();
+			//#endif
 		} catch (Throwable e) {
 			SlashHud.LOG.debug("Benchmark: no CPU name", e);
 		}

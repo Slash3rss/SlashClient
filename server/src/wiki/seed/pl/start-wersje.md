@@ -7,6 +7,7 @@ Launcher uruchomi każdą wersję Minecrafta, także starsze, snapshoty i wersje
 
 | Wersja gry | Java |
 |---|---|
+| 26.4, 26.4.1 | 25 |
 | 26.3 | 25 |
 | 26.2 | 25 |
 | 26.1, 26.1.1, 26.1.2 | 25 |
