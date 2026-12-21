@@ -105,6 +105,8 @@ export interface Settings {
   reduceMotion?: boolean;
   /** The seasonal look (Halloween, season.ts); missing = on. */
   seasonalLook?: boolean;
+  /** A seasonal look picked by hand in the theme window ('halloween', 'christmas'…), shown on any day; missing or '' = by the date. */
+  seasonTheme?: string;
   /** Linux: the question about installing the AppImage into ~/Applications was answered (linuxInstall.ts). */
   linuxInstallAsked?: boolean;
   /** Linux: a shortcut on the desktop wanted (first-run wizard), made now or once the AppImage is installed. */

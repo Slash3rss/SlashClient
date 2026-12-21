@@ -9,13 +9,15 @@
  * Year's Eve (30 December – 2 January) it turns night blue and gold, fireworks burst over the sky and the
  * coming year shines at the bottom of the side bar. On by itself in that time; a player switches it off
  * in Settings ("Wygląd sezonowy"), an admin for everyone in the panel (Funkcje → "Wygląd sezonowy").
- * With fewer animations nothing moves.
+ * With fewer animations nothing moves. A player can also put any of them on by hand in the theme window
+ * ("Motywy eventowe"), on any day, and go back to the date's look there; an admin can take that away
+ * (Funkcje → "Ręczny wybór wyglądu sezonowego").
  */
 
 import { t as tr } from '../shared/i18n';
 
 export type SeasonId = 'halloween' | 'independence' | 'christmas' | 'newyear';
-const SEASONS: SeasonId[] = ['halloween', 'independence', 'christmas', 'newyear'];
+export const SEASONS: SeasonId[] = ['halloween', 'independence', 'christmas', 'newyear'];
 
 /** The season of the day (the player's own calendar), or null outside them. */
 export function seasonOf(d = new Date()): SeasonId | null {
@@ -60,6 +62,11 @@ interface SeasonDeps {
   splashLogo?: () => string;
   /** 'dev' or 'beta': the tag drawn over the season's logo too (logo-<tag>-tag.png), '' for none. */
   logoTag?: () => string;
+  /**
+   * The look the player picked by hand (shown on any day, even with the setting off), null for the date's;
+   * undefined while the settings are not read yet.
+   */
+  picked?: () => SeasonId | null | undefined;
   /** Tells the game whether the look is allowed (the next game started gets it). */
   setAllowed?: (on: boolean) => unknown;
 }
@@ -120,12 +127,23 @@ function remembered(): boolean {
     return true;
   }
 }
+/** The look picked by hand last time, for the splash. */
+const REMEMBER_PICK = 'slashclient.season.pick';
+function rememberedPick(): SeasonId | null {
+  try {
+    const id = localStorage.getItem(REMEMBER_PICK) as SeasonId | null;
+    return id && SEASONS.includes(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 export function initSeason(deps: SeasonDeps) {
   const root = document.documentElement;
   // the splash already in the season's colours, from the first frame
-  const today = seasonOf();
-  if (today && remembered()) root.classList.add(`season-${today}`);
+  const pickedBefore = remembered() ? rememberedPick() : null;
+  const today = pickedBefore ?? seasonOf();
+  if (today && (pickedBefore || remembered())) root.classList.add(`season-${today}`);
   const canvas = document.createElement('canvas');
   canvas.className = 'season-sky';
   canvas.setAttribute('aria-hidden', 'true');
@@ -760,7 +778,16 @@ export function initSeason(deps: SeasonDeps) {
         // nothing to remember it in: the splash goes by the date alone
       }
     }
-    const next = allowed ? seasonOf() : null;
+    // a look picked by hand: whatever the day and the player's own switch, but never against the admin's
+    const picked = deps.picked?.();
+    if (picked !== undefined) {
+      try {
+        localStorage.setItem(REMEMBER_PICK, picked ?? '');
+      } catch {
+        // nothing to remember it in: the splash goes by the date
+      }
+    }
+    const next = picked && (feature ?? remembered()) ? picked : allowed ? seasonOf() : null;
     for (const s of SEASONS) root.classList.toggle(`season-${s}`, next === s);
     clearTimeout(timer);
     timer = undefined;

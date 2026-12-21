@@ -1,6 +1,13 @@
 /** English texts of the launcher's themes (Settings → "Motyw", renderer/themes.ts). */
 export const THEMES_EN: Record<string, string> = {
   'Motyw': 'Theme',
+  'Motywy eventowe': 'Event themes',
+  'Wygląd świąt i wydarzeń w dowolny dzień. „Według daty” wraca do zwykłego: sam włącza się w ich dniach.': 'Holiday and event looks on any day. "By date" goes back to the usual: they turn on by themselves on their days.',
+  'Według daty': 'By date',
+  'Halloween': 'Halloween',
+  'Święto Niepodległości': 'Independence Day',
+  'Święta': 'Christmas',
+  'Nowy Rok': 'New Year',
   'Motyw zmienia się od razu. W czasie świąt launcher może mieć świąteczny wygląd – wyłączysz go w Ustawieniach.': 'The theme changes right away. During holidays the launcher can have a festive look – you can turn it off in Settings.',
   'Niebieski': 'Blue',
   'Fiolet': 'Violet',

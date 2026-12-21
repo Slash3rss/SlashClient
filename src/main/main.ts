@@ -547,6 +547,7 @@ handle('settings:save', async (settings: Partial<Settings>) => {
   if (allowed.updateChannel !== undefined && allowed.updateChannel !== 'beta') allowed.updateChannel = 'stable';
   // the theme is only a name and a colour: anything else is not kept
   if (allowed.theme !== undefined && !(typeof allowed.theme === 'string' && /^[a-z]{1,16}$/.test(allowed.theme))) delete allowed.theme;
+  if (allowed.seasonTheme !== undefined && !(typeof allowed.seasonTheme === 'string' && /^[a-z]{0,16}$/.test(allowed.seasonTheme))) delete allowed.seasonTheme;
   if (allowed.themeAccent !== undefined && !(typeof allowed.themeAccent === 'string' && /^#[0-9a-f]{6}$/i.test(allowed.themeAccent))) delete allowed.themeAccent;
   if (allowed.sharedPerAccount !== undefined) {
     const picked = Array.isArray(allowed.sharedPerAccount) ? allowed.sharedPerAccount : [];

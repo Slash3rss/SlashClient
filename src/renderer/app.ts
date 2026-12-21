@@ -33,7 +33,7 @@ import { lineLevel } from './logLevel';
 import { openPlayerProfile } from './playerProfile';
 import { applyRememberedTheme, applyTheme, CUSTOM, THEMES, themeOf, type Theme } from './themes';
 import { betaUpdatesOffered, featureOn, featuresKnown, initFeatures, offlineSkinsOffered, onFeatures } from './features';
-import { initSeason } from './season';
+import { initSeason, SEASONS, type SeasonId } from './season';
 import { isPerfPreset, partOn, PERF_PARTS, suggestedPreset, type PerfPart, type PerfPreset } from '../shared/perfPresets';
 import { checkLegalNotices, createLegalCard } from './legal';
 import { createWiki } from './wiki';
@@ -89,7 +89,7 @@ function fmtAgo(at: number): string {
 interface PublicStore {
   accounts: PublicAccount[];
   profiles: Profile[];
-  settings: { msClientId: string; selectedProfileId?: string; selectedAccountId?: string; closeOnLaunch: boolean; consoleWindow?: boolean; theme?: string; themeAccent?: string; systemNotifications?: boolean; notificationSound?: boolean; taskbarBadge?: boolean; launcherWindow?: string; reduceMotion?: boolean; seasonalLook?: boolean; linuxInstallAsked?: boolean; defaultMemoryMb?: number; autoMemory?: boolean; benchDisplay?: '' | 'fullscreen' | 'borderless'; javaVendor?: string; discordEnabled: boolean; discordJoinButton?: boolean; language: string; serverProfiles?: Record<string, string>; socialUrl: string; updateChannel?: 'stable' | 'beta'; sharedPerAccount?: string[]; referralPromptSkipped?: string[] };
+  settings: { msClientId: string; selectedProfileId?: string; selectedAccountId?: string; closeOnLaunch: boolean; consoleWindow?: boolean; theme?: string; themeAccent?: string; systemNotifications?: boolean; notificationSound?: boolean; taskbarBadge?: boolean; launcherWindow?: string; reduceMotion?: boolean; seasonalLook?: boolean; seasonTheme?: string; linuxInstallAsked?: boolean; defaultMemoryMb?: number; autoMemory?: boolean; benchDisplay?: '' | 'fullscreen' | 'borderless'; javaVendor?: string; discordEnabled: boolean; discordJoinButton?: boolean; language: string; serverProfiles?: Record<string, string>; socialUrl: string; updateChannel?: 'stable' | 'beta'; sharedPerAccount?: string[]; referralPromptSkipped?: string[] };
   running: boolean;
   /** Profiles whose game runs now (several can at once). */
   runningProfiles?: string[];
@@ -2238,10 +2238,40 @@ async function pickTheme(theme: string, themeAccent?: string) {
   currentTheme = applyTheme(theme, themeAccent ?? store.settings.themeAccent);
   store.settings.theme = theme;
   if (themeAccent) store.settings.themeAccent = themeAccent;
+  // a seasonal look picked by hand covers the theme's colours: picking a theme goes back to the date's look
+  const seasonTheme = store.settings.seasonTheme ? '' : undefined;
+  if (seasonTheme !== undefined) {
+    store.settings.seasonTheme = seasonTheme;
+    season.apply();
+  }
   wakeStars();
   renderThemes();
   renderSettingsThemeName();
-  await guard(() => api.saveSettings({ theme, ...(themeAccent ? { themeAccent } : {}) }));
+  await guard(() => api.saveSettings({ theme, ...(themeAccent ? { themeAccent } : {}), ...(seasonTheme !== undefined ? { seasonTheme } : {}) }));
+}
+
+/** The seasonal looks as theme tiles (their names and colours; the looks themselves are in season.ts). */
+const SEASON_TILES: Record<SeasonId, Theme> = {
+  halloween: { id: 'halloween', name: 'Halloween', accent: '#f97316', orbs: ['#ea580c', '#7c3aed', '#fb923c'], bg: '#110a08', stars: '253, 186, 116' },
+  independence: { id: 'independence', name: 'Święto Niepodległości', accent: '#dc2626', orbs: ['#f8fafc', '#dc2626', '#ef4444'], bg: '#120a0b', stars: '254, 202, 202' },
+  christmas: { id: 'christmas', name: 'Święta', accent: '#16a34a', orbs: ['#dc2626', '#16a34a', '#facc15'], bg: '#08110b', stars: '241, 245, 249' },
+  newyear: { id: 'newyear', name: 'Nowy Rok', accent: '#facc15', orbs: ['#1e3a8a', '#facc15', '#312e81'], bg: '#070b1a', stars: '254, 240, 138' },
+};
+
+/** The seasonal look picked by hand, if the admin allows picking (an older server says nothing of it: allowed); null for the date's. */
+function pickedSeason(): SeasonId | null | undefined {
+  if (!store?.settings) return undefined;
+  const id = store.settings.seasonTheme as SeasonId | undefined;
+  return id && SEASONS.includes(id) && featureOn('seasonal') && featureOn('seasonalPick') ? id : null;
+}
+
+/** Puts on a seasonal look by hand ('' = back to the date's), at once, and keeps it. */
+async function pickSeason(seasonTheme: SeasonId | '') {
+  store.settings.seasonTheme = seasonTheme;
+  season.apply();
+  wakeStars();
+  renderThemes();
+  await guard(() => api.saveSettings({ seasonTheme }));
 }
 
 /** The picked theme's name on the Settings button. */
@@ -2249,15 +2279,20 @@ function renderSettingsThemeName() {
   $('#settings-theme-name').textContent = t(themeOf(store.settings.theme, store.settings.themeAccent).name);
 }
 
-/** The tiles of the open theme window (none open: nothing to draw). */
+/** The tiles of the open theme window (none open: nothing to draw), and its seasonal looks' section. */
 let themeGrid: HTMLElement | undefined;
+let seasonGrid: HTMLElement | undefined;
+let seasonSection: HTMLElement | undefined;
 
 /** "Motyw": the themes in a window, from the button next to the Shop (or in Settings). */
 function openThemes() {
   if (themeGrid?.isConnected) return;
   themeGrid = el('div', { className: 'theme-grid' });
+  seasonGrid = el('div', { className: 'theme-grid' });
+  seasonSection = el('div', { className: 'theme-seasons' }, el('div', { className: 'theme-section', textContent: t('Motywy eventowe') }), seasonGrid,
+    el('span', { className: 'hint', textContent: t('Wygląd świąt i wydarzeń w dowolny dzień. „Według daty” wraca do zwykłego: sam włącza się w ich dniach.') }));
   renderThemes();
-  modalWindow(t('Motyw'), [themeGrid, el('span', { className: 'hint', textContent: t('Motyw zmienia się od razu. W czasie świąt launcher może mieć świąteczny wygląd – wyłączysz go w Ustawieniach.') })], [], () => (themeGrid = undefined), 'theme-modal');
+  modalWindow(t('Motyw'), [themeGrid, el('span', { className: 'hint', textContent: t('Motyw zmienia się od razu. W czasie świąt launcher może mieć świąteczny wygląd – wyłączysz go w Ustawieniach.') }), seasonSection], [], () => (themeGrid = undefined), 'theme-modal');
 }
 $('#top-theme').addEventListener('click', openThemes);
 $('#settings-theme').addEventListener('click', openThemes);
@@ -2281,6 +2316,15 @@ function renderThemes() {
   themeGrid.replaceChildren(
     ...THEMES.map((theme) => themeTile(theme, theme.id === picked, () => void pickTheme(theme.id))),
     themeTile(own, picked === CUSTOM, () => void pickTheme(CUSTOM, own.accent), color),
+  );
+  // the seasonal looks by hand: not when the admin switched the looks or the picking off
+  const pickable = featureOn('seasonal') && featureOn('seasonalPick');
+  seasonSection?.toggleAttribute('hidden', !pickable);
+  const pickedNow = pickedSeason() ?? null;
+  const byDate: Theme = { ...themeOf(store.settings.theme, store.settings.themeAccent), id: 'date', name: 'Według daty' };
+  seasonGrid?.replaceChildren(
+    themeTile(byDate, !pickedNow, () => void pickSeason('')),
+    ...SEASONS.map((id) => themeTile(SEASON_TILES[id], pickedNow === id, () => void pickSeason(id))),
   );
 }
 
@@ -5808,8 +5852,12 @@ const season = initSeason({
   splashLogo,
   logoTag: () => logoTag,
   setAllowed: (on) => api.setSeasonAllowed?.(on),
+  picked: pickedSeason,
 });
-onFeatures(() => season.apply());
+onFeatures(() => {
+  season.apply();
+  renderThemes();
+});
 
 // ---------- starfield (as on lista.slash3rss.dev) ----------
 
