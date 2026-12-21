@@ -49,13 +49,15 @@ const app = (prefix: string, secretNeeded = true) => {
 };
 
 // with failover on, only the server holding the lease starts; another one holding it fresh: this one stays off
-// (exit code 75, which systemd is told not to restart on: a server taken over from must not come back by itself)
+// (exit code 75, which systemd is told not to restart on: a server taken over from must not come back by itself);
+// the same when the bucket has another server's newer database: it must be restored here first
 const failover = failoverFromEnv();
 let leader: Leader | undefined;
 if (failover) {
   leader = new Leader({
     node: failover.node,
     store: failover.store,
+    dbFile,
     log: (m) => console.error(m),
     onLost: (holder) => {
       console.error(`Awaryjność: dzierżawę przejął serwer ${holder?.node ?? '?'} – ten kończy pracę, żeby nie zapisywać obok niego.`);
@@ -66,6 +68,10 @@ if (failover) {
     console.error(`Awaryjność: magazyn nie odpowiada (${err.message}) – serwer nie startuje, żeby nie działać obok zapasowego.`);
     process.exit(1);
   });
+  if (!got.ok && got.newer) {
+    console.error(`Awaryjność: kopia bazy w magazynie (serwer ${got.newer.node}, kadencja ${got.newer.term}) jest nowsza niż baza tutaj – ten serwer (${failover.node}) nie startuje, żeby jej nie nadpisać. Najpierw ją odtwórz: deploy/failover/promote.sh albo node src/failoverTool.ts restore.`);
+    process.exit(75);
+  }
   if (!got.ok) {
     console.error(`Awaryjność: główny jest teraz serwer ${got.holder?.node ?? '?'} – ten (${failover.node}) nie startuje.`);
     process.exit(75);

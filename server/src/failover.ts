@@ -49,9 +49,23 @@ export const LEASE_TTL_MS = 90_000;
 
 const json = (v: unknown) => Buffer.from(JSON.stringify(v));
 
+/**
+ * The term the database here is from, kept next to it: written with every copy sent and after a restore.
+ * A server that was down through a takeover finds the bucket's copy newer than this, and must not start.
+ */
+const termFile = (dbFile: string) => `${dbFile}.term`;
+async function knownTerm(dbFile: string | undefined): Promise<number> {
+  // none yet (a first start, or a database from before this file was kept): 0
+  return Number(dbFile && (await fs.readFile(termFile(dbFile), 'utf8').catch(() => ''))) || 0;
+}
+
+interface DbMeta { node: string; term: number; at: number }
+
 export interface LeaderOptions {
   node: string;
   store: FailoverStore;
+  /** The database this server would serve: checked against the bucket's copy before the lease is taken. */
+  dbFile?: string;
   ttlMs?: number;
   renewMs?: number;
   now?: () => number;
@@ -87,13 +101,38 @@ export class Leader {
     }
   }
 
-  /** Takes the lease when it is free, stale or this server's already; says who holds it otherwise. */
-  async acquire(): Promise<{ ok: true; term: number } | { ok: false; holder?: Lease }> {
+  /**
+   * Another server's copy newer than the database here: starting would serve old data and write it over the
+   * new one. Not asked when the lease was last this server's: nobody else has run since.
+   */
+  private async newerCopy(known: number): Promise<DbMeta | undefined> {
+    const got = await this.o.store.readTagged(DB_META_KEY);
+    if (!got) return undefined;
+    let meta: DbMeta;
+    try {
+      meta = JSON.parse(got.data.toString('utf8')) as DbMeta;
+    } catch {
+      return undefined;
+    }
+    return meta.node !== this.o.node && meta.term > known ? meta : undefined;
+  }
+
+  /**
+   * Takes the lease when it is free, stale or this server's already; says who holds it otherwise, or whose
+   * newer copy (`newer`) must be restored first.
+   */
+  async acquire(): Promise<{ ok: true; term: number } | { ok: false; holder?: Lease; newer?: DbMeta }> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const { lease, etag } = await this.read();
       const now = this.now();
       if (lease && lease.node !== this.o.node && now - lease.renewedAt < this.ttl) return { ok: false, holder: lease };
-      const next: Lease = { node: this.o.node, term: !lease ? 1 : lease.node === this.o.node ? lease.term : lease.term + 1, renewedAt: now };
+      const known = await knownTerm(this.o.dbFile);
+      if (this.o.dbFile && lease?.node !== this.o.node) {
+        const newer = await this.newerCopy(known);
+        if (newer) return { ok: false, newer };
+      }
+      // with the lease file gone the count goes on from the database's term, or an old copy would look new enough
+      const next: Lease = { node: this.o.node, term: !lease ? known + 1 : lease.node === this.o.node ? lease.term : lease.term + 1, renewedAt: now };
       const tag = await this.o.store.putIf(LEASE_KEY, json(next), etag);
       if (tag !== undefined) {
         this.term = next.term;
@@ -142,8 +181,18 @@ export class Leader {
   }
 }
 
-/** Files next to the database that are the database itself (copied as a whole, not as files). */
-const SKIP = /(\.db|\.db-wal|\.db-shm|\.db-journal|\.snapshot|\.tmp|\.before-restore-\d+)$/;
+/** Files next to the database that are the database itself (copied as a whole, not as files), and its term. */
+const SKIP = /(\.db|\.db-wal|\.db-shm|\.db-journal|\.term|\.snapshot|\.tmp|\.before-restore-\d+)$/;
+/** A folder of files put aside by a restore. */
+const ASIDE = /^\.before-restore-(\d+)$/;
+/** The privacy policy promises no copy older than this. */
+const KEEP_COPIES_MS = 30 * 86400_000;
+/**
+ * A round of file copies stops after this many failures in a row: the bucket is out of reach, and the database's
+ * copies wait for the round to end. shortcut: that many files next to each other that never go through hold up
+ * those after them (said in the log each minute); try the failed ones last if it ever happens.
+ */
+const FAILURES_IN_A_ROW = 10;
 
 async function walk(dir: string, base = dir, out: Map<string, { size: number; mtimeMs: number }> = new Map()) {
   let entries: import('node:fs').Dirent[];
@@ -157,6 +206,7 @@ async function walk(dir: string, base = dir, out: Map<string, { size: number; mt
   }
   for (const e of entries) {
     const full = path.join(dir, e.name);
+    if (e.isDirectory() && ASIDE.test(e.name)) continue;
     if (e.isDirectory()) await walk(full, base, out);
     else if (e.isFile() && !SKIP.test(e.name)) {
       const st = await fs.stat(full).catch((err: NodeJS.ErrnoException) => {
@@ -187,6 +237,8 @@ export class Replica {
   private changes = -1;
   private lastDb = 0;
   private manifest?: Manifest;
+  /** Changes the bucket's manifest does not have yet. */
+  private manifestDirty = false;
   private timers: NodeJS.Timeout[] = [];
   private busy = false;
   /** The copy going on, so the last one when stopping waits for it (both use the same snapshot file). */
@@ -277,12 +329,13 @@ export class Replica {
     }
     this.changes = changes;
     this.lastDb = now;
+    await fs.writeFile(termFile(this.o.dbFile), String(this.o.leader.term));
     return true;
   }
 
-  /** Hourly copies older than 48 hours and daily ones older than 30 days go. */
+  /** Hourly copies older than 48 hours and daily ones older than 30 days go, and so do files a restore put aside. */
   private async prune(now: number) {
-    for (const [prefix, keepMs] of [['db/hourly/', 48 * 3600_000], ['db/daily/', 30 * 86400_000]] as const) {
+    for (const [prefix, keepMs] of [['db/hourly/', 48 * 3600_000], ['db/daily/', KEEP_COPIES_MS]] as const) {
       for (const o of await this.o.store.list(prefix)) {
         // "2026-10-29T08" or "2026-10-29"
         const name = o.key.slice(prefix.length).replace('.db.gz', '');
@@ -290,9 +343,18 @@ export class Replica {
         if (Number.isFinite(when) && now - when > keepMs) await this.o.store.delete(o.key);
       }
     }
+    for (const name of await fs.readdir(this.o.dataDir)) {
+      const aside = ASIDE.exec(name);
+      if (!aside || now - Number(aside[1]) <= KEEP_COPIES_MS) continue;
+      await fs.rm(path.join(this.o.dataDir, name), { recursive: true, force: true })
+        .catch((err: Error) => this.o.log?.(`awaryjność: nie udało się usunąć starego ${name}: ${err.message}`));
+    }
   }
 
-  /** The files next to the database: new and changed ones sent, removed ones removed. */
+  /**
+   * The files next to the database: new and changed ones sent, removed ones removed. One that fails does not
+   * hold up the rest: what went out is noted in the manifest, then the round ends with the failure.
+   */
   async copyFiles(): Promise<{ sent: number; removed: number }> {
     if (!this.o.leader.holding) return { sent: 0, removed: 0 };
     if (!this.manifest) {
@@ -303,29 +365,53 @@ export class Replica {
     const manifest = this.manifest;
     let sent = 0;
     let removed = 0;
+    let failed = 0;
+    let inRow = 0;
+    let first: Error | undefined;
+    /** Does one change; false when it failed (tried again in the next round). */
+    const attempt = async (change: () => Promise<void>) => {
+      if (inRow >= FAILURES_IN_A_ROW) return false;
+      try {
+        await change();
+        inRow = 0;
+        this.manifestDirty = true;
+        return true;
+      } catch (err) {
+        first ??= err as Error;
+        failed++;
+        inRow++;
+        return false;
+      }
+    };
     for (const [rel, st] of local) {
       const known = manifest[rel];
       if (known && known[0] === st.size && known[1] === st.mtimeMs) continue;
+      if (inRow >= FAILURES_IN_A_ROW) break;
       const data = await fs.readFile(path.join(this.o.dataDir, rel)).catch(() => undefined);
       if (!data || !this.o.leader.holding) continue;
-      await this.o.store.put(FILES_PREFIX + rel, data);
+      if (!(await attempt(() => this.o.store.put(FILES_PREFIX + rel, data)))) continue;
       manifest[rel] = [st.size, st.mtimeMs];
       sent++;
     }
     for (const rel of Object.keys(manifest)) {
       if (local.has(rel) || !this.o.leader.holding) continue;
-      await this.o.store.delete(FILES_PREFIX + rel);
+      if (!(await attempt(() => this.o.store.delete(FILES_PREFIX + rel)))) continue;
       delete manifest[rel];
       removed++;
     }
-    if (sent || removed) await this.o.store.put(MANIFEST_KEY, json(manifest), 'application/json');
+    if (this.manifestDirty && this.o.leader.holding) {
+      await this.o.store.put(MANIFEST_KEY, json(manifest), 'application/json');
+      this.manifestDirty = false;
+    }
+    if (first) throw new Error(`pliki, które nie wyszły: ${failed} (pierwszy błąd: ${first.message})`, { cause: first });
     return { sent, removed };
   }
 }
 
 /**
  * The spare taking over: the last copy of the database and the files from the bucket put in place.
- * A database already there is kept aside (`.before-restore-<time>`), never deleted.
+ * A database already there is kept aside (`.before-restore-<time>`), never deleted, and so are files the
+ * copy does not have (in a folder of that name): left in place, they would go back to the bucket.
  */
 export async function restore(o: { store: FailoverStore; dbFile: string; dataDir: string; log?: (m: string) => void; now?: () => number }): Promise<{ dbAt?: number; files: number }> {
   const log = o.log ?? (() => {});
@@ -333,8 +419,9 @@ export async function restore(o: { store: FailoverStore; dbFile: string; dataDir
   await fs.mkdir(o.dataDir, { recursive: true });
   const db = await o.store.readTagged(DB_KEY);
   const meta = await o.store.readTagged(DB_META_KEY);
-  const dbAt = meta ? (JSON.parse(meta.data.toString('utf8')) as { at: number }).at : undefined;
+  const { at: dbAt, term } = meta ? (JSON.parse(meta.data.toString('utf8')) as DbMeta) : {} as Partial<DbMeta>;
   if (db) {
+    await fs.rm(termFile(o.dbFile), { force: true });
     for (const suffix of ['', '-wal', '-shm']) {
       const file = o.dbFile + suffix;
       await fs.rename(file, `${file}.before-restore-${stamp}`).catch(() => undefined);
@@ -344,6 +431,16 @@ export async function restore(o: { store: FailoverStore; dbFile: string; dataDir
   } else log('w magazynie nie ma kopii bazy');
   const got = await o.store.readTagged(MANIFEST_KEY);
   const manifest = got ? (JSON.parse(got.data.toString('utf8')) as Manifest) : {};
+  // without a manifest nothing is known about the files: they stay
+  let aside = 0;
+  for (const rel of got ? (await walk(o.dataDir)).keys() : []) {
+    if (Object.hasOwn(manifest, rel)) continue;
+    const to = path.join(o.dataDir, `.before-restore-${stamp}`, rel);
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.rename(path.join(o.dataDir, rel), to);
+    aside++;
+  }
+  if (aside) log(`pliki, których nie ma w kopii: ${aside} odłożonych do .before-restore-${stamp}`);
   let files = 0;
   for (const [rel, [size, mtimeMs]] of Object.entries(manifest)) {
     // nothing outside the data folder, whatever the manifest says
@@ -360,6 +457,8 @@ export async function restore(o: { store: FailoverStore; dbFile: string; dataDir
     files++;
   }
   log(`pliki: ${files} pobranych`);
+  // last: a restore broken off halfway must be run again before the server starts
+  if (db && term) await fs.writeFile(termFile(o.dbFile), String(term));
   return { dbAt, files };
 }
 
