@@ -11,7 +11,11 @@ czekają, aż DNS się odświeży, a launcher i mod same połączą się ponowni
   - Serwer, który przy starcie widzi świeżą cudzą dzierżawę, nie startuje (kod 75).
   - Serwer, który ją straci w trakcie pracy, od razu się wyłącza.
 
-  Dzięki temu stary główny, gdy wróci po awarii, nie zapisze niczego obok nowego.
+  - Serwer, którego baza jest starsza niż kopia zrobiona w magazynie przez inny serwer, też nie startuje (kod 75),
+    nawet gdy dzierżawa wygasła: najpierw trzeba odtworzyć kopię (`promote.sh` albo `restore`). Z której kadencji
+    jest baza, mówi plik `social.db.term` obok niej – nie kasuj go.
+
+  Dzięki temu stary główny, gdy wróci po awarii, nie zapisze niczego obok nowego ani nie nadpisze jego kopii starą bazą.
 - **Kopie.** Serwer z dzierżawą kopiuje do magazynu:
   - bazę co 30 s, gdy coś się zmieniło, a przy każdym zatrzymaniu przez systemd jeszcze raz;
   - pliki z folderu bazy (`/var/lib/slashclient`: udostępnione profile, logi, obrazki czatu, media i chmura z dysku
@@ -70,7 +74,7 @@ systemctl enable --now slashclient-watchdog.timer
    serwer … jest teraz głównym”.
 3. `curl https://slashclient.pl/v1/health`: pole `node` pokazuje nazwę zapasowego.
 4. Główny teraz nie wystartuje sam. `systemctl start slashclient` kończy się komunikatem, że główny jest teraz
-   zapasowy, i tak ma być.
+   zapasowy (a gdy tamten nie działa: że kopia w magazynie jest nowsza i trzeba ją najpierw odtworzyć), i tak ma być.
 
 Ręcznie, bez czekania: `sudo /opt/slashclient/app/deploy/failover/promote.sh`. Przejęcie się nie uda, dopóki główny
 odnawia dzierżawę.
@@ -81,7 +85,7 @@ Gdy pierwotny jest sprawny, zamień role, żeby nic nie zginęło:
 1. Na obecnym głównym (dawnym zapasowym): `systemctl stop slashclient`. Przy zatrzymaniu robi ostatnią kopię bazy.
 2. Poczekaj 90 s, aż dzierżawa wygaśnie.
 3. Na pierwotnym: `promote.sh` (z jego własnym `failover.env`) albo ręcznie `node src/failoverTool.ts restore`,
-   `systemctl start slashclient` i adres w Cloudflare. Jeśli `promote.sh` usunął rekord AAAA, dodaj go z powrotem.
+   `chown -R slashclient:slashclient /var/lib/slashclient`, `systemctl start slashclient` i adres w Cloudflare. Jeśli `promote.sh` usunął rekord AAAA, dodaj go z powrotem.
 4. Na dawnym zapasowym znów: `systemctl disable slashclient`, `systemctl enable --now slashclient-watchdog.timer`.
 
 ## Narzędzie
@@ -91,5 +95,9 @@ node src/failoverTool.ts lease     # kto ma dzierżawę i jak dawno odnowioną
 node src/failoverTool.ts restore   # ostatnia kopia bazy i plików na miejsce (stara baza zostaje jako .before-restore-…)
 ```
 Uruchamiaj ze zmiennymi z `/etc/slashclient/env`, np. `set -a; . /etc/slashclient/env; set +a`.
+Pliki, których nie ma w kopii, `restore` odkłada do folderu `.before-restore-…` obok bazy. Ten folder serwer usuwa sam
+po 30 dniach, ale **starą bazę (`social.db.before-restore-…`, też `-wal` i `-shm`) usuń ręcznie najpóźniej po 30 dniach**:
+tyle najwyżej polityka prywatności pozwala trzymać kopie.
+
 Kopie godzinowe i dzienne leżą w `db/hourly/` i `db/daily/`. Żeby wrócić do starszej, skopiuj ją na
 `db/latest.db.gz` przed `restore`.

@@ -33,8 +33,8 @@ import type { SettingDef } from './settings.ts';
 export const CHAT_KEY_LIMITS = {
   /** launchers an account keeps keys of (the backup does not count) */
   maxDevices: 10,
-  /** extra wraps in one upload */
-  wrapsPerRequest: 200,
+  /** extra wraps in one upload: as many as fit in a request of the default size (wrapsThatFit) */
+  wrapsPerRequest: 60,
   /** messages in one page of the history walk */
   historyPerRequest: 200,
   /** extra wraps kept for one device in all */
@@ -45,7 +45,7 @@ export const CHAT_KEY_LIMITS = {
 
 export const CHAT_KEY_SETTING_DEFS: Omit<SettingDef, 'category'>[] = [
   { key: 'chatKeys.maxDevices', label: 'Urządzeń z kluczem czatu na konto', labelEn: 'Chat devices per account', description: 'Tyle ostatnio używanych launcherów (i telefonów) konta dostaje szyfrowane wiadomości; starsze wypadają. Kopia klucza z hasłem się nie liczy.', type: 'int', default: CHAT_KEY_LIMITS.maxDevices, min: 2, max: 50 },
-  { key: 'chatKeys.wrapsPerRequest', label: 'Kluczy historii w jednym przesłaniu', labelEn: 'History keys per upload', description: 'Udostępnianie historii nowemu urządzeniu idzie paczkami; to największa paczka.', type: 'int', default: CHAT_KEY_LIMITS.wrapsPerRequest, min: 10, max: 2000 },
+  { key: 'chatKeys.wrapsPerRequest', label: 'Kluczy historii w jednym przesłaniu', labelEn: 'History keys per upload', description: 'Udostępnianie historii nowemu urządzeniu idzie paczkami; to największa paczka. Launchery dostają najwyżej tyle, ile mieści się w „Największym zapytaniu JSON” (przy 16 KB: 60).', type: 'int', default: CHAT_KEY_LIMITS.wrapsPerRequest, min: 10, max: 2000 },
   { key: 'chatKeys.historyPerRequest', label: 'Wiadomości w jednej stronie historii', labelEn: 'History messages per page', description: 'Ile wiadomości launcher dostaje naraz, gdy przepakowuje klucze historii.', type: 'int', default: CHAT_KEY_LIMITS.historyPerRequest, min: 10, max: 2000 },
   { key: 'chatKeys.wrapsPerDevice', label: 'Kluczy historii na urządzenie', labelEn: 'History keys per device', description: 'Najwięcej przepakowanych kluczy wiadomości zapisanych dla jednego urządzenia (lub kopii z hasłem).', type: 'int', default: CHAT_KEY_LIMITS.wrapsPerDevice, min: 1000, max: 10_000_000 },
   { key: 'chatKeys.handoverDays', label: 'Pytanie o nowe urządzenie', labelEn: 'New device prompt', description: 'Przez tyle dni inne launchery gracza pytają, czy udostępnić historię czatu nowemu urządzeniu.', type: 'duration', default: CHAT_KEY_LIMITS.handoverDays, min: 1, max: 365, unit: 'dni' },
@@ -114,6 +114,13 @@ function envelopeDevices(text: string): string[] {
     return [];
   }
 }
+
+/** The longest an accepted wrap can be in an upload (message ids grow), with the comma after it. */
+const WRAP_BYTES = JSON.stringify({ kind: 'm', id: Number.MAX_SAFE_INTEGER, field: 'image', by: 'f'.repeat(24), pub: 'A'.repeat(80), iv: 'A'.repeat(16), ct: 'A'.repeat(64) }).length + 1;
+const UPLOAD_BYTES = JSON.stringify({ device: 'f'.repeat(24), wraps: [] }).length;
+
+/** How many wraps surely fit in a request of this size: launchers send as many at once as they are told to. */
+export const wrapsThatFit = (bodyKb: number) => Math.floor((bodyKb * 1024 - UPLOAD_BYTES) / WRAP_BYTES);
 
 type Handler = (req: http.IncomingMessage, params: string[], url: URL) => Promise<unknown> | unknown;
 
@@ -199,7 +206,8 @@ export function chatKeyRoutes(ctx: Context) {
       backup: b ? { device: b.device, pub: b.pub, blob: b.blob, createdAt: b.createdAt, updatedAt: b.updatedAt } : null,
       // keys of this account's removed or replaced devices: history they sent or handed over still verifies (never encrypted for)
       past: db.pastDeviceKeys(me),
-      limits: { wrapsPerRequest: ctx.num('chatKeys.wrapsPerRequest'), historyPerRequest: ctx.num('chatKeys.historyPerRequest'), handoverDays: ctx.num('chatKeys.handoverDays') },
+      // never more than fits in a request, whatever number was saved in the panel: a bigger batch is refused whole
+      limits: { wrapsPerRequest: Math.min(ctx.num('chatKeys.wrapsPerRequest'), wrapsThatFit(ctx.num('security.bodyKb'))), historyPerRequest: ctx.num('chatKeys.historyPerRequest'), handoverDays: ctx.num('chatKeys.handoverDays') },
     };
   }
 

@@ -288,6 +288,15 @@ CREATE TABLE IF NOT EXISTS support_prefs (user TEXT PRIMARY KEY, wall INTEGER NO
       .run(...keys.map((k) => (change as Record<string, string | number>)[k]), id);
   }
 
+  /** How the months of the same subscription after this one stand (by the period paid for: events may come out of order). */
+  laterMonths(p: Payment): PaymentStatus[] {
+    if (!p.subscription) return [];
+    return (this.sql.prepare(`SELECT x.status FROM support_payments x LEFT JOIN support_payment_info xi ON xi.payment = x.id,
+        support_payments p LEFT JOIN support_payment_info pi ON pi.payment = p.id
+      WHERE p.id = ? AND x.provider = p.provider AND x.user = p.user AND x.subscription = p.subscription
+        AND (COALESCE(xi.period_end, 0), x.rowid) > (COALESCE(pi.period_end, 0), p.rowid)`).all(p.id) as { status: PaymentStatus }[]).map((r) => r.status);
+  }
+
   paymentsOf(user: string, limit = 100): Payment[] {
     return this.sql.prepare(`SELECT ${PAYMENT_COLS} FROM support_payments WHERE user = ? ORDER BY created_at DESC LIMIT ?`).all(user, limit) as unknown as Payment[];
   }

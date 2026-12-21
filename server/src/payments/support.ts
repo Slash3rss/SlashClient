@@ -256,6 +256,8 @@ export function supportRoutes(ctx: SupportContext) {
     if (p.status !== 'paid' && p.status !== 'mismatch') return false;
     store.updatePayment(p.id, { status, refundedAt: now() });
     if (status === 'refunded') refunds.refunded(p);
+    // an old month given back: the subscription has one grant for all its months, and a later one is still paid for
+    if (p.kind === 'monthly' && store.laterMonths(p).includes('paid')) return true;
     const reason = status === 'refunded' ? 'zwrot płatności' : DISPUTED;
     for (const g of grantsOf(p)) {
       if (p.kind === 'one_time' && !g.revokedAt) shiftStacked(g, -p.days);
@@ -268,6 +270,8 @@ export function supportRoutes(ctx: SupportContext) {
   function giveBack(p: Payment) {
     if (p.status !== 'disputed') return false;
     store.updatePayment(p.id, { status: 'paid', refundedAt: 0 });
+    // an old month won back does not return what a later month's own refund or dispute took
+    if (p.kind === 'monthly' && store.laterMonths(p).some((s) => s === 'refunded' || s === 'disputed')) return true;
     for (const g of grantsOf(p)) {
       if (p.kind === 'one_time' && g.revokedAt && g.revokedReason === DISPUTED) shiftStacked(g, p.days, g.revokedAt);
       store.unrevokeGrant(g.id, DISPUTED);
@@ -342,8 +346,10 @@ export function supportRoutes(ctx: SupportContext) {
         const row = store.newPayment({ provider: 'stripe', ref: String(o.id), user: sub.user, tier: sub.tier, kind: 'monthly', quantity: 1, days: 0, amount: paid, currency: currency as Currency, mode, customer: String(o.customer ?? ''), status: ok ? 'paid' : 'mismatch' });
         store.updatePayment(row.id, { paidAt: now(), intent, subscription: subId, ...(ok ? {} : { note: `zapłacono ${paid} ${currency}, oczekiwano ${sub.amount} ${sub.currency}` }) });
         info.note(row.id, { receiptUrl: String(o.hosted_invoice_url ?? ''), periodEnd });
-        store.saveSubscription({ ...sub, status: 'active', periodEnd: Math.max(sub.periodEnd, periodEnd), updatedAt: now() });
-        if (ok && periodEnd > now()) extendSubscription(sub, periodEnd + graceDays() * DAY);
+        // cancelled already (Stripe does not keep the order): it stays so, and the month paid for ends without the grace days
+        const canceled = sub.status === 'canceled';
+        store.saveSubscription({ ...sub, status: canceled ? 'canceled' : 'active', periodEnd: Math.max(sub.periodEnd, periodEnd), updatedAt: now() });
+        if (ok && periodEnd > now()) extendSubscription(sub, periodEnd + (canceled ? 0 : graceDays() * DAY));
         return { outcome: 'done', user: sub.user };
       }
       case 'customer.subscription.updated':
@@ -352,7 +358,7 @@ export function supportRoutes(ctx: SupportContext) {
         if (!sub) return { outcome: 'ignored' };
         const periodEnd = Number(o.current_period_end ?? o.items?.data?.[0]?.current_period_end ?? 0) * 1000 || sub.periodEnd;
         const deleted = event.type === 'customer.subscription.deleted';
-        store.saveSubscription({ ...sub, status: deleted ? 'canceled' : String(o.status ?? sub.status), periodEnd, cancelAtPeriodEnd: !!o.cancel_at_period_end, updatedAt: now() });
+        store.saveSubscription({ ...sub, status: deleted || sub.status === 'canceled' ? 'canceled' : String(o.status ?? sub.status), periodEnd, cancelAtPeriodEnd: !!o.cancel_at_period_end, updatedAt: now() });
         if (deleted) {
           // what was paid for stays until the period's end; the grace days are only for a renewal on its way
           for (const g of store.grantsByRef('subscription', sub.id)) {

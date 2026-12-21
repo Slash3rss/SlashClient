@@ -926,12 +926,13 @@ export function createCommunities(deps: Deps) {
     // a reaction: `emoji` one of REACTIONS, `on` to add or take off (left out: the other way round)
     ['POST', route(`/${ID}/channels/${ID}/messages/${MID}/reactions`), async (req, [id, ch, raw]) => {
       const me = authed(req);
+      // the body first: a mute given or the message deleted while it came in must count
+      const { emoji, on } = await body(req);
       const { m } = membership(id, me);
       const old = store.message(id, Number(raw));
       if (!old || old.channel !== ch || old.deletedAt) fail(404, 'not_found');
       readable(id, ch, actorOf(id, m));
       if (m.mutedUntil > Date.now()) fail(403, 'community_muted');
-      const { emoji, on } = await body(req);
       if (!isReaction(emoji) || (on !== undefined && typeof on !== 'boolean')) fail(400, 'bad_reaction');
       const add = typeof on === 'boolean' ? on : !store.hasReacted(old!.id, me, emoji as string);
       // a new kind of emoji only while there is room for one
@@ -1014,13 +1015,14 @@ export function createCommunities(deps: Deps) {
     // a report: the community's moderators see it, and so does the site's admin panel
     ['POST', route(`/${ID}/channels/${ID}/messages/${MID}/report`), async (req, [id, ch, raw]) => {
       const me = authed(req);
+      // the body first: a message deleted while it came in is not reported any more
+      const { reason } = await body(req);
       const { m } = membership(id, me);
       deps.limitReports(me);
       const old = store.message(id, Number(raw));
       if (!old || old.channel !== ch || old.deletedAt) fail(404, 'not_found');
       readable(id, ch, actorOf(id, m));
       if (old!.from === me) fail(400, 'self');
-      const { reason } = await body(req);
       const why = typeof reason === 'string' ? reason.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300) : '';
       if (!store.report(id, old!.id, me, why, old!.text)) fail(409, 'already_reported');
       toStaff(id, { type: 'community', id, report: true });
@@ -1128,8 +1130,10 @@ export function createCommunities(deps: Deps) {
     // the admin gives it to another member (an owner who abuses it, or is gone for good)
     ['POST', /^\/v1\/admin\/communities\/([\w-]{1,32})\/owner$/, async (req, [id]) => {
       const me = deps.admin(req);
+      // the body first: the owner may hand it over or the member leave while it comes in
+      const raw = await body(req);
       const c = communityOf(id) ?? fail(404, 'not_found');
-      const other = userFrom(await body(req));
+      const other = userFrom(raw);
       if (!store.member(id, other.id)) fail(400, 'not_member');
       if (other.id !== c.owner) {
         store.setRole(id, c.owner, 'admin');

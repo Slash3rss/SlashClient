@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
-import { cleanBackupBlob, cleanDeviceName } from '../src/chatKeys.ts';
+import { CHAT_KEY_LIMITS, cleanBackupBlob, cleanDeviceName } from '../src/chatKeys.ts';
 import { ChatKeys, type ShareTarget } from '../../src/main/chatKeys.ts';
 import { encrypt, fingerprint, newDeviceKey, type DeviceKey } from '../../src/main/chatCrypto.ts';
 
@@ -213,6 +213,31 @@ describe('chat keys: a new device gets the history only after a yes on another o
     assert.equal(left.length, 2);
     assert.ok(!left.includes(a.device));
     assert.equal((await call('POST', '/v1/admin/settings', admin.token, { values: { 'chatKeys.maxDevices': 10 } })).status, 200);
+  });
+
+  it('a full batch as advertised fits in one request, whatever number the panel has', async () => {
+    const iza = await login('KeyIza');
+    const admin = await login('Szef');
+    const a = newDeviceKey();
+    const b = newDeviceKey();
+    await register(iza, a);
+    await register(iza, b);
+    // the longest wrap the server takes: a big message id, a picture's key
+    const wrap = { kind: 'm', id: Number.MAX_SAFE_INTEGER, field: 'image', by: a.device, pub: 'A'.repeat(80), iv: 'A'.repeat(16), ct: 'B'.repeat(64) };
+    const advertised = async () => (await call('GET', '/v1/chat-keys', iza.token)).body.limits.wrapsPerRequest as number;
+    const full = async () => (await call('POST', '/v1/chat-keys/wraps', iza.token, { device: b.device, wraps: Array(await advertised()).fill(wrap) }));
+    const set = async (values: Record<string, unknown>) => assert.equal((await call('POST', '/v1/admin/settings', admin.token, { values })).status, 200);
+    // the default, then a larger number saved in the panel, then a larger request allowed too
+    await set({ 'chatKeys.wrapsPerRequest': CHAT_KEY_LIMITS.wrapsPerRequest });
+    assert.equal(await advertised(), CHAT_KEY_LIMITS.wrapsPerRequest);
+    assert.deepEqual(await full(), { status: 200, body: { stored: 0, refused: CHAT_KEY_LIMITS.wrapsPerRequest } });
+    await set({ 'chatKeys.wrapsPerRequest': 200 });
+    assert.ok(await advertised() < 200);
+    assert.equal((await full()).status, 200);
+    await set({ 'security.bodyKb': 64 });
+    assert.equal(await advertised(), 200);
+    assert.equal((await full()).status, 200);
+    await set({ 'security.bodyKb': 16 });
   });
 
   it('"Usuń urządzenie": its key is gone for friends, it cannot come back, its wraps are gone', async () => {

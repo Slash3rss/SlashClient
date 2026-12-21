@@ -185,10 +185,13 @@ export function refundRoutes(d: RefundDeps) {
     d.notify(r.user, { type: 'support-refund', id: r.id, payment: r.payment, status: r.status, answer: r.answer });
   }
 
-  /** support.ts: a payment was refunded (webhook or by hand): its open request is done. */
+  /**
+   * support.ts: a payment was refunded (webhook or by hand): its open request is done. So is its last one
+   * the player cancelled while the refund was already being made: the money went back all the same.
+   */
   function refunded(p: Payment) {
-    const r = refunds.open(p.id);
-    if (r && refunds.update(r.id, OPEN, { status: 'refunded' })) tell(refunds.get(r.id)!);
+    const r = refunds.open(p.id) ?? refunds.latest(p.id);
+    if (r && refunds.update(r.id, [...OPEN, 'cancelled'], { status: 'refunded' })) tell(refunds.get(r.id)!);
   }
 
   const requestOr404 = (id: string) => refunds.get(id) ?? fail(404, 'not_found');
@@ -310,9 +313,11 @@ export function refundRoutes(d: RefundDeps) {
         d.audit(me, 'support_refund_error', d.handleOf(r.user), `${r.id} (${p.id}): ${message.slice(0, 200)}`);
         return fail(424, 'provider_error');
       }
-      // the webhook may have come already (it marks the request as refunded)
-      refunds.update(id, ['pending'], { status: 'approved', decidedBy: me, providerRef: ref });
-      const now = refunds.get(id)!;
+      // the webhook may have come already (it marks the request as refunded), and the player may have cancelled
+      // meanwhile, or even asked again (one open request per payment): the money went back, so that one is approved
+      const done = refunds.open(p.id)?.id ?? id;
+      refunds.update(done, ['pending', 'cancelled'], { status: 'approved', decidedBy: me, providerRef: ref });
+      const now = refunds.get(done)!;
       d.audit(me, 'support_refund', d.handleOf(r.user), `${r.id}: ${p.provider} ${p.id}, ${p.amount / 100} ${p.currency}${ref ? `, ${ref}` : ''}`);
       const cancelled = await cancelFor(me, r, p);
       tell(now);
