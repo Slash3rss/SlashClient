@@ -248,6 +248,8 @@ export function initSeason(deps: SeasonDeps) {
     c.width = c.height = size;
     const x = c.getContext('2d');
     if (!x) return undefined;
+    // where the tile is drawn: the whole picture, or (Christmas) a bit smaller in the bottom right, making room for the hat
+    let at = 0, side = size;
     // Halloween: the blue turned orange, the night sky purple, a pumpkin in the corner
     if (season === 'halloween') {
       x.filter = 'hue-rotate(170deg) saturate(1.25)';
@@ -255,12 +257,13 @@ export function initSeason(deps: SeasonDeps) {
       x.filter = 'none';
       pumpkin(x, size * 0.8, size * 0.8, size * 0.14, 0, false);
     } else if (season === 'christmas') {
-      // Christmas: the tile turned green, a Santa hat on its top corner
+      // Christmas: the tile turned green and a Santa hat pulled onto its top left corner
+      at = size * 0.133;
+      side = size * 0.86;
       x.filter = 'hue-rotate(-95deg) saturate(1.2)';
-      x.drawImage(img, 0, 0, size, size);
+      x.drawImage(img, at, at, side, side);
       x.filter = 'none';
-      // sitting slanted on the tile's top left corner, whole inside the picture so nothing is cut off
-      santaHat(x, size * 0.25, size * 0.25, size * 0.28);
+      santaHat(x, size * 0.33, size * 0.33, size * 0.4);
     } else if (season === 'newyear') {
       // New Year: the usual night-blue logo with a golden sparkle in its corner
       x.drawImage(img, 0, 0, size, size);
@@ -280,7 +283,7 @@ export function initSeason(deps: SeasonDeps) {
     if (tag) {
       const label = new Image();
       label.src = `logo-${tag}-tag.png`;
-      await label.decode().then(() => x.drawImage(label, 0, 0, size, size)).catch(() => {});
+      await label.decode().then(() => x.drawImage(label, at, at, side, side)).catch(() => {});
     }
     return c.toDataURL('image/png');
   };
@@ -318,31 +321,54 @@ export function initSeason(deps: SeasonDeps) {
     deps.setWindowIcon?.(url ?? null);
   }
 
-  /** A Santa hat `w` wide, its brim's middle at (cx, cy), slanted over a top left corner, its tip falling over to the left with the pompom there. */
+  /**
+   * A Santa hat pulled onto a top left corner: its brim `w` long across the corner, slanted, its middle at (cx, cy),
+   * the corner hidden inside the red cap, whose tip flops over to the left with the pompom. Under the brim a soft shadow
+   * falls on the tile, so the hat looks worn rather than lying on top.
+   */
   function santaHat(x: CanvasRenderingContext2D, cx: number, cy: number, w: number) {
+    const h = w * 0.56;
     x.save();
     x.translate(cx, cy);
-    x.rotate(-0.7);
-    // drawn mirrored: the red cap rising from the brim and falling over to the left
+    x.rotate(-Math.PI / 4);
+    // drawn mirrored, so the tip falls over to the left
     x.scale(-1, 1);
-    const red = x.createLinearGradient(0, -w * 0.8, 0, 0);
-    red.addColorStop(0, '#ef4444');
-    red.addColorStop(1, '#b91c1c');
+    x.save();
+    x.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    x.filter = `blur(${w * 0.05}px)`;
+    x.beginPath();
+    x.roundRect(-w * 0.5, w * 0.02, w, w * 0.14, w * 0.07);
+    x.fill();
+    x.restore();
+    const red = x.createLinearGradient(-w * 0.4, -h, w * 0.3, 0);
+    red.addColorStop(0, '#f05252');
+    red.addColorStop(1, '#a91b1b');
     x.fillStyle = red;
     x.beginPath();
-    x.moveTo(-w * 0.44, 0);
-    x.quadraticCurveTo(-w * 0.32, -w * 0.72, w * 0.12, -w * 0.76);
-    x.quadraticCurveTo(w * 0.5, -w * 0.78, w * 0.62, -w * 0.4);
-    x.quadraticCurveTo(w * 0.36, -w * 0.5, w * 0.44, 0);
+    x.moveTo(-w * 0.48, 0);
+    x.bezierCurveTo(-w * 0.5, -h * 0.7, -w * 0.15, -h, w * 0.15, -h);
+    x.bezierCurveTo(w * 0.45, -h, w * 0.62, -h * 0.8, w * 0.66, -h * 0.45);
+    x.quadraticCurveTo(w * 0.42, -h * 0.55, w * 0.48, 0);
     x.closePath();
     x.fill();
-    // the white fur brim and the pompom on the tip
-    x.fillStyle = '#f8fafc';
+    // a fold of shade where the tip flops over
+    x.fillStyle = 'rgba(0, 0, 0, 0.18)';
     x.beginPath();
-    x.roundRect(-w * 0.52, -w * 0.1, w * 1.04, w * 0.22, w * 0.11);
+    x.moveTo(w * 0.2, 0);
+    x.quadraticCurveTo(w * 0.36, -h * 0.5, w * 0.62, -h * 0.5);
+    x.quadraticCurveTo(w * 0.42, -h * 0.55, w * 0.48, 0);
+    x.closePath();
+    x.fill();
+    // the white fur brim and the pompom
+    const fur = x.createLinearGradient(0, -w * 0.12, 0, w * 0.12);
+    fur.addColorStop(0, '#ffffff');
+    fur.addColorStop(1, '#d7dde5');
+    x.fillStyle = fur;
+    x.beginPath();
+    x.roundRect(-w * 0.56, -w * 0.11, w * 1.12, w * 0.22, w * 0.11);
     x.fill();
     x.beginPath();
-    x.arc(w * 0.62, -w * 0.4, w * 0.13, 0, Math.PI * 2);
+    x.arc(w * 0.66, -h * 0.45, w * 0.12, 0, Math.PI * 2);
     x.fill();
     x.restore();
   }
