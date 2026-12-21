@@ -67,7 +67,7 @@ const history = async (c: C, p: Player, ch = c.general) => (await call('GET', ms
 
 before(async () => {
   app = createApp({
-    dbFile: path.join(dir, 'test.db'), publicUrl: 'http://localhost', allowDevLogin: true, loginsPerMinute: 10_000, oauth: {},
+    dbFile: path.join(dir, 'test.db'), publicUrl: 'http://localhost', allowDevLogin: true, loginsPerMinute: 10_000, oauth: {}, adminHandles: ['SlowSite'],
     communityLimits: { members: 20, reactions: 3, pins: 2 }, chatBurst: { messages: 100, seconds: 10 }, profileViewsPerMinute: 10_000,
   });
   await new Promise<void>((r) => app.server.listen(0, r));
@@ -76,6 +76,45 @@ before(async () => {
 after(async () => {
   await app.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+/** A request whose body ends only after `during` has run: the server has its headers by then. */
+function slowly(url: string, token: string, body: unknown, during: () => Promise<unknown>) {
+  const text = JSON.stringify(body);
+  return fetch(base + url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, duplex: 'half',
+    body: new ReadableStream({
+      async start(ctrl) {
+        ctrl.enqueue(new TextEncoder().encode(text.slice(0, 1)));
+        await new Promise((r) => setTimeout(r, 150));
+        await during();
+        ctrl.enqueue(new TextEncoder().encode(text.slice(1)));
+        ctrl.close();
+      },
+    }),
+  } as RequestInit).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+}
+
+describe('a request whose body comes slowly is judged by how things are when it is in', () => {
+  it('reactions and reports: a mute or a deletion meanwhile counts', async () => {
+    const c = await community('Slow');
+    const m = (await post(c, c.owner, 'Wolno')).body.message;
+    const remove = () => call('DELETE', `${msgs(c)}/${m.id}`, c.owner.token);
+    const mute = () => call('POST', `/v1/communities/${c.id}/members/${c.member.user.id}/mute`, c.owner.token, { minutes: 10 });
+    assert.equal((await slowly(`${msgs(c)}/${m.id}/reactions`, c.member.token, { emoji: '👍' }, mute)).body.error, 'community_muted');
+    assert.equal((await slowly(`${msgs(c)}/${m.id}/report`, c.member.token, { reason: 'spam' }, remove)).status, 404);
+    assert.equal((await call('GET', `/v1/communities/${c.id}/reports`, c.owner.token)).body.reports.length, 0);
+  });
+
+  it('the admin\'s transfer: the owner of now steps down, so there is only one', async () => {
+    const c = await community('SlowOwn');
+    const site = await login('SlowSite');
+    const res = await slowly(`/v1/admin/communities/${c.id}/owner`, site.token, { user: c.member.user.id },
+      () => call('POST', `/v1/communities/${c.id}/owner`, c.owner.token, { user: c.admin.user.id }));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const owners = (await call('GET', `/v1/communities/${c.id}/members`, c.member.token)).body.members.filter((x: any) => x.role === 'owner');
+    assert.deepEqual(owners.map((x: any) => x.id), [c.member.user.id]);
+  });
 });
 
 describe('community chat extras', () => {
