@@ -478,6 +478,68 @@ describe('Stripe webhooks', () => {
     assert.equal((await me(dave.token)).supporter.past, true);
     clock = Date.now();
   });
+
+  /** A player with a subscription, and its months' events. */
+  async function subscriber(name: string, sub: string) {
+    const p = await login(name);
+    const res = await call('POST', '/v1/support/checkout', p.token, { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true });
+    assert.equal(res.status, 200, res.text);
+    return {
+      token: p.token,
+      paid: (id: string, end: number) => sendStripe(stripeEvent('invoice.paid', {
+        id, object: 'invoice', amount_paid: 2500, currency: 'pln', customer: `cus_${sub}`, subscription: sub, payment_intent: `pi_${id}`,
+        subscription_details: { metadata: { payment: res.body.payment } }, lines: { data: [{ period: { end } }] },
+      })),
+      refund: (id: string) => sendStripe(stripeEvent('charge.refunded', { object: 'charge', payment_intent: `pi_${id}`, refunded: true, amount_refunded: 2500 })),
+      dispute: (id: string) => sendStripe(stripeEvent('charge.dispute.created', { object: 'dispute', payment_intent: `pi_${id}`, status: 'needs_response' })),
+      won: (id: string) => sendStripe(stripeEvent('charge.dispute.closed', { object: 'dispute', payment_intent: `pi_${id}`, status: 'won' })),
+      status: (type: string, status: string, end: number) => sendStripe(stripeEvent(`customer.subscription.${type}`, { id: sub, object: 'subscription', status, current_period_end: end, cancel_at_period_end: false })),
+    };
+  }
+  const inDays = (n: number) => Math.floor((clock + n * DAY) / 1000);
+
+  it('keeps the tier when an old month is given back while a later one is paid', async () => {
+    const s = await subscriber('StaryMies', 'sub_old');
+    // the invoices out of order: which month is later is told by the period paid for
+    await s.paid('in_o2', inDays(35));
+    await s.paid('in_o1', inDays(5));
+    await s.refund('in_o1');
+    assert.equal((await mySupport(s.token)).payments.find((p: any) => p.refundedAt)?.status, 'refunded');
+    assert.equal((await me(s.token)).supporter.tier, 'supporter_plus');
+    // the newest month given back takes it, whatever older month is paid
+    await s.paid('in_o0', inDays(1));
+    await s.refund('in_o2');
+    assert.equal((await mySupport(s.token)).supporter, null);
+  });
+
+  it('a won dispute of an old month does not return what a later month\'s dispute took', async () => {
+    const s = await subscriber('SporMies', 'sub_dis');
+    await s.paid('in_d1', inDays(5));
+    await s.paid('in_d2', inDays(35));
+    await s.dispute('in_d1');
+    assert.equal((await me(s.token)).supporter.tier, 'supporter_plus');
+    await s.dispute('in_d2');
+    assert.equal((await mySupport(s.token)).supporter, null);
+    await s.won('in_d1');
+    assert.equal((await mySupport(s.token)).supporter, null);
+    await s.won('in_d2');
+    assert.equal((await me(s.token)).supporter.tier, 'supporter_plus');
+  });
+
+  it('a payment that comes after the cancellation does not make the subscription active again', async () => {
+    const s = await subscriber('PoAnul', 'sub_late');
+    await s.paid('in_l1', inDays(1));
+    // a renewal after past_due is a real one
+    await s.status('updated', 'past_due', inDays(1));
+    await s.paid('in_l2', inDays(31));
+    assert.equal((await mySupport(s.token)).subscriptions[0].status, 'active');
+    assert.equal((await me(s.token)).supporter.expiresAt, inDays(31) * 1000 + 3 * DAY);
+    await s.status('deleted', 'canceled', inDays(31));
+    await s.paid('in_l3', inDays(61));
+    await s.status('updated', 'active', inDays(61));
+    assert.equal((await mySupport(s.token)).subscriptions[0].status, 'canceled');
+    assert.equal((await me(s.token)).supporter.expiresAt, inDays(61) * 1000);
+  });
 });
 
 describe('PayPal', () => {

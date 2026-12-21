@@ -34,6 +34,8 @@ const stripeCalls: { method: string; path: string; params: URLSearchParams; idem
 let sessions = 0;
 let refundsMade = 0;
 let stripeDown = false;
+/** Something done while Stripe is making the refund. */
+let duringRefund: (() => Promise<unknown>) | undefined;
 let cancelDown = false;
 const fakeStripe = http.createServer(async (req, res) => {
   let raw = '';
@@ -49,6 +51,7 @@ const fakeStripe = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/v1/refunds') {
     if (stripeDown) return send(402, { error: { message: `charge already refunded (${SK})` } });
+    await duringRefund?.();
     return send(200, { id: `re_${++refundsMade}`, status: 'succeeded', amount: Number(params.get('amount')) });
   }
   // since API 2025-03-31 an invoice's payment intent is only in its invoice payments
@@ -316,6 +319,38 @@ describe('the admin\'s queue', () => {
     clock = Date.now();
     assert.ok((await log()).some((e) => e.action === 'support_refund' && e.target === 'Erin' && e.detail.includes(r.id)));
     ws.close();
+  });
+
+  it('a request cancelled while the refund is being made still ends as refunded', async () => {
+    const zoe = await login('Zoe');
+    const run = async (during: (id: string, payment: string, intent: string) => Promise<unknown>) => {
+      const { payment, intent } = await paidStripe(zoe.token);
+      const id = (await ask(zoe.token, payment)).body.refund.id as string;
+      duringRefund = () => during(id, payment, intent);
+      const done = await call('POST', `/v1/admin/support/refunds/${id}/refund`, admin.token).finally(() => (duringRefund = undefined));
+      assert.equal(done.status, 200, done.text);
+      return { id, payment, intent, refund: done.body.refund };
+    };
+    const cancel = async (id: string) => assert.equal((await call('POST', `/v1/me/support/refunds/${id}/cancel`, zoe.token)).status, 200);
+    const statuses = async (payment: string) => ((await mine(zoe.token)).refunds as any[]).filter((r) => r.payment === payment).map((r) => r.status).sort();
+
+    const a = await run((id) => cancel(id));
+    assert.equal(a.refund.status, 'approved');
+    await sendStripe(refunded(a.intent));
+    assert.deepEqual(await statuses(a.payment), ['refunded']);
+    // the webhook came before Stripe's answer
+    const b = await run(async (id, _payment, intent) => {
+      await cancel(id);
+      await sendStripe(refunded(intent));
+    });
+    assert.equal(b.refund.status, 'refunded');
+    // cancelled and asked again: the new request is the one the money went back for
+    const c = await run(async (id, payment) => {
+      await cancel(id);
+      assert.equal((await ask(zoe.token, payment)).status, 200);
+    });
+    assert.equal(c.refund.status, 'approved');
+    assert.deepEqual(await statuses(c.payment), ['approved', 'cancelled']);
   });
 
   it('finds a renewal\'s payment intent on a new API invoice and cancels the subscription when the month is refunded', async () => {
