@@ -259,7 +259,8 @@ export function initSeason(deps: SeasonDeps) {
       x.filter = 'hue-rotate(-95deg) saturate(1.2)';
       x.drawImage(img, 0, 0, size, size);
       x.filter = 'none';
-      santaHat(x, size * 0.32, size * 0.26, size * 0.36);
+      // whole inside the picture, so no part of it is cut off at the icon's edge
+      santaHat(x, size * 0.29, size * 0.31, size * 0.3);
     } else if (season === 'newyear') {
       // New Year: the usual night-blue logo with a golden sparkle in its corner
       x.drawImage(img, 0, 0, size, size);
@@ -317,30 +318,30 @@ export function initSeason(deps: SeasonDeps) {
     deps.setWindowIcon?.(url ?? null);
   }
 
-  /** A Santa hat `w` wide, its brim's middle at (cx, cy), tilted to the left with its pompom hanging there. */
+  /** A Santa hat `w` wide, its brim's middle at (cx, cy), tilted a little to the left, its tip falling over to the right with the pompom there. */
   function santaHat(x: CanvasRenderingContext2D, cx: number, cy: number, w: number) {
     x.save();
     x.translate(cx, cy);
-    x.rotate(-0.35);
-    // the red cap, its tip falling over to the left
-    const red = x.createLinearGradient(0, -w * 0.7, 0, 0);
+    x.rotate(-0.3);
+    // the red cap rising from the brim and falling over to the right
+    const red = x.createLinearGradient(0, -w * 0.8, 0, 0);
     red.addColorStop(0, '#ef4444');
     red.addColorStop(1, '#b91c1c');
     x.fillStyle = red;
     x.beginPath();
-    x.moveTo(-w * 0.45, 0);
-    x.quadraticCurveTo(-w * 0.3, -w * 0.75, w * 0.1, -w * 0.72);
-    x.quadraticCurveTo(-w * 0.35, -w * 0.62, -w * 0.62, -w * 0.38);
-    x.quadraticCurveTo(-w * 0.1, -w * 0.5, w * 0.45, 0);
+    x.moveTo(-w * 0.44, 0);
+    x.quadraticCurveTo(-w * 0.32, -w * 0.72, w * 0.12, -w * 0.76);
+    x.quadraticCurveTo(w * 0.5, -w * 0.78, w * 0.62, -w * 0.4);
+    x.quadraticCurveTo(w * 0.36, -w * 0.5, w * 0.44, 0);
     x.closePath();
     x.fill();
-    // the white fur brim and the pompom
+    // the white fur brim and the pompom on the tip
     x.fillStyle = '#f8fafc';
     x.beginPath();
-    x.roundRect(-w * 0.52, -w * 0.08, w * 1.04, w * 0.2, w * 0.1);
+    x.roundRect(-w * 0.52, -w * 0.1, w * 1.04, w * 0.22, w * 0.11);
     x.fill();
     x.beginPath();
-    x.arc(-w * 0.62, -w * 0.36, w * 0.11, 0, Math.PI * 2);
+    x.arc(w * 0.62, -w * 0.4, w * 0.13, 0, Math.PI * 2);
     x.fill();
     x.restore();
   }
