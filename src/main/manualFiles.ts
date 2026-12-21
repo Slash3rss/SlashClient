@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, watch, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { rootOf } from './sharedPacks';
 
 /**
  * CurseForge files the player downloads by hand (the author forbids other launchers), found
@@ -100,7 +101,7 @@ export async function findManualFiles(files: ManualFile[], folders: string[], ex
 /** Where a manual file goes in the profile; undefined for a folder or name that would leave it. */
 export function manualDest(gameDir: string, f: Pick<ManualFile, 'folder' | 'fileName'>): string | undefined {
   if (!/^[a-z]+$/.test(f.folder) || !f.fileName || path.basename(f.fileName) !== f.fileName || f.fileName.startsWith('.')) return undefined;
-  const root = path.resolve(gameDir);
+  const root = path.resolve(rootOf(gameDir, f.folder));
   const dest = path.resolve(root, f.folder, f.fileName);
   return dest.startsWith(root + path.sep) ? dest : undefined;
 }

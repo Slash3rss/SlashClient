@@ -6,9 +6,10 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  contentFile, dependencyMark, FOLDERS, mergeManifest, playerKeeps, readManifest, readPackSnapshot, removeContent, safeJoin, writeManifest, writePackSnapshot,
+  contentFile, dependencyMark, FOLDERS, mergeManifest, packDest, playerKeeps, readManifest, readPackSnapshot, removeContent, safeJoin, writeManifest, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
+import { inGame, rootOf } from './sharedPacks';
 import type { ManualFile } from './manualFiles';
 import type { MoveVersion } from './versionMove';
 import { t } from '../shared/i18n';
@@ -238,7 +239,7 @@ export async function installCurseForgeProject(
   const manual: ManualFile[] = [];
   const queue = [projectId];
   const seen = new Set<string>();
-  const present = new Set(await fs.readdir(path.join(gameDir, FOLDERS[type])).catch(() => [] as string[]));
+  const present = new Set(await fs.readdir(inGame(gameDir, FOLDERS[type])).catch(() => [] as string[]));
   const presentMods = new PresentMods(gameDir);
   while (queue.length) {
     const id = queue.shift()!;
@@ -487,8 +488,9 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
     const mod = mods.find((m) => m.id === want.projectID) ?? { id: want.projectID, name: String(want.projectID), links: undefined, classId: undefined };
     if (!file) throw new Error(t('CurseForge nie zna pliku {0} z modpacka.', want.fileID));
     const folder = folderOf(mod.classId);
-    const dest = safeJoin(gameDir, path.join(folder, path.basename(file.fileName)));
-    placed.push(path.relative(gameDir, dest));
+    const rel = path.join(folder, path.basename(file.fileName));
+    const dest = packDest(gameDir, rel);
+    placed.push(rel);
     if (file.downloadUrl) tasks.push(taskOf(file, dest));
     else if (!(await fs.access(dest).then(() => true, () => false))) manual.push({ title: mod.name, fileName: path.basename(file.fileName), url: filePage(mod, file.id), folder, ...expected(file) });
   }
@@ -501,7 +503,7 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
     const rel = entry.entryName.slice(prefix.length);
     if (update && await playerKeeps(gameDir, rel)) continue;
-    const dest = safeJoin(gameDir, rel);
+    const dest = packDest(gameDir, rel);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.writeFile(dest, entry.getData());
   }
@@ -524,7 +526,8 @@ export async function updateCurseForgePack(zipFile: string, gameDir: string, onS
   const keep = new Set(files.map((f) => path.basename(f.fileName)));
   const previous = await readPackSnapshot(gameDir);
   for (const rel of previous) {
-    if (keep.has(path.basename(rel))) continue;
+    // a shared resource pack may be another profile's too: an update of this one never takes it away
+    if (keep.has(path.basename(rel)) || rootOf(gameDir, rel) !== gameDir) continue;
     const file = safeJoin(gameDir, rel);
     await fs.rm(file, { force: true });
     await fs.rm(`${file}.disabled`, { force: true });

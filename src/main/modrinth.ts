@@ -5,6 +5,7 @@ import path from 'node:path';
 import { downloadAll, fetchJson, sha1File, type ProgressFn } from './download';
 import { PresentMods } from './modcheck';
 import { t } from '../shared/i18n';
+import { inGame, rootOf, sharedPacksRoot, sharesPacks } from './sharedPacks';
 import { USER_AGENT } from '../shared/version';
 
 const API = 'https://api.modrinth.com/v2';
@@ -275,17 +276,39 @@ export function dependencyMark(top: boolean, role: InstallRole, before: Manifest
 
 const manifestPath = (gameDir: string) => path.join(gameDir, '.slashclient', 'content.json');
 
-export async function readManifest(gameDir: string): Promise<ManifestEntry[]> {
+async function readList(root: string): Promise<ManifestEntry[]> {
   try {
-    return JSON.parse(await fs.readFile(manifestPath(gameDir), 'utf8'));
+    return JSON.parse(await fs.readFile(manifestPath(root), 'utf8'));
   } catch {
     return [];
   }
 }
 
+async function writeList(root: string, entries: ManifestEntry[]): Promise<void> {
+  await fs.mkdir(path.dirname(manifestPath(root)), { recursive: true });
+  await fs.writeFile(manifestPath(root), JSON.stringify(entries, null, 2));
+}
+
+const isPack = (m: ManifestEntry) => m.type === 'resourcepack';
+
+/** What the launcher installed into a profile; a profile with shared resource packs has theirs from the shared list. */
+export async function readManifest(gameDir: string): Promise<ManifestEntry[]> {
+  const own = await readList(gameDir);
+  return sharesPacks(gameDir) ? [...own.filter((m) => !isPack(m)), ...(await readList(sharedPacksRoot())).filter(isPack)] : own;
+}
+
 export async function writeManifest(gameDir: string, entries: ManifestEntry[]): Promise<void> {
-  await fs.mkdir(path.dirname(manifestPath(gameDir)), { recursive: true });
-  await fs.writeFile(manifestPath(gameDir), JSON.stringify(entries, null, 2));
+  if (!sharesPacks(gameDir)) return writeList(gameDir, entries);
+  // the notes about the profile's own packs stay: they are there again once sharing is switched off
+  const own = (await readList(gameDir)).filter(isPack);
+  await writeList(gameDir, [...entries.filter((m) => !isPack(m)), ...own]);
+  await writeList(sharedPacksRoot(), entries.filter(isPack));
+}
+
+/** The profile's notes about its own packs put on the shared list, for those just copied there (sharedPacks.ts). */
+export async function shareManifest(gameDir: string, copied: string[]): Promise<void> {
+  const notes = (await readList(gameDir)).filter((m) => isPack(m) && copied.includes(m.filename));
+  if (notes.length) await writeList(sharedPacksRoot(), mergeManifest(await readList(sharedPacksRoot()), notes));
 }
 
 /** Everything in mods/, resourcepacks/ and shaderpacks/, including files added by hand. */
@@ -293,7 +316,7 @@ export async function listInstalled(gameDir: string): Promise<InstalledItem[]> {
   const manifest = await readManifest(gameDir);
   const out: InstalledItem[] = [];
   for (const [type, folder] of Object.entries(FOLDERS) as [ContentType, string][]) {
-    const files = await fs.readdir(path.join(gameDir, folder)).catch(() => [] as string[]);
+    const files = await fs.readdir(inGame(gameDir, folder)).catch(() => [] as string[]);
     for (const file of files) {
       if (file.startsWith('.')) continue;
       const enabled = !file.endsWith('.disabled');
@@ -308,7 +331,7 @@ export async function listInstalled(gameDir: string): Promise<InstalledItem[]> {
 /** Only bare file names inside the content folders are accepted, never paths. */
 export function contentFile(gameDir: string, type: ContentType, filename: string): string {
   if (!FOLDERS[type] || filename !== path.basename(filename) || filename.startsWith('.')) throw new Error('Nieprawidłowa nazwa pliku');
-  return path.join(gameDir, FOLDERS[type], filename);
+  return inGame(gameDir, path.join(FOLDERS[type], filename));
 }
 
 export async function setEnabled(gameDir: string, type: ContentType, filename: string, enabled: boolean): Promise<void> {
@@ -436,9 +459,9 @@ interface ProjectSummary { id: string; title: string; icon_url?: string }
 async function hashedFiles(gameDir: string) {
   const out: { type: ContentType; filename: string; sha1: string }[] = [];
   for (const [type, folder] of Object.entries(FOLDERS) as [ContentType, string][]) {
-    for (const file of await fs.readdir(path.join(gameDir, folder)).catch(() => [] as string[])) {
+    for (const file of await fs.readdir(inGame(gameDir, folder)).catch(() => [] as string[])) {
       if (file.startsWith('.') || !/\.(jar|zip)(\.disabled)?$/.test(file)) continue;
-      out.push({ type, filename: file.replace(/\.disabled$/, ''), sha1: await sha1File(path.join(gameDir, folder, file)) });
+      out.push({ type, filename: file.replace(/\.disabled$/, ''), sha1: await sha1File(inGame(gameDir, path.join(folder, file))) });
     }
   }
   return out;
@@ -519,6 +542,9 @@ export function safeJoin(root: string, rel: string): string {
   return full;
 }
 
+/** Where a modpack's file goes: into the game folder, or the shared packs of a profile that has them. */
+export const packDest = (gameDir: string, rel: string) => safeJoin(rootOf(gameDir, rel), rel);
+
 /** Reads a .mrpack, downloads its files into `gameDir` and copies its overrides. */
 export type StageProgress = (stage: string, done: number, total: number, stats?: { bytes: number; totalBytes: number; speed: number }) => void;
 
@@ -536,7 +562,7 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
     .map((f) => {
       const url = f.downloads.find((u) => u.startsWith('https://'));
       if (!url) throw new Error(t('Brak adresu pobierania dla {0}', f.path));
-      return { url, dest: safeJoin(gameDir, f.path), sha1: f.hashes.sha1, size: f.fileSize };
+      return { url, dest: packDest(gameDir, f.path), rel: path.normalize(f.path), sha1: f.hashes.sha1, size: f.fileSize };
     });
   await downloadAll(tasks, (d, n, s) => onStage?.(t('Pobieranie plików'), d, n, s), { verifyHash: true });
 
@@ -549,14 +575,14 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
     const m = entry.entryName.match(/^(overrides|client-overrides)\/(.+)$/);
     if (!m) continue;
     if (update && await playerKeeps(gameDir, m[2])) continue;
-    const dest = safeJoin(gameDir, m[2]);
+    const dest = packDest(gameDir, m[2]);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.writeFile(dest, entry.getData());
   }
 
   // remember what this pack version installed, so an update can remove files it no longer ships
   await fs.mkdir(path.join(gameDir, '.slashclient'), { recursive: true });
-  await writePackSnapshot(gameDir, tasks.map((task) => path.relative(gameDir, task.dest)));
+  await writePackSnapshot(gameDir, tasks.map((task) => task.rel));
 
   return {
     name: index.name,
@@ -607,7 +633,8 @@ export async function updateMrpack(mrpack: string, gameDir: string, onStage?: St
   const keep = new Set(index.files.filter((f) => f.env?.client !== 'unsupported').map((f) => path.normalize(f.path)));
   const previous = await readPackSnapshot(gameDir);
   for (const rel of previous) {
-    if (keep.has(path.normalize(rel))) continue;
+    // a shared resource pack may be another profile's too: an update of this one never takes it away
+    if (keep.has(path.normalize(rel)) || rootOf(gameDir, rel) !== gameDir) continue;
     const file = safeJoin(gameDir, rel);
     await fs.rm(file, { force: true });
     await fs.rm(`${file}.disabled`, { force: true });

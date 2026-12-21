@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadLink, type ManualFile } from './manualFiles';
 import type { StageProgress } from './modrinth';
+import { inGame } from './sharedPacks';
 import type { Profile } from './store';
 import { t } from '../shared/i18n';
 
@@ -157,7 +158,7 @@ const exists = (p: string) => fs.stat(p).then((s) => s, () => undefined);
 /** Adds a file or a whole folder to the zip under overrides/; returns how many files went in. `skip`: paths the player unticked. */
 async function addOverride(zip: AdmZip, gameDir: string, rel: string, skip?: Set<string>): Promise<number> {
   if (skip?.has(rel)) return 0;
-  const full = path.join(gameDir, rel);
+  const full = inGame(gameDir, rel);
   const stat = await exists(full);
   if (!stat) return 0;
   if (stat.isFile()) {
@@ -177,7 +178,7 @@ async function addOverride(zip: AdmZip, gameDir: string, rel: string, skip?: Set
 /** How many items each part has in a game folder, for the export dialog. */
 export async function countParts(gameDir: string): Promise<Record<PackPart, number>> {
   const count: Record<PackPart, number> = { mods: 0, resourcepacks: 0, shaderpacks: 0, config: 0, options: 0, servers: 0, worlds: 0, settings: 1 };
-  const list = (dir: string) => fs.readdir(path.join(gameDir, dir)).catch(() => [] as string[]);
+  const list = (dir: string) => fs.readdir(inGame(gameDir, dir)).catch(() => [] as string[]);
   for (const [part, dir] of Object.entries(CONTENT) as [PackPart, string][]) {
     count[part] = (await list(dir)).filter((f) => !f.startsWith('.') && !f.endsWith('.disabled')).length;
   }
@@ -221,13 +222,13 @@ export async function writeProfilePack(opts: {
   for (const part of parts) {
     const dir = CONTENT[part];
     if (!dir) continue;
-    for (const name of await fs.readdir(path.join(gameDir, dir)).catch(() => [] as string[])) {
+    for (const name of await fs.readdir(inGame(gameDir, dir)).catch(() => [] as string[])) {
       if (name.startsWith('.') || name.endsWith('.disabled')) continue;
       const rel = `${dir}/${name}`;
       if (skip.has(rel)) continue;
-      const stat = await exists(path.join(gameDir, rel));
+      const stat = await exists(inGame(gameDir, rel));
       if (stat?.isDirectory()) folders.push(rel); // an unpacked resource pack
-      else if (stat?.isFile()) files.push({ rel, filename: name, ...(await hashes(path.join(gameDir, rel))) });
+      else if (stat?.isFile()) files.push({ rel, filename: name, ...(await hashes(inGame(gameDir, rel))) });
     }
   }
   const { links, manual } = files.length ? await opts.resolve(files) : { links: new Map<string, string>(), manual: new Map<string, ManualFile>() };
@@ -246,7 +247,7 @@ export async function writeProfilePack(opts: {
       manualFiles.push(byHand);
       result.manual++;
     } else {
-      zip.addFile(`overrides/${f.rel}`, await fs.readFile(path.join(gameDir, f.rel)));
+      zip.addFile(`overrides/${f.rel}`, await fs.readFile(inGame(gameDir, f.rel)));
       result.bundled++;
     }
   }

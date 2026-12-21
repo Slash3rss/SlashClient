@@ -10,6 +10,7 @@ import { analyzeCrash } from './crash';
 import { currentIconId, iconFile, iconFromFile, iconFromLibrary, iconFromUrl, LIBRARY } from './profileIcon';
 import { libraryIcons, removeFromLibrary } from './iconLibrary';
 import { pullShared, pushShared, sharedDirFor } from './sync';
+import { inGame, shareOwnPacks, usePackSharing } from './sharedPacks';
 import { createLineBatcher } from './gamelog';
 import { createConsoleWindows } from './consoleWindow';
 import { profileLinkHandle } from '../shared/profileLinks';
@@ -46,6 +47,7 @@ import {
   checkUpdates, contentFile, datapackFile, downloadModpack, identifyModpack, installMrpack, installProject, latestModpackVersion, listContentVersions,
   findFitting, installedProjectIds, listInstalled, modrinthLinks, projectGallery, projectsByIds, readManifest, search, setEnabled, updateMrpack,
   type ContentType, type InstallRole, type ModpackInfo, type ProjectType, type UpdateInfo, type VersionInfo,
+  shareManifest,
 } from './modrinth';
 import {
   checkCurseForgeUpdates, curseForgeLinks, curseForgeMoveCheck, curseForgePackIcon, CurseForgeUnavailable, downloadCurseForgePack, installCurseForgePack, installCurseForgeProject, isCurseForgePack, readCursePack,
@@ -581,6 +583,14 @@ handle('profile:save', async (profile: Profile) => {
   await persist();
   return clean.id;
 });
+/** "Wspólny folder paczek zasobów" just ticked: the profile's packs join the shared ones before it is saved; answers the names that differ from the ones there. */
+handle('profile:sharePacks', async (id: string, folder: string) => {
+  // the folder as in the form, which may be changed in the same go
+  const gameDir = profileGameDir({ ...profileById(id), gameDir: folder });
+  const { copied, kept } = await shareOwnPacks(gameDir);
+  await shareManifest(gameDir, copied);
+  return { copied: copied.length, kept };
+});
 /** The right-click menu's "Zmień nazwę": only the name, so the profile's form being edited keeps the rest. */
 handle('profile:rename', async (id: string, name: unknown) => {
   const profile = store.profiles.find((p) => p.id === id);
@@ -762,7 +772,7 @@ handle('loaders:versions', async (loader: Loader, versionId: string) => loaderVe
 handle('profile:openFolder', async (id: string, folder: string) => {
   const profile = store.profiles.find((p) => p.id === id);
   if (!profile || !['mods', 'resourcepacks', 'shaderpacks', 'datapacks'].includes(folder)) return;
-  const dir = path.join(profileGameDir(profile), folder);
+  const dir = inGame(profileGameDir(profile), folder);
   await import('node:fs/promises').then((fs) => fs.mkdir(dir, { recursive: true }));
   await shell.openPath(dir);
 });
@@ -1159,7 +1169,7 @@ async function missingManual(profile: Profile): Promise<ManualFile[]> {
   const gameDir = profileGameDir(profile);
   const there = (file: string) => fsp.access(file).then(() => true, () => false);
   const exists = async (f: ManualFile) => {
-    const file = path.join(gameDir, f.folder, path.basename(f.fileName));
+    const file = inGame(gameDir, path.join(f.folder, path.basename(f.fileName)));
     return (await there(file)) || there(`${file}.disabled`);
   };
   const left = [];
@@ -3646,6 +3656,7 @@ app.whenReady().then(async () => {
   // In development the Dock would otherwise show Electron's default icon.
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICON));
   store = await loadStore();
+  usePackSharing((dir) => store.profiles.some((p) => p.sharedPacks && path.resolve(profileGameDir(p)) === path.resolve(dir)));
   // the list of profiles could not be read: the profiles' folders on disk come back as profiles
   if (storeRecovered) {
     const found = await orphanProfiles(store.profiles);

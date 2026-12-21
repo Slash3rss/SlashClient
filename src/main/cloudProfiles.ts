@@ -6,6 +6,7 @@ import path from 'node:path';
 import { netFetch } from './download';
 import { installMrpack, packSnapshot } from './modrinth';
 import { applySettings, CONFIG_ITEMS, includePath, manualFilesOf, OPTION_FILES, readPackSummary, settingsOf, uniqueName, type PackPart } from './profilePack';
+import { inGame } from './sharedPacks';
 import { shareErrorText } from './profileShare';
 import { brokenName, newProfile, type Profile } from './store';
 import { APP_VERSION } from '../shared/version';
@@ -77,7 +78,7 @@ export async function newestChange(gameDir: string): Promise<number> {
   let seen = 0;
   const walk = async (rel: string, depth: number) => {
     if (seen > 20_000 || depth > 12) return;
-    const full = path.join(gameDir, rel);
+    const full = inGame(gameDir, rel);
     const stat = await fs.stat(full).catch(() => undefined);
     if (!stat) return;
     seen++;

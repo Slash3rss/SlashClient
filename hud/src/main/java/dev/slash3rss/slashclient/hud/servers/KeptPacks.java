@@ -53,8 +53,10 @@ public final class KeptPacks {
 	/** For the test: the test world counts as SkyUp. */
 	public static volatile boolean testSkyUp;
 
-	/** The game folder's resourcepacks (the game's own place for them), also before the game is up. */
+	/** Where the game reads packs from, also before it is up: the folder it was started with (the launcher's shared one), else the game folder's resourcepacks. */
 	public static Path dir() {
+		String[] args = FabricLoader.getInstance().getLaunchArguments(false);
+		for (int i = 0; i + 1 < args.length; i++) if (args[i].equals("--resourcePackDir")) return Path.of(args[i + 1]);
 		return FabricLoader.getInstance().getGameDir().resolve("resourcepacks");
 	}
 

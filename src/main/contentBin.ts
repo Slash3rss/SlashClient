@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../shared/i18n';
 import { contentFile, FOLDERS, mergeManifest, readManifest, writeManifest, type ContentType, type ManifestEntry } from './modrinth';
+import { move } from './sharedPacks';
 
 /**
  * Removing mods, packs and shaders from the Installed list: the files first go aside into the
@@ -36,7 +37,7 @@ export async function binContent(gameDir: string, items: { type: ContentType; fi
     const from = disabled ? `${file}.disabled` : file;
     if (!disabled && !(await exists(file))) continue;
     await fs.mkdir(path.join(dir, FOLDERS[type]), { recursive: true });
-    await fs.rename(from, path.join(dir, FOLDERS[type], path.basename(from)));
+    await move(from, path.join(dir, FOLDERS[type], path.basename(from)));
     const entry = manifest.find((m) => m.type === type && m.filename === filename);
     batch.items.push({ type, filename, disabled, ...(entry ? { entry } : {}) });
     // the note is written after every move: a crash halfway leaves a batch that "Cofnij" or the trash still knows
@@ -66,7 +67,7 @@ export async function restoreContent(gameDir: string, id: string): Promise<{ res
       continue;
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.rename(binned, item.disabled ? `${file}.disabled` : file);
+    await move(binned, item.disabled ? `${file}.disabled` : file);
     if (item.entry) back.push(item.entry);
     restored++;
   }

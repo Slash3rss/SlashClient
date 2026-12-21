@@ -36,6 +36,7 @@ On the left is the list of profiles (icon, version, loader, play time) and the *
 | **SlashClient mod** | turns on SlashClient HUD in the game (Fabric profiles on supported versions) |
 | Copy / paste HUD code | moves a HUD layout between profiles or to a friend |
 | **Share game settings with other profiles** | graphics, sound, controls and the server list shared by every profile with this option |
+| **Shared resource pack folder** | the same resource packs in every profile with this option; which ones are on is chosen in each profile. Switch it off and the profile's own packs are back |
 | **Memory (RAM)** | how much memory the game gets; **Use recommended** picks an amount for your mods and computer |
 | Window width / height | the game window's size |
 | **Game folder** | empty = the profile's own folder |

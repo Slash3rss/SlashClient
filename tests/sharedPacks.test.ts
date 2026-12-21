@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { binContent, restoreContent } from '../src/main/contentBin';
+import { copyManualFiles } from '../src/main/manualFiles';
+import { listInstalled, packDest, readManifest, shareManifest, writeManifest, type ManifestEntry } from '../src/main/modrinth';
+import { paths } from '../src/main/paths';
+import { countParts } from '../src/main/profilePack';
+import { inGame, shareOwnPacks, sharedPacksRoot, usePackSharing } from '../src/main/sharedPacks';
+
+const exists = (p: string) => fs.access(p).then(() => true, () => false);
+async function write(file: string, data: string) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, data);
+}
+const entry = (type: string, filename: string) => ({ type, filename, projectId: `p-${filename}`, versionId: 'v', title: filename }) as unknown as ManifestEntry;
+const names = async (dir: string) => (await listInstalled(dir)).map((i) => i.filename).sort();
+
+describe('shared resource packs', () => {
+  const root = paths.root;
+  let base: string, a: string, b: string, own: string;
+  const on = new Set<string>();
+  before(async () => {
+    base = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-packs-'));
+    paths.root = path.join(base, 'home');
+    [a, b, own] = ['a', 'b', 'own'].map((n) => path.join(base, n));
+    usePackSharing((dir) => on.has(dir));
+  });
+  after(async () => {
+    paths.root = root;
+    usePackSharing(() => false);
+    await fs.rm(base, { recursive: true, force: true });
+  });
+
+  it('are used by the profiles with it on only, and a profile gets its own back when it is off', async () => {
+    await write(path.join(a, 'mods/m.jar'), 'mod');
+    await write(path.join(a, 'resourcepacks/one.zip'), 'one');
+    await write(path.join(a, 'resourcepacks/folder/pack.mcmeta'), '{}');
+    await write(path.join(b, 'resourcepacks/one.zip'), 'another one');
+    await write(path.join(b, 'resourcepacks/two.zip.disabled'), 'two');
+    await write(path.join(own, 'resourcepacks/mine.zip'), 'mine');
+    await writeManifest(a, [entry('mod', 'm.jar'), entry('resourcepack', 'one.zip')]);
+    await writeManifest(b, [entry('resourcepack', 'one.zip')]);
+
+    for (const dir of [a, b]) {
+      const { copied, kept } = await shareOwnPacks(dir);
+      await shareManifest(dir, copied);
+      on.add(dir);
+      if (dir === a) assert.deepEqual([copied.sort(), kept], [['folder', 'one.zip'], []]);
+      // a different pack of the same name is named, never replaced
+      else assert.deepEqual([copied, kept], [['two.zip'], ['one.zip']]);
+    }
+    assert.equal(await fs.readFile(inGame(b, 'resourcepacks/one.zip'), 'utf8'), 'one');
+    assert.deepEqual(await names(a), ['folder', 'm.jar', 'one.zip', 'two.zip']);
+    assert.deepEqual(await names(b), ['folder', 'one.zip', 'two.zip']);
+    assert.deepEqual(await names(own), ['mine.zip']);
+    assert.equal((await countParts(b)).resourcepacks, 2);
+    // again: the same packs are neither copied nor reported
+    assert.deepEqual(await shareOwnPacks(a), { copied: [], kept: [] });
+
+    // a pack installed while sharing: on the shared list, the profile's own note untouched
+    await write(inGame(b, 'resourcepacks/new.zip'), 'new');
+    await writeManifest(b, [...(await readManifest(b)), entry('resourcepack', 'new.zip')]);
+    assert.deepEqual((await readManifest(a)).map((m) => m.filename).sort(), ['m.jar', 'new.zip', 'one.zip']);
+    on.delete(b);
+    assert.deepEqual(await names(b), ['one.zip', 'two.zip']);
+    assert.deepEqual((await readManifest(b)).map((m) => m.filename), ['one.zip']);
+    assert.equal(await fs.readFile(inGame(b, 'resourcepacks/one.zip'), 'utf8'), 'another one');
+    on.add(b);
+  });
+
+  it('come back with "Cofnij", their note too', async () => {
+    const { id } = await binContent(b, [{ type: 'resourcepack', filename: 'one.zip' }]);
+    assert.ok(!(await names(a)).includes('one.zip'));
+    assert.ok(await exists(path.join(a, 'resourcepacks/one.zip')), 'the profile keeps its own copy');
+    assert.equal((await restoreContent(b, id)).restored, 1);
+    assert.ok((await names(a)).includes('one.zip'));
+    assert.ok((await readManifest(a)).some((m) => m.filename === 'one.zip'));
+  });
+
+  it('get the packs of a modpack and those downloaded by hand, and nothing gets out of the folder', async () => {
+    const shared = path.join(sharedPacksRoot(), 'resourcepacks');
+    assert.equal(packDest(a, 'resourcepacks/x.zip'), path.join(shared, 'x.zip'));
+    assert.equal(packDest(a, 'mods/x.jar'), path.join(a, 'mods', 'x.jar'));
+    assert.equal(packDest(own, 'resourcepacks/x.zip'), path.join(own, 'resourcepacks', 'x.zip'));
+    assert.throws(() => packDest(a, 'resourcepacks/../../../x.zip'));
+    const from = path.join(base, 'Downloads', 'hand.zip');
+    await write(from, 'hand');
+    const file = { title: 'Hand', fileName: 'hand.zip', url: '', folder: 'resourcepacks' };
+    assert.deepEqual(await copyManualFiles(a, [file], new Map([['resourcepacks/hand.zip', from]])), ['resourcepacks/hand.zip']);
+    assert.ok(await exists(path.join(shared, 'hand.zip')));
+  });
+});

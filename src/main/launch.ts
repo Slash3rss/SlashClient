@@ -11,6 +11,7 @@ import { resolveJava, type JavaChoice } from './javaVendors';
 import { paths } from './paths';
 import { classpathSeparator, osName } from './platform';
 import { rulesAllow, type Features } from './rules';
+import { PACK_FOLDER, sharedPacksRoot, sharesPacks } from './sharedPacks';
 import { profileGameDir, type Account, type Profile } from './store';
 import { resolveAddress } from './servers';
 import { getManifest, type Argument } from './versions';
@@ -157,6 +158,8 @@ export async function launch({ profile, account, onStage, onLog, server, world, 
     const { host, port } = await resolveAddress(server);
     gameArgs.push('--server', host, '--port', String(port));
   }
+
+  if (sharesPacks(gameDir)) gameArgs.push('--resourcePackDir', path.join(sharedPacksRoot(), PACK_FOLDER));
 
   const args = [
     `-Xmx${profile.memoryMb}M`,

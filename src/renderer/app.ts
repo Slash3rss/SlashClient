@@ -62,7 +62,7 @@ interface Profile {
   accountId?: string;
   id: string; name: string; versionId: string; loader: 'vanilla' | 'fabric' | 'quilt' | 'forge' | 'neoforge'; loaderVersion: string; gameDir: string; memoryMb: number;
   jvmArgs: string; javaPath: string; javaVendor?: '' | 'mojang' | 'temurin' | 'graalvm' | 'zulu'; width: number; height: number;
-  icon: string; iconVersion: number; syncOptions: boolean; hud?: boolean; iconFile?: string;
+  icon: string; iconVersion: number; syncOptions: boolean; sharedPacks?: boolean; hud?: boolean; iconFile?: string;
   modpack?: { projectId: string; versionId: string; versionNumber: string; title: string; source?: 'curseforge' };
   playTimeMs?: number; lastPlayedAt?: number; jvmPreset?: 'default' | 'g1' | 'zgc';
   perfPreset?: PerfPreset; perfOff?: PerfPart[];
@@ -1313,6 +1313,7 @@ function loadProfileForm(profile: Profile) {
     ...store.accounts.map((a) => ({ value: a.id, label: `${a.name}${a.type === 'offline' ? ' (offline)' : ''}` })),
   ], store.accounts.some((a) => a.id === profile.accountId) ? profile.accountId : '');
   (form.elements.namedItem('syncOptions') as HTMLInputElement).checked = profile.syncOptions ?? false;
+  (form.elements.namedItem('sharedPacks') as HTMLInputElement).checked = profile.sharedPacks ?? false;
   renderSharedAccounts();
   (form.elements.namedItem('hud') as HTMLInputElement).checked = profile.hud ?? true;
   renderHudHint();
@@ -1835,6 +1836,7 @@ $('#profile-form').addEventListener('submit', async (e) => {
     loader: versionMoved ? current.loader : str('loader') as Profile['loader'],
     accountId: str('accountId') || undefined,
     syncOptions: data.get('syncOptions') === 'on',
+    sharedPacks: data.get('sharedPacks') === 'on',
     hud: data.get('hud') === 'on',
     jvmPreset: str('jvmPreset') as Profile['jvmPreset'],
     perfPreset: isPerfPreset(str('perfPreset')) ? str('perfPreset') as PerfPreset : 'off',
@@ -1848,9 +1850,13 @@ $('#profile-form').addEventListener('submit', async (e) => {
     width: Number(str('width')) || 854,
     height: Number(str('height')) || 480,
   };
+  // its packs join the shared ones first: a copy that fails (a full disk) leaves the profile as it was
+  let shared: { copied: number; kept: string[] } | undefined;
+  if (updated.sharedPacks && !current.sharedPacks && !(shared = await guard(() => api.sharePacks(updated.id, updated.gameDir)))) return;
   if ((await guard(() => api.saveProfile(updated))) !== undefined) {
     profileUnsaved.clean();
     toast('Zapisano profil');
+    if (shared?.kept.length) toast(t('We wspólnym folderze jest już inna paczka o tej nazwie, więc została tamta: {0}', shared.kept.join(', ')), true);
     // a preset picked with its mods: the performance mods this profile lacks, installed now
     const wasMods = partOn(current.perfPreset, current.perfOff, 'mods');
     if (!wasMods && partOn(updated.perfPreset, updated.perfOff, 'mods') && updated.loader !== 'vanilla') void installPresetMods(updated.id);
@@ -3589,6 +3595,8 @@ function goToMod(filename: string) {
   card.classList.add('flash');
 }
 
+const packsShared = (profileId: string) => !!store.profiles.find((p) => p.id === profileId)?.sharedPacks;
+
 /** Removed files wait in the profile while the notification offers "Cofnij", then go to the system trash. */
 async function removeWithUndo(profileId: string, items: InstalledItem[], message: string): Promise<boolean> {
   const res: { id: string; removed: number } | undefined = await guard(() => api.binContent(profileId, items.map((i) => ({ type: i.type, filename: i.filename }))));
@@ -3667,7 +3675,10 @@ async function removeItems(items: InstalledItem[]): Promise<boolean> {
     choice = answer;
   } else {
     const question = items.length === 1 ? t('Usunąć {0}?', names[0]) : t('Usunąć zaznaczone ({0})?', items.length);
-    const detail = t('Pliki trafią do kosza systemowego. Zaraz po usunięciu możesz to cofnąć.');
+    const detail = [
+      ...(items.some((i) => i.type === 'resourcepack') && packsShared(profileId) ? [t('To wspólna paczka: zniknie ze wszystkich profili ze wspólnym folderem paczek zasobów.')] : []),
+      t('Pliki trafią do kosza systemowego. Zaraz po usunięciu możesz to cofnąć.'),
+    ].join(' ');
     if (!(await ask(question, t('Usuń'), { danger: true, okIcon: 'fa-trash-can', detail }))) return false;
   }
   const plan = planChange(nodes, 'remove', mods, choice);
@@ -3775,6 +3786,9 @@ function renderContent() {
     const muted = animate ? 'muted appear' : 'muted';
     if (!forType.length) list.append(el('p', { className: muted, textContent: 'Nic tu jeszcze nie ma.' }));
     else if (!shown.length) list.append(el('p', { className: muted, textContent: t('Nic nie pasuje do „{0}”.', query.trim()) }));
+    if (contentType === 'resourcepack' && packsShared(contentProfileId())) {
+      list.prepend(el('p', { className: muted, textContent: t('Wspólny folder: instalowanie, wyłączanie i usuwanie paczek działa we wszystkich profilach z tą opcją.') }));
+    }
     $('#content-more').classList.add('hidden');
     renderSelectBar();
     return;

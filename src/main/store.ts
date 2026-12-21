@@ -46,6 +46,8 @@ export interface Profile {
   iconVersion: number;
   /** Share options.txt, servers.dat and hotbar.nbt with the other synced profiles. */
   syncOptions: boolean;
+  /** Resource packs from the folder shared by the profiles with this on (sharedPacks.ts); missing = the profile's own. */
+  sharedPacks?: boolean;
   /** SlashClient HUD in game (Fabric profiles on supported versions). */
   hud: boolean;
   /** Total time spent in game with this profile. */

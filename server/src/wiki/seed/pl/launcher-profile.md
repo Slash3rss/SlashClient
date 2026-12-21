@@ -36,6 +36,7 @@ Przycisk **Nowy profil** otwiera krótki kreator w trzech krokach: **Gra**, **Wy
 | **Mod SlashClient** | włącza SlashClient HUD w grze (profile Fabric na wspieranych wersjach) |
 | **Kopiuj kod HUD / Wklej kod HUD** | przenosi układ HUD między profilami albo do znajomego |
 | **Wspólne ustawienia gry z innymi profilami** | grafika, dźwięk, sterowanie i lista serwerów wspólne dla profili z tą opcją |
+| **Wspólny folder paczek zasobów** | te same paczki zasobów we wszystkich profilach z tą opcją; które są włączone, wybierasz w każdym profilu osobno. Po wyłączeniu wracają własne paczki profilu |
 | **Pamięć RAM** | ile pamięci dostaje gra; **Ustaw zalecane** dobiera ilość do modów i komputera |
 | **Szerokość / Wysokość okna** | rozmiar okna gry |
 | **Folder gry** | puste = osobny folder profilu |

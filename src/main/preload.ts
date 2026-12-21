@@ -13,6 +13,7 @@ const api = {
   saveSettings: (s: unknown) => invoke('settings:save', s),
   newProfile: () => invoke('profile:new'),
   saveProfile: (p: unknown) => invoke('profile:save', p),
+  sharePacks: (id: string, gameDir: string) => invoke('profile:sharePacks', id, gameDir),
   deleteProfile: (id: string, trashFiles = false) => invoke('profile:delete', id, trashFiles),
   renameProfile: (id: string, name: string) => invoke('profile:rename', id, name),
   moveProfile: (id: string, delta: number) => invoke('profile:move', id, delta),
