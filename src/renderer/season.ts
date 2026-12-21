@@ -259,8 +259,8 @@ export function initSeason(deps: SeasonDeps) {
       x.filter = 'hue-rotate(-95deg) saturate(1.2)';
       x.drawImage(img, 0, 0, size, size);
       x.filter = 'none';
-      // whole inside the picture, so no part of it is cut off at the icon's edge
-      santaHat(x, size * 0.29, size * 0.31, size * 0.3);
+      // sitting slanted on the tile's top left corner, whole inside the picture so nothing is cut off
+      santaHat(x, size * 0.25, size * 0.25, size * 0.28);
     } else if (season === 'newyear') {
       // New Year: the usual night-blue logo with a golden sparkle in its corner
       x.drawImage(img, 0, 0, size, size);
@@ -318,12 +318,13 @@ export function initSeason(deps: SeasonDeps) {
     deps.setWindowIcon?.(url ?? null);
   }
 
-  /** A Santa hat `w` wide, its brim's middle at (cx, cy), tilted a little to the left, its tip falling over to the right with the pompom there. */
+  /** A Santa hat `w` wide, its brim's middle at (cx, cy), slanted over a top left corner, its tip falling over to the left with the pompom there. */
   function santaHat(x: CanvasRenderingContext2D, cx: number, cy: number, w: number) {
     x.save();
     x.translate(cx, cy);
-    x.rotate(-0.3);
-    // the red cap rising from the brim and falling over to the right
+    x.rotate(-0.7);
+    // drawn mirrored: the red cap rising from the brim and falling over to the left
+    x.scale(-1, 1);
     const red = x.createLinearGradient(0, -w * 0.8, 0, 0);
     red.addColorStop(0, '#ef4444');
     red.addColorStop(1, '#b91c1c');
