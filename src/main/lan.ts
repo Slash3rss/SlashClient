@@ -16,7 +16,15 @@ interface Options {
   token: () => string | undefined;
   /** A message on the launcher's /v1/ws connection (to say the world is open or closed). */
   send: (message: Record<string, unknown>) => void;
+  /** The server did not let this game into a friend's world: why ('refused', 'full', 'not_open', …). */
+  failed?: (reason: string) => void;
 }
+
+/** What the game says about its open world (HUD 0.9.89+), for the friends who may join it. */
+export interface LanWorld { name: string; players: number; max: number; version?: string }
+
+/** The reasons a join ends with before it starts; anything else is only a lost connection. */
+const REFUSALS = new Set(['refused', 'full', 'not_open', 'no_answer', 'too_many', 'daily_limit']);
 
 /** A socket's chunk as a WebSocket frame. */
 const bytes = (chunk: Buffer) => new Uint8Array(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer);
@@ -26,6 +34,9 @@ const HIGH_WATER = 4 << 20;
 
 export class LanTunnels {
   private hostPort?: number;
+  private world?: LanWorld;
+  /** The profile whose game opened it. */
+  private hostGame?: string;
   private proxies = new Map<string, net.Server>();
 
   private readonly opts: Options;
@@ -41,16 +52,28 @@ export class LanTunnels {
 
   // ---------- hosting ----------
 
-  /** The game opened its world to LAN on `port`, or closed it (undefined). */
-  setHost(port: number | undefined) {
-    if (port === this.hostPort) return;
+  /** The game opened its world to LAN on `port` (or its players changed), or closed it (undefined). */
+  setHost(port: number | undefined, world?: LanWorld, game?: string) {
+    if (port === this.hostPort && JSON.stringify(world) === JSON.stringify(this.world)) return;
     this.hostPort = port;
-    this.opts.send({ type: 'lan', open: port !== undefined });
+    this.world = world;
+    this.hostGame = game;
+    this.say();
+  }
+
+  /** That game ended: its world too, also while another game of this launcher runs. */
+  gameEnded(game: string) {
+    if (this.hostPort !== undefined && this.hostGame === game) this.setHost(undefined);
+  }
+
+  private say() {
+    const open = this.hostPort !== undefined;
+    this.opts.send({ type: 'lan', open, ...(open && this.world ? { world: { ...this.world, port: this.hostPort } } : {}) });
   }
 
   /** After reconnecting to the server: it forgot, so say again. */
   resend() {
-    if (this.hostPort !== undefined) this.opts.send({ type: 'lan', open: true });
+    if (this.hostPort !== undefined) this.say();
   }
 
   hosting(): number | undefined {
@@ -133,7 +156,10 @@ export class LanTunnels {
       }
       game.write(Buffer.from(e.data as ArrayBuffer));
     });
-    ws.addEventListener('close', end);
+    ws.addEventListener('close', (e) => {
+      if (!paired && first.type === 'join' && REFUSALS.has(e.reason)) this.opts.failed?.(e.reason);
+      end();
+    });
     ws.addEventListener('error', end);
   }
 }

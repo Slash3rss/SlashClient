@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { LanWorld } from './lan';
 import { cleanDetail, cleanValues } from './serverStatus';
 import { fileErrorText } from '../shared/fileErrors';
 import { t } from '../shared/i18n';
@@ -23,8 +24,8 @@ export interface BridgeOptions {
   copyImage?: (file: string) => Promise<void>;
   /** The launcher's accounts, without tokens; `current` is the one the game plays as. */
   accounts?: () => { id: string; name: string; type: string; current: boolean }[];
-  /** The game opened its world to LAN on this port, or closed it (undefined): friends may join. */
-  lanHost?: (port: number | undefined) => void;
+  /** The game opened its world to LAN on this port, or closed it (undefined): friends may join. `world`: what it says about it (HUD 0.9.89+). */
+  lanHost?: (port: number | undefined, world?: LanWorld, game?: string) => void;
   /** A port on this computer that leads into a friend's LAN world. */
   lanJoin?: (host: string) => Promise<number>;
   /**
@@ -99,6 +100,10 @@ const ALLOWED: [string, RegExp][] = [
   ['POST', /^\/v1\/mc\/position$/],
   ['GET', /^\/v1\/me\/position-sharing$/],
   ['POST', /^\/v1\/me\/position-sharing$/],
+  // who may join the player's world open to LAN, and the answer to a friend who asked
+  ['GET', /^\/v1\/me\/lan-rules$/],
+  ['POST', /^\/v1\/me\/lan-rules$/],
+  ['POST', /^\/v1\/me\/lan-answer$/],
   // a spray on a block, for players there with SlashClient
   ['POST', /^\/v1\/mc\/spray$/],
   // the SkyUp fish atlas, for the admin panel only (in parts under the size limit)
@@ -153,6 +158,8 @@ const POSITION_MODES = new Set(['off', 'all', 'some']);
 const FORWARDED = new Set(['message', 'presence', 'friends', 'typing', 'read', 'state', 'join', 'emote', 'achievement', 'party',
   // someone in sight changed what they wear: the HUD shows it at once instead of at its next lookup
   'cosmetics',
+  // worlds open to LAN: the player's own (joined from another game), a friend asking to join, and why a join failed
+  'lan-own', 'lan-ask', 'lan-failed',
   // someone there sprayed on a block: the HUD draws it
   'spray',
   // group and clan chats
@@ -330,10 +337,11 @@ export class GameBridge {
 
     // a world opened to LAN, for friends: the game says its port; joining one gets a local port
     if (method === 'POST' && url === '/lan/host') {
-      const { port } = ((await this.body(req)) ?? {}) as { port?: unknown };
+      const { port, name, players, max, version } = ((await this.body(req)) ?? {}) as { port?: unknown; name?: unknown; version?: unknown; players?: unknown; max?: unknown };
       const valid = typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536;
       if (!this.opts.lanHost || (port !== null && !valid)) return this.send(res, 400, { error: 'bad_request' });
-      this.opts.lanHost(valid ? port : undefined);
+      const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0);
+      this.opts.lanHost(valid ? port : undefined, valid && typeof name === 'string' ? { name: name.slice(0, 64), players: count(players), max: count(max), ...(typeof version === 'string' ? { version: version.slice(0, 32) } : {}) } : undefined, gameOf(req));
       return this.send(res, 200, { ok: true });
     }
     if (method === 'POST' && url === '/lan/join') {

@@ -2485,6 +2485,7 @@ async function startGame(profileId: string, accountId: string, server: string | 
     games.delete(profile.id);
     clipConverter.unwatch(clipsDir, autoWebm() ? clipsSince() : Infinity);
     // the game is gone: its LAN world too, and the ports into friends' worlds
+    lan.gameEnded(profile.id);
     if (!games.size) lan.stop();
     // an update waiting for the game: installed once what follows the game (settings, the session) is written
     installAfterLastGame();
@@ -2731,6 +2732,8 @@ const lan = new LanTunnels({
   url: () => store.settings.socialUrl,
   token: () => socialToken(),
   send: (message) => social.send(message),
+  // the game says why it did not get in (its own screen only says the connection was lost)
+  failed: (reason) => bridge.push({ type: 'lan-failed', reason }),
 });
 
 /** The account of the last game started (it can change from the game's menu); older games' sessions follow it. */
@@ -2835,7 +2838,7 @@ const bridge = new GameBridge({
   accounts: () => store.accounts.map((a) => ({ id: a.id, name: a.name, type: a.type, current: a.id === gameAccountId })),
   // the game renews its own Minecraft token before it runs out (about a day), with no restart
   session: (force, uuid) => gameSession(force, uuid),
-  lanHost: (port) => lan.setHost(port),
+  lanHost: (port, world, game) => lan.setHost(port, world, game),
   lanJoin: (host) => lan.join(host),
   // switching accounts in the game's menu: the game gets this one account's session, nothing else, and only once the player says yes here
   useAccount: async (id, gameId) => {
