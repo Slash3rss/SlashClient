@@ -13,7 +13,8 @@ import java.util.List;
  * named, the first one blue, and below them a row of icon buttons whose names show on hover.
  */
 public abstract class MenuScreen extends Screen {
-	protected record Hit(int x, int y, int w, int h, Runnable action) {}
+	/** A clickable place; `icon` is its icon's name, for the tests to find it by. */
+	protected record Hit(int x, int y, int w, int h, String icon, Runnable action) {}
 
 	/** A button: its name, one of the launcher's icons, what it does; `danger` draws it red. */
 	/** A named button; `beside` shares its row, half each (Options and World Options). */
@@ -52,6 +53,12 @@ public abstract class MenuScreen extends Screen {
 	/** Height of a panel with `items` named buttons and the icon row. */
 	protected int panelHeight(int items) {
 		return 10 + items * (rowHeight() + rowGap()) - rowGap() + 10 + 8 + 22 + 10;
+	}
+
+	/** For the test: the middle of the button with this icon; null when there is none. */
+	public double[] buttonForTest(String icon) {
+		for (Hit h : hits) if (h.icon().equals(icon)) return new double[] { h.x() + h.w() / 2.0, h.y() + h.h() / 2.0 };
+		return null;
 	}
 
 	/** Starts a frame: no clickable places or tooltip from the last one. */
@@ -111,7 +118,7 @@ public abstract class MenuScreen extends Screen {
 		int left = x + (w - (10 + 7 + Ui.slidingWidth(text, w - 40))) / 2;
 		Ui.icon(g, icon, left, y + (h - 10) / 2, 10, primary ? 0xFFFFFFFF : danger ? 0xFFF87171 : Ui.blend(Ui.MUTED, Season.accentLight(), t));
 		Ui.sliding(g, "nav:" + icon, text, left + 17, y + (h - 8) / 2, w - 40, color);
-		hits.add(new Hit(x, y, w, h, action));
+		hits.add(new Hit(x, y, w, h, icon, action));
 	}
 
 	/** A square-ish button with just an icon; its name is the tooltip. */
@@ -122,7 +129,7 @@ public abstract class MenuScreen extends Screen {
 		Ui.roundOutline(g, x, y, w, h, 5, Ui.blend(Ui.BORDER, danger ? 0x88EF4444 : 0x88000000 | (Season.accent() & 0xFFFFFF), t));
 		int color = danger ? Ui.blend(0xFFF87171, 0xFFFCA5A5, t) : Ui.blend(Ui.MUTED, Season.accentLight(), t);
 		Ui.icon(g, icon, x + (w - 10) / 2, y + (h - 10) / 2, 10, color);
-		hits.add(new Hit(x, y, w, h, action));
+		hits.add(new Hit(x, y, w, h, icon, action));
 	}
 
 	/** The hovered icon's name in a small dark label above it, kept inside the screen. */

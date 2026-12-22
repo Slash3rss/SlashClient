@@ -74,7 +74,7 @@ public class SlashPauseScreen extends MenuScreen {
 	}
 
 	private List<Nav> tools() {
-		return List.of(
+		return ModList.with(List.of(
 			new Nav(Ui.tr("gui.advancements"), "m-advancements", () -> {
 				//#if MC >= 1.20.5
 				if (minecraft.player != null) minecraft.setScreenAndShow(new AdvancementsScreen(minecraft.player.connection.getAdvancements(), this));
@@ -90,7 +90,7 @@ public class SlashPauseScreen extends MenuScreen {
 				SlashHud.config.customPause = false;
 				SlashHud.config.save();
 				minecraft.setScreenAndShow(new PauseScreen(true));
-			}));
+			})), 3, this);
 	}
 
 	/** Leaving the world or server, exactly as the game's own pause menu does it. */

@@ -47,7 +47,7 @@ public class SlashTitleScreen extends MenuScreen {
 
 	/** Less used things: icons only, their names show on hover. Quitting is the last, in red. */
 	private List<Nav> tools() {
-		return List.of(
+		return ModList.with(List.of(
 			new Nav(Ui.tr("slashclient-hud.accounts.switch"), "m-accounts", () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.account.AccountsScreen(this))),
 			new Nav(Ui.tr("menu.online"), "cloud", () -> minecraft.setScreenAndShow(new RealmsMainScreen(this))),
 			new Nav(Ui.tr("options.language"), "language", () -> minecraft.setScreenAndShow(new LanguageSelectScreen(this, minecraft.options, minecraft.getLanguageManager()))),
@@ -56,7 +56,7 @@ public class SlashTitleScreen extends MenuScreen {
 				SlashHud.config.save();
 				minecraft.setScreenAndShow(new TitleScreen());
 			}),
-			new Nav(Ui.tr("menu.quit"), "power", minecraft::stop, true));
+			new Nav(Ui.tr("menu.quit"), "power", minecraft::stop, true)), 3, this);
 	}
 
 	//#if MC >= 1.20.2
@@ -128,7 +128,7 @@ public class SlashTitleScreen extends MenuScreen {
 			int bx = Math.max(px + pw + 8, Math.min(width - bw - 4, fx + fw / 2 - bw / 2));
 			int by = py + fh + gap;
 			Ui.button(g, "menu:cosmetics", bx, by, bw, bh, "m-appearance", label, false, mx, my);
-			hits.add(new Hit(bx, by, bw, bh, () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen(this))));
+			hits.add(new Hit(bx, by, bw, bh, "m-appearance", () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen(this))));
 		}
 		drawTooltip(g);
 	}

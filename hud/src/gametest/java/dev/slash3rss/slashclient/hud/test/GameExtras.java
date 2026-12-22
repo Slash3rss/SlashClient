@@ -146,6 +146,7 @@ public class GameExtras implements FabricClientGameTest {
 			context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashPauseScreen::new);
 			context.waitTicks(10);
 			context.takeScreenshot("extras-pause-menu");
+			modsButton(context, "pause");
 			context.setScreen(() -> null);
 			// the menu paused the world: it runs again before the world is closed (closing it as it wakes hung the game)
 			context.waitTicks(20);
@@ -169,6 +170,57 @@ public class GameExtras implements FabricClientGameTest {
 		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
 		context.waitTicks(10);
 		context.takeScreenshot("extras-switched-account");
+		modsButton(context, "main");
 		context.runOnClient(mc -> TestHooks.vanillaMenu());
+	}
+
+	/** Stands in for Mod Menu (called by name, as the real one). */
+	public static final class FakeModMenu {
+		public static net.minecraft.client.gui.screens.Screen createModsScreen(net.minecraft.client.gui.screens.Screen previous) {
+			return new ModsStandIn(previous);
+		}
+	}
+
+	private static final class ModsStandIn extends net.minecraft.client.gui.screens.Screen {
+		final net.minecraft.client.gui.screens.Screen previous;
+
+		ModsStandIn(net.minecraft.client.gui.screens.Screen previous) {
+			super(net.minecraft.network.chat.Component.literal("Mods"));
+			this.previous = previous;
+		}
+	}
+
+	/** The menu on screen has "Mods" only with Mod Menu there; it opens the list, which leads back to the menu. */
+	private static void modsButton(ClientGameTestContext context, String menu) {
+		boolean real = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("modmenu");
+		if (!real) {
+			if (context.computeOnClient(mc -> modsAt(mc)) != null) throw new AssertionError("\"Mods\" in the " + menu + " menu without Mod Menu");
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.ModList.useForTest(FakeModMenu.class.getName()));
+			context.waitTicks(3);
+		}
+		try {
+			double[] at = context.computeOnClient(mc -> modsAt(mc));
+			if (at == null) throw new AssertionError("No \"Mods\" in the " + menu + " menu");
+			context.takeScreenshot("extras-mods-" + menu);
+			var before = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
+			context.runOnClient(mc -> TestHooks.mouse("press", at));
+			context.waitTicks(5);
+			var opened = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
+			context.takeScreenshot("extras-mods-" + menu + "-list");
+			if (real ? !opened.getClass().getName().startsWith("com.terraformersmc.modmenu.") : !(opened instanceof ModsStandIn list && list.previous == before))
+				throw new AssertionError("\"Mods\" in the " + menu + " menu opened " + opened);
+			if (real) {
+				context.runOnClient(mc -> opened.onClose());
+				context.waitTicks(3);
+				if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc)) != before) throw new AssertionError("Mod Menu did not lead back to the " + menu + " menu");
+			}
+			context.setScreen(() -> before);
+		} finally {
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.ModList.useForTest(null));
+		}
+	}
+
+	private static double[] modsAt(net.minecraft.client.Minecraft mc) {
+		return ((dev.slash3rss.slashclient.hud.ui.MenuScreen) dev.slash3rss.slashclient.hud.Compat.screen(mc)).buttonForTest("plug");
 	}
 }
