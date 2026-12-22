@@ -54,7 +54,7 @@ public final class SlashLoading {
 	public static boolean frozenForTest;
 	public static Float progressForTest;
 	public static String worldForTest;
-	/** Which of the loading screens were drawn in our look (kind and step), while a test listens. */
+	/** Which of the loading screens were drawn in our look (kind, step and the server or world it is about), while a test listens. */
 	public static final Set<String> drawnForTest = ConcurrentHashMap.newKeySet();
 	public static volatile boolean recordForTest;
 	/** Where our Cancel button was drawn last (x, y, w, h in GUI pixels), or null. */
@@ -240,7 +240,7 @@ public final class SlashLoading {
 		return null;
 	}
 
-	private static Subject subject(Minecraft mc, State st) {
+	private static Subject subject(Minecraft mc, State st, Screen screen) {
 		if (worldForTest != null) return new Subject(Ui.bold(worldForTest), Ui.tr("slashclient-hud.loading.singleplayer"), null, null, null, null, "world");
 		var local = mc.getSingleplayerServer();
 		if (local != null) {
@@ -249,8 +249,8 @@ public final class SlashLoading {
 			String id = root.getFileName() == null ? name : root.getFileName().toString();
 			return new Subject(Ui.bold(name), Ui.tr("slashclient-hud.loading.singleplayer"), null, "w:" + id, null, local.getWorldPath(LevelResource.ICON_FILE), "world");
 		}
-		ServerData server = st.kind().equals("connect") || st.kind().equals("pack") || st.kind().equals("apply") || mc.getCurrentServer() == null ? joining : mc.getCurrentServer();
-		if (server == null) server = mc.getCurrentServer();
+		// the last join tried counts only while joining: after a failed one, making a world is not about that server
+		ServerData server = screen instanceof ConnectScreen && joining != null ? joining : mc.getCurrentServer();
 		if (server != null) {
 			String address = server.ip != null && !server.ip.isEmpty() ? server.ip : joiningAddress;
 			if (mc.options.hideServerAddress) address = null;
@@ -337,7 +337,6 @@ public final class SlashLoading {
 		}
 		long dt = Math.min(200, Math.max(0, now - lastFrame));
 		lastFrame = now;
-		if (recordForTest) drawnForTest.add(st.kind() + ": " + st.stage().getString());
 
 		float target = progressForTest != null ? progressForTest : st.progress();
 		if (screen != lastScreen || target < 0 || still || frozenForTest || target < shown) shown = Math.max(0, target);
@@ -368,7 +367,8 @@ public final class SlashLoading {
 		g.fillGradient(0, h / 2, w, h, 0x00000000, 0x70000000);
 		Season.sky(g, w, h, anim, still);
 
-		Subject subject = subject(mc, st);
+		Subject subject = subject(mc, st, screen);
+		if (recordForTest) drawnForTest.add(st.kind() + ": " + st.stage().getString() + (subject == null ? "" : " @ " + subject.name().getString()));
 		Button cancel = st.cancel();
 		var cfg = SlashHud.config;
 		List<Component> tips = cfg.loadingTips && h >= 200 ? LoadingTips.current() : List.of();

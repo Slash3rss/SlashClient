@@ -144,6 +144,18 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		addWidget(search);
 	}
 
+	/**
+	 * Shown (again): nothing is held. A double click joins while the button is still down, so its release went
+	 * to the connecting screen; back from a failed join the server would hang on the mouse and change its place.
+	 */
+	@Override
+	public void added() {
+		super.added();
+		dragging = pressed = null;
+		bar.release();
+		setDragging(false);
+	}
+
 	// ---------- the servers ----------
 
 	private enum Status { PINGING, UNREACHABLE, INCOMPATIBLE, ONLINE }

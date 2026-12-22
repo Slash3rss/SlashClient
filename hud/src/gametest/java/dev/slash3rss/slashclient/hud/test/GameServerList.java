@@ -266,6 +266,26 @@ public class GameServerList implements FabricClientGameTest {
 		drag(context, "SkyUp.pl", 2 * 39, null);
 		if (!context.computeOnClient(mc -> saved().get(0)).equals("SkyUp.pl")) throw new AssertionError("The pinned server was dragged");
 
+		// left with the button down (a double click joins), let go on the other screen: back on the list nothing hangs on the mouse
+		context.runOnClient(mc -> screen().scrollToForTest(grabbed));
+		context.waitTicks(2);
+		List<String> kept = context.computeOnClient(mc -> saved());
+		SlashServerScreen list = context.computeOnClient(mc -> screen());
+		context.getInput().setCursorPos(427, 2 * context.computeOnClient(mc -> screen().cardYForTest(grabbed)));
+		context.waitTick();
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTick();
+		context.setScreen(TitleScreen::new);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTick();
+		context.setScreen(() -> list);
+		context.waitTick();
+		context.getInput().moveCursor(0, 2 * 39);
+		context.waitTicks(3);
+		if (context.computeOnClient(mc -> screen().draggingForTest())) throw new AssertionError("Back on the list, " + grabbed + " hangs on the mouse");
+		if (!context.computeOnClient(mc -> saved()).equals(kept)) throw new AssertionError("The order changed after coming back: " + kept + " → " + context.computeOnClient(mc -> saved()));
+		context.getInput().setCursorPos(10, 10);
+
 		// deleting asks first: Esc keeps it, Enter deletes it
 		context.runOnClient(mc -> screen().selectForTest("Delta"));
 		context.getInput().pressKey(InputConstants.KEY_DELETE);

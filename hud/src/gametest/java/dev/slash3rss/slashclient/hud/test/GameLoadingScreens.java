@@ -228,6 +228,17 @@ public class GameLoadingScreens implements FabricClientGameTest {
 			clickCancel(context);
 			context.waitFor(mc -> !(Compat.screen(mc) instanceof ConnectScreen), 100);
 
+			// a world made after that join: its loading does not show the server
+			if (!context.computeOnClient(mc -> SlashLoading.drawnForTest.stream().anyMatch(d -> d.startsWith("connect:") && d.endsWith("@ Testowy serwer"))))
+				throw new AssertionError("The join does not name its server: " + SlashLoading.drawnForTest);
+			context.runOnClient(mc -> SlashLoading.drawnForTest.clear());
+			context.setScreen(() -> new GenericMessageScreen(Component.translatable("createWorld.preparing")));
+			context.waitTicks(4);
+			context.takeScreenshot("loading-world-after-join");
+			List<String> after = context.computeOnClient(mc -> new ArrayList<>(SlashLoading.drawnForTest));
+			if (after.isEmpty() || after.stream().anyMatch(d -> d.contains("Testowy serwer")))
+				throw new AssertionError("Making a world after a join shows: " + after);
+
 			// switched off: the game's own screen, its button where the game puts it, nothing of ours
 			context.runOnClient(mc -> {
 				SlashHud.config.customLoading = false;
