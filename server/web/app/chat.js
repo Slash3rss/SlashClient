@@ -22,7 +22,9 @@ const readPaths = {
   group: (c) => `/v1/groups/${c.id}/read`,
   community: (c) => `/v1/communities/${c.id}/channels/${c.channel}/read`,
 };
-const open = (m) => (chat.kind === 'dm' ? openDirect(m) : chat.kind === 'group' ? openGroup(m) : m);
+/** A message of the conversation `c`, opened. It takes a moment: afterwards the player may already be in another one. */
+const open = async (m, c) => (c.kind === 'dm' ? openDirect(m) : c.kind === 'group' ? openGroup(m) : m);
+const openAll = (messages, c) => Promise.all(messages.map((m) => open(m, c)));
 
 /**
  * Opens a conversation in `root`. `info`: { title, subtitle, avatar, me, people (id → person),
@@ -64,18 +66,50 @@ export async function openChat(root, kind, id, channel, info) {
       info.typing?.();
     }
   });
+  const c = chat;
   list.append(el('p', { class: 'muted center small', textContent: t('Wczytywanie…') }));
-  const res = await guard(() => api('GET', `${paths[kind](chat)}?limit=40`));
-  if (!res || chat?.list !== list) return;
+  const res = await guard(() => api('GET', `${paths[kind](c)}?limit=40`));
+  if (!res || chat !== c) return;
   chat.editWindowMs = res.editWindowMs ?? 0;
   if (kind === 'community' && res.canPost === false) {
     form.replaceChildren(el('p', { class: 'muted small center', textContent: t('Na tym kanale nie możesz pisać.') }));
   }
-  chat.messages = await Promise.all(res.messages.map(open));
+  const page = await openAll(res.messages, c);
+  if (chat !== c) return;
+  putPage(c, page);
   more.classList.toggle('hidden', res.messages.length < 40);
   render(true);
   markRead();
 }
+
+/** The newest page over what is already shown (a live message may have come first), in the order they were sent. */
+function putPage(c, page) {
+  const fresh = new Set(page.map((m) => m.id));
+  c.messages = [...c.messages.filter((m) => !fresh.has(m.id)), ...page].sort((a, b) => a.id - b.id);
+}
+
+/** Connected again: what came to the open conversation meanwhile (the server does not repeat live events). */
+export async function catchUp() {
+  const c = chat;
+  if (!c) return;
+  const res = await api('GET', `${paths[c.kind](c)}?limit=40`).catch(() => undefined);
+  if (!res || chat !== c) return;
+  const page = await openAll(res.messages, c);
+  if (chat !== c) return;
+  // more came than one page holds: what was shown before goes, so that no gap is left between (it can be loaded again)
+  const last = c.messages.at(-1);
+  if (last && page.length === 40 && page[0].id > last.id) {
+    c.messages = [];
+    c.more.classList.remove('hidden');
+  }
+  putPage(c, page);
+  const scroll = c.list.parentElement;
+  render(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120);
+  markRead();
+}
+
+// messages that came while the app was in the background are read once the player is back
+document.addEventListener('visibilitychange', () => chat?.unread && markRead());
 
 export function closeChat() {
   chat = undefined;
@@ -92,7 +126,9 @@ async function older() {
     if (!res || chat !== c) return;
     const scroll = c.list.parentElement;
     const from = scroll.scrollHeight - scroll.scrollTop;
-    c.messages = [...(await Promise.all(res.messages.map(open))), ...c.messages];
+    const page = await openAll(res.messages, c);
+    if (chat !== c) return;
+    putPage(c, page);
     c.more.classList.toggle('hidden', res.messages.length < 40);
     render(false);
     scroll.scrollTop = scroll.scrollHeight - from;
@@ -102,8 +138,10 @@ async function older() {
 }
 
 function markRead() {
-  if (!chat || document.visibilityState !== 'visible') return;
   const c = chat;
+  if (!c) return;
+  c.unread = document.visibilityState !== 'visible';
+  if (c.unread) return;
   void api('POST', readPaths[c.kind](c)).catch(() => {});
   c.info.onRead?.();
 }
@@ -129,9 +167,10 @@ async function post(text) {
   try {
     const body = c.kind === 'dm' ? await sealDirect(c.id, text) : c.kind === 'group' ? await sealGroup(c.id, text) : text;
     const res = await api('POST', paths[c.kind](c), { text: body });
+    const mine = c.kind === 'community' ? res.message : { ...(await open(res.message, c)), text };
     if (chat !== c) return true;
     // the live event may have come first
-    if (!c.messages.some((m) => m.id === res.message.id)) c.messages.push(c.kind === 'community' ? res.message : { ...(await open(res.message)), text });
+    if (!c.messages.some((m) => m.id === mine.id)) c.messages.push(mine);
     render(true);
     return true;
   } catch (err) {
@@ -148,7 +187,10 @@ export async function onEvent(e) {
   const m = e.message;
   if (c.kind === 'dm' && (e.type === 'message' || e.type === 'message-edit' || e.type === 'message-delete')) {
     if (m.from !== c.id && m.to !== c.id) return false;
-    upsert(await open(m));
+    const opened = await open(m, c);
+    // another conversation is open by now
+    if (chat !== c) return onEvent(e);
+    upsert(opened, e.type === 'message');
     if (e.type === 'message' && m.from === c.id) {
       c.typing.textContent = '';
       markRead();
@@ -169,23 +211,26 @@ export async function onEvent(e) {
     return true;
   }
   if (c.kind === 'group' && e.type?.startsWith('group-message') && m?.group === c.id) {
-    upsert(await open(m));
+    const opened = await open(m, c);
+    if (chat !== c) return onEvent(e);
+    upsert(opened, e.type === 'group-message');
     if (e.type === 'group-message' && m.from !== c.info.me) markRead();
     return true;
   }
   if (c.kind === 'community' && e.type?.startsWith('community-message') && m?.channel === c.channel) {
-    upsert(m);
+    upsert(m, e.type === 'community-message');
     if (e.type === 'community-message' && m.from !== c.info.me) markRead();
     return true;
   }
   return false;
 }
 
-function upsert(m) {
-  if (!chat) return;
+/** A message put into the open conversation; an edit or a deletion of one not loaded here (`fresh` false) changes nothing. */
+function upsert(m, fresh) {
   const i = chat.messages.findIndex((x) => x.id === m.id);
   if (i >= 0) chat.messages[i] = { ...chat.messages[i], ...m, ...(m.deleted ? { text: '' } : {}) };
-  else chat.messages.push(m);
+  else if (fresh) chat.messages.push(m);
+  else return;
   const scroll = chat.list.parentElement;
   const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120;
   render(atBottom || m.from === chat.info.me);

@@ -8,6 +8,9 @@ import { t } from './i18n.js';
 
 let own;
 let me = '';
+let removed = false;
+/** The player removed this phone from their devices, so the server no longer takes its key. */
+export const keyRemoved = () => removed;
 const userKeys = new Map();
 const groupKeys = new Map();
 /** Opened pictures' keys, by the picture's id. */
@@ -64,12 +67,36 @@ export async function startKeys(userId) {
   groupKeys.clear();
   wraps.clear();
   wrapsAfter = 0;
-  own = await idbGet(`chat:${userId}`).catch(() => undefined);
-  // (a key kept without its private part is no key)
-  if (!own?.privateKey) own = await keepNewKey(`chat:${userId}`);
+  const slot = `chat:${userId}`;
+  try {
+    own = await idbGet(slot).catch(() => idbGet(slot));
+    // (a key kept without its private part is no key)
+    if (!own?.privateKey) own = await keepNewKey(slot);
+  } catch (err) {
+    // the storage does not answer now: a key for this start only. The kept one may be fine, and written over it would take the history with it
+    console.error('klucz czatu:', err);
+    own = await newDeviceKey(false);
+  }
   // every start: the server keeps each member's most recent devices, this one among them
-  await api('POST', '/v1/keys', { device: own.device, pub: own.publicKey, name: deviceName() }).catch((err) => console.error('klucz czatu:', err));
+  removed = false;
+  await publishKey().catch((err) => {
+    removed = err.code === 'device_revoked';
+    console.error('klucz czatu:', err);
+  });
   await wrapsChanged();
+}
+
+const publishKey = () => api('POST', '/v1/keys', { device: own.device, pub: own.publicKey, name: deviceName() });
+
+/** A new key in place of the removed one (the player asked for it). */
+export async function renewKey() {
+  own = await keepNewKey(`chat:${me}`);
+  await publishKey();
+  removed = false;
+  wraps.clear();
+  wrapsAfter = 0;
+  userKeys.clear();
+  groupKeys.clear();
 }
 
 /** A friend's (or our own) devices changed: asked again next time. */

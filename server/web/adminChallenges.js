@@ -2,7 +2,7 @@
 // a player gets a day and a week, the bonus for finishing all of them, the pool (switch each on and
 // off, its target, reward and weight, new ones from a metric the server counts itself) and how many
 // players got and finished each. The server checks everything again; this only asks.
-import { $, confirmModal, el, fmtDate, guard, icon, api, toast } from './common.js';
+import { $, changedFrom, confirmModal, el, fmtDate, guard, icon, api, toast } from './common.js';
 import { sparks } from './sparks.js';
 
 let data;
@@ -34,6 +34,11 @@ function settingsCard() {
   const dailyBonus = num(s.dailyBonus, 10000);
   const weeklyBonus = num(s.weeklyBonus, 10000);
   const field = (label, input, hint) => el('label', { class: 'field' }, el('span', { textContent: label }), input, hint ? el('small', { class: 'muted', textContent: hint }) : '');
+  const read = () => ({
+    'challenges.enabled': enabled.checked, 'challenges.daily': Number(daily.value), 'challenges.weekly': Number(weekly.value),
+    'challenges.dailyBonus': Number(dailyBonus.value), 'challenges.weeklyBonus': Number(weeklyBonus.value),
+  });
+  const first = read();
   const save = async (e) => {
     e.preventDefault();
     if (s.enabled && !enabled.checked) {
@@ -47,12 +52,11 @@ function settingsCard() {
         ok: 'Zapisz', okIcon: 'fa-solid fa-floppy-disk', icon: 'fa-solid fa-floppy-disk',
       })) return;
     }
-    const res = await guard(() => api('POST', '/v1/admin/settings', { values: {
-      'challenges.enabled': enabled.checked, 'challenges.daily': Number(daily.value), 'challenges.weekly': Number(weekly.value),
-      'challenges.dailyBonus': Number(dailyBonus.value), 'challenges.weeklyBonus': Number(weeklyBonus.value),
-    } }));
+    const values = changedFrom(first, read());
+    if (!Object.keys(values).length) return toast('Bez zmian.');
+    const res = await guard(() => api('POST', '/v1/admin/settings', { values }));
     if (!res) return;
-    toast(res.changed?.length ? 'Zapisano. Liczba wyzwań zmieni się od następnego dnia lub tygodnia.' : 'Bez zmian.');
+    toast('Zapisano. Liczba wyzwań zmieni się od następnego dnia lub tygodnia.');
     challengesPage();
   };
   return el('form', { class: 'glass card ach-editor', onsubmit: save },
@@ -175,12 +179,13 @@ function editor(id) {
   syncMetric();
   preview();
 
+  const read = () => ({ period: c.period, metric: c.metric, target: c.target, sparks: c.sparks, weight: c.weight, enabled: c.enabled, name: c.name, nameEn: c.nameEn, icon: c.icon, ...(metricOf(c.metric)?.server ? { server: c.server } : {}) });
+  const first = read();
   const save = async (e) => {
     e.preventDefault();
-    const body = { period: c.period, metric: c.metric, target: c.target, sparks: c.sparks, weight: c.weight, enabled: c.enabled, name: c.name, nameEn: c.nameEn, icon: c.icon, ...(metricOf(c.metric)?.server ? { server: c.server } : {}) };
     if (isNew && !/^[a-z][a-z0-9_]{2,39}$/.test(c.id)) return toast('Id: małe litery, cyfry i _, 3–40 znaków, zaczyna się od litery.', true);
     if (isNew && data.challenges.some((x) => x.id === c.id)) return toast('Takie id już jest.', true);
-    const res = await guard(() => api('POST', `/v1/admin/challenges/${c.id}`, body));
+    const res = await guard(() => api('POST', `/v1/admin/challenges/${c.id}`, isNew ? read() : changedFrom(first, read())));
     if (!res) return;
     data = res;
     toast('Zapisano. Zmiany działają od następnego losowania (kto już ma to wyzwanie, kończy je na starych warunkach).');

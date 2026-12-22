@@ -4,7 +4,7 @@
 // change goes to the log (Dziennik); refunds and chargebacks take back what they gave by themselves.
 import { refundsSection } from './adminRefunds.js';
 import { colorField } from './colorPicker.js';
-import { $, api, confirmModal, copyText, el, errorText, fmtDate, guard, icon, promptModal, toast } from './common.js';
+import { $, api, changedFrom, confirmModal, copyText, el, errorText, fmtDate, guard, icon, promptModal, toast } from './common.js';
 
 const ERRORS = {
   provider_not_configured: 'Najpierw wpisz wszystkie klucze dla wybranego trybu.',
@@ -125,9 +125,11 @@ function providerCard(p) {
   const managed = p.id === 'stripe' ? el('select', {},
     el('option', { value: 'default', textContent: 'Jak w ustawieniach konta Stripe', selected: (p.settings.managedPayments ?? 'default') === 'default' }),
     el('option', { value: 'off', textContent: 'Wyłączone dla płatności SlashClient', selected: p.settings.managedPayments === 'off' })) : null;
+  const read = () => ({ mode: mode.value, enabled: enabled.checked, ...(methods ? { paymentMethods: methods.value } : {}),
+    ...(taxCode ? { taxCode: taxCode.value.trim() } : {}), ...(managed ? { managedPayments: managed.value } : {}) });
+  const first = read();
   const save = async (extra, done = 'Zapisano.') => {
-    const body = { mode: mode.value, enabled: enabled.checked, ...(methods ? { paymentMethods: methods.value } : {}),
-      ...(taxCode ? { taxCode: taxCode.value.trim() } : {}), ...(managed ? { managedPayments: managed.value } : {}), ...extra };
+    const body = extra ?? changedFrom(first, read());
     if (!extra) for (const m of ['test', 'live']) {
       const keys = {};
       for (const [f] of info.fields) if (inputs[`${m}.${f}`].value.trim()) keys[f] = inputs[`${m}.${f}`].value.trim();

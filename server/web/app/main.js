@@ -4,8 +4,8 @@
 // which screen is open (#/friends, #/chat/<friend>, #/group/<id>, #/community/<id>/<channel>…).
 
 import { api, ApiError, Live, token, whenSignedOut } from './api.js';
-import { closeChat, current as currentChat, onEvent as chatEvent, openChat, setSubtitle } from './chat.js';
-import { groupsChanged, keysChanged, startKeys, wrapsChanged } from './e2e.js';
+import { catchUp, closeChat, current as currentChat, onEvent as chatEvent, openChat, setSubtitle } from './chat.js';
+import { groupsChanged, keyRemoved, keysChanged, renewKey, startKeys, wrapsChanged } from './e2e.js';
 import { lang, members, plural, setLang, t } from './i18n.js';
 import * as push from './notify.js';
 import { qrSvg } from './qr.js';
@@ -123,6 +123,13 @@ async function startSession() {
   renderShell();
   $('#offline')?.classList.toggle('hidden', S.connected);
   route();
+  if (keyRemoved()) await askNewKey();
+}
+
+/** This phone was removed under "Urządzenia": without a new key it would never read a new private message. */
+async function askNewKey() {
+  if (!await confirmSheet({ title: t('Ten telefon usunięto z Twoich urządzeń'), text: t('Nie odczyta nowych prywatnych wiadomości, dopóki nie dostanie nowego klucza. Launcher zapyta wtedy o nowe urządzenie.'), ok: t('Utwórz nowy klucz') })) return;
+  if (await guard(async () => (await renewKey(), true))) toast(t('Gotowe. Nowe wiadomości będą czytelne na tym telefonie.'));
 }
 
 function signedOut() {
@@ -328,6 +335,7 @@ async function onEvent(e) {
     S.me = { ...S.me, ...e.me };
     // reconnected after a while away: anything may have changed
     await Promise.all([loadFriends(), loadGroups(), loadClan(), loadCommunities()]);
+    await catchUp();
     return rerender();
   }
   const handled = await chatEvent(e);
@@ -456,8 +464,10 @@ async function openFriendChat(view, id) {
   await openChat(view, 'dm', id, undefined, {
     title: f.name, subtitle: statusLine(f.presence), avatar: avatarEl(f, dotOf(f.presence), f.presence.mobile), me: S.me.id, people,
     onBack: () => history.length > 1 ? history.back() : (location.hash = '#/friends'),
+    // the lists may have been loaded again since the chat was opened
     onRead: () => {
-      f.unread = 0;
+      const now = friend(id);
+      if (now) now.unread = 0;
       updateBadges();
     },
     typing: () => live?.send({ type: 'typing', to: id }),
@@ -566,7 +576,8 @@ async function openGroupChat(view, id) {
     title: g.name, subtitle: `${plural(g.members.length, ['osoba', 'osoby', 'osób'], ['person', 'people'])} · ${t('szyfrowane')}`, avatar: groupIcon(g), me: S.me.id, people, actions: [leave],
     onBack: () => (location.hash = '#/chats'),
     onRead: () => {
-      g.unread = 0;
+      const now = S.groups.find((x) => x.id === id);
+      if (now) now.unread = 0;
       updateBadges();
     },
   });
@@ -603,10 +614,13 @@ async function openCommunityChat(view, id, channel) {
     title: `#${channelName(ch)}`, subtitle: c.name, me: S.me.id,
     onBack: () => (location.hash = '#/communities'),
     onRead: () => {
-      c.mentions = Math.max(0, (c.mentions ?? 0) - (ch.mentions ?? 0));
-      c.unread = Math.max(0, (c.unread ?? 0) - (ch.unread ?? 0));
-      ch.unread = 0;
-      ch.mentions = 0;
+      const now = S.communities.find((x) => x.id === id);
+      const read = now?.channels.find((x) => x.id === channel);
+      if (!read) return;
+      now.mentions = Math.max(0, (now.mentions ?? 0) - (read.mentions ?? 0));
+      now.unread = Math.max(0, (now.unread ?? 0) - (read.unread ?? 0));
+      read.unread = 0;
+      read.mentions = 0;
       updateBadges();
     },
   });

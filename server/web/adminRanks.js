@@ -3,7 +3,7 @@
 // drawer: the ranks they hold, given (optionally until a day) and taken back (ranks.ts).
 // Also the Discord role of each rank, given to players with a linked Discord (discordRoles.ts).
 import { colorField } from './colorPicker.js';
-import { $, ApiError, api, confirmModal, el, fmtDate, guard, icon, toast, token } from './common.js';
+import { $, ApiError, api, changedFrom, confirmModal, el, fmtDate, guard, icon, toast, token } from './common.js';
 import { rankBadge, rankChip } from './ranks.js';
 
 const AUTO = { owner: 'automatyczna: konto z ADMIN_HANDLES (konfiguracja serwera)', role: 'automatyczna: rola admina', payment: 'automatyczna: aktywne wsparcie (kolor i nazwa z poziomu wsparcia)' };
@@ -103,10 +103,11 @@ function rankCard(r, discord) {
   f.color.addEventListener('input', drawPreview);
   f.name.addEventListener('input', drawPreview);
   drawPreview();
+  const read = () => ({ name: f.name.value.trim(), nameEn: f.nameEn.value.trim(), color: f.color.value, priority: Number(f.priority.value), description: f.description.value.trim(), descriptionEn: f.descriptionEn.value.trim(), enabled: f.enabled.checked });
+  const first = read();
   const save = async () => {
-    const body = { name: f.name.value.trim(), nameEn: f.nameEn.value.trim(), color: f.color.value, priority: Number(f.priority.value), description: f.description.value.trim(), descriptionEn: f.descriptionEn.value.trim(), enabled: f.enabled.checked };
-    const done = isNew ? await guard(() => api('POST', '/v1/admin/ranks', { id: f.id.value.trim().toLowerCase(), ...body }))
-      : await guard(() => api('POST', `/v1/admin/ranks/${encodeURIComponent(r.id)}`, body));
+    const done = isNew ? await guard(() => api('POST', '/v1/admin/ranks', { id: f.id.value.trim().toLowerCase(), ...read() }))
+      : await guard(() => api('POST', `/v1/admin/ranks/${encodeURIComponent(r.id)}`, changedFrom(first, read())));
     if (done) { toast(isNew ? 'Dodano rangę.' : 'Zapisano rangę.'); ranksPage(); }
   };
   const file = el('input', { type: 'file', accept: 'image/png', class: 'hidden' });

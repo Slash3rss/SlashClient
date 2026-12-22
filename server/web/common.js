@@ -244,6 +244,7 @@ const ERRORS = {
   // ranks (adminRanks.js, the account page)
   bad_rank_id: 'Id rangi: małe litery, cyfry i _, 2–24 znaki, zaczyna się od litery.',
   rank_exists: 'Ranga o takim id już jest.',
+  wiki_in_trash: 'Pod tym adresem jest usunięta strona. Przywróć ją z listy „Usunięte strony” albo wybierz inny adres.',
   bad_rank_name: 'Podaj nazwę rangi.',
   bad_color: 'Kolor w postaci #rrggbb.',
   bad_priority: 'Kolejność: liczba od 0 do 1000.',
@@ -339,6 +340,12 @@ export function el(tag, props = {}, ...children) {
   if (tag === 'button' && node.title && !node.hasAttribute('aria-label') && !node.textContent.trim()) node.setAttribute('aria-label', node.title);
   return node;
 }
+/**
+ * What a form changed since it was drawn: only that is sent, so a page left open does not put back
+ * what another admin has changed since (payments from live to test).
+ */
+export const changedFrom = (first, now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(first[k])));
+
 export const icon = (name) => el('i', { class: name });
 /**
  * Editors with changes not saved yet (the admin panel's home page and documents): `node` is the editor,

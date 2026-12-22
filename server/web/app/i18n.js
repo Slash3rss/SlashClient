@@ -221,6 +221,11 @@ export const EN = {
   'Nazwa grupy: do 32 znaków.': 'Group name: up to 32 characters.',
   'Już jest w środku.': 'Already a member.',
   'Nie masz do tego uprawnień.': 'You are not allowed to do that.',
+  // this phone removed from the player's devices (e2e.js)
+  'Ten telefon usunięto z Twoich urządzeń': 'This phone was removed from your devices',
+  'Nie odczyta nowych prywatnych wiadomości, dopóki nie dostanie nowego klucza. Launcher zapyta wtedy o nowe urządzenie.': 'It cannot read new private messages until it gets a new key. The launcher will then ask about a new device.',
+  'Utwórz nowy klucz': 'Make a new key',
+  'Gotowe. Nowe wiadomości będą czytelne na tym telefonie.': 'Done. New messages will be readable on this phone.',
   // GIFs and stickers (gif.js)
   'GIF-y i naklejki': 'GIFs and stickers',
   'GIF-y': 'GIFs',

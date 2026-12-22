@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { before, describe, it } from 'node:test';
+
+// The phone app's open conversation (web/app/chat.js) and its key (e2e.js), with just enough of a
+// browser around them: a small DOM, a storage and a server that answers from `pages`.
+
+class FakeNode {
+  kids: (FakeNode | string)[] = [];
+  parentElement?: FakeNode;
+  dataset = {};
+  style = {};
+  className = '';
+  scrollHeight = 0;
+  scrollTop = 0;
+  clientHeight = 0;
+  classList = { add() {}, remove() {}, toggle() {} };
+  own = '';
+  set textContent(v: string) {
+    this.own = String(v);
+    this.kids = [];
+  }
+  get textContent(): string {
+    return this.own + this.kids.map((k) => (typeof k === 'string' ? k : k.textContent)).join('');
+  }
+  append(...nodes: (FakeNode | string)[]) {
+    for (const k of nodes) {
+      if (k instanceof FakeNode) k.parentElement = this;
+      this.kids.push(k);
+    }
+  }
+  replaceChildren(...nodes: (FakeNode | string)[]) {
+    this.textContent = '';
+    this.append(...nodes);
+  }
+  setAttribute() {}
+  addEventListener() {}
+  focus() {}
+  querySelector() {
+    return new FakeNode();
+  }
+}
+
+const g = globalThis as any;
+const web = new URL('../web/app/', import.meta.url);
+const calls: string[] = [];
+const pages: Record<string, unknown[]> = {};
+const keys: Record<string, { device: string; publicKey: string }> = {};
+const stored = new Map<string, unknown>();
+/** What the fake browser and server do next. */
+const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false };
+let onVisible = () => {};
+let chat: any, e2e: any, crypto_: any, phoneKey: any, ala: any;
+
+before(async () => {
+  g.Node = FakeNode;
+  g.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  g.document = {
+    get visibilityState() { return now.visible; }, createElement: () => new FakeNode(), querySelector: () => new FakeNode(),
+    addEventListener: (type: string, fn: () => void) => { if (type === 'visibilitychange') onVisible = fn; },
+  };
+  g.addEventListener = () => {};
+  g.matchMedia = () => ({ matches: false });
+  const request = (run: () => unknown) => {
+    const r: any = {};
+    queueMicrotask(() => {
+      try {
+        r.result = run();
+        r.onsuccess?.();
+      } catch (err) {
+        r.error = err;
+        r.onerror?.();
+      }
+    });
+    return r;
+  };
+  g.indexedDB = { open: () => request(() => ({ transaction: () => {
+    const tx: any = { objectStore: () => ({
+      get: (key: string) => request(() => {
+        if (now.readFails > 0) {
+          now.readFails--;
+          throw new Error('storage');
+        }
+        return stored.get(key);
+      }),
+      put: (value: unknown, key: string) => { stored.set(key, value); queueMicrotask(() => tx.oncomplete?.()); },
+    }) };
+    return tx;
+  } })) };
+  g.fetch = async (at: string, init: { method: string }) => {
+    calls.push(`${init.method} ${at}`);
+    let status = 200;
+    let body: unknown = {};
+    if (at.startsWith('/v1/keys/')) {
+      await new Promise((r) => setTimeout(r, now.keysMs));
+      const k = keys[at.slice('/v1/keys/'.length)];
+      body = { keys: k ? [{ device: k.device, pub: k.publicKey }] : [] };
+    } else if (at === '/v1/keys' && now.revoked) {
+      status = 403;
+      body = { error: 'device_revoked' };
+    } else if (at.includes('/wraps')) body = { wraps: [] };
+    else if (at.includes('?limit=')) body = { messages: pages[at.split('?')[0]] ?? [], canPost: true };
+    return new Response(JSON.stringify(body), { status });
+  };
+  crypto_ = await import(String(new URL('crypto.js', web)));
+  e2e = await import(String(new URL('e2e.js', web)));
+  chat = await import(String(new URL('chat.js', web)));
+  phoneKey = await crypto_.newDeviceKey(false);
+  ala = await crypto_.newDeviceKey(false);
+  keys.me = phoneKey;
+  keys.ala = ala;
+  stored.set('chat:me', phoneKey);
+  await e2e.startKeys('me');
+});
+
+const root = () => new FakeNode();
+const info = (more = {}) => ({ title: 'T', me: 'me', onRead() {}, ...more });
+const CHANNEL = '/v1/communities/c/channels/g/messages';
+const line = (id: number, text: string, more = {}) => ({ id, from: 'ola', text, at: 1_800_000_000_000 + id, channel: 'g', ...more });
+
+describe('the phone app: the open conversation', () => {
+  it('an old message deleted or edited elsewhere is not added below the newest', async () => {
+    const view = root();
+    pages[CHANNEL] = [line(199, 'PRZEDOSTATNIA'), line(200, 'NAJNOWSZA')];
+    await chat.openChat(view, 'community', 'c', 'g', info());
+    await chat.onEvent({ type: 'community-message-delete', message: line(5, '', { deleted: true }) });
+    await chat.onEvent({ type: 'community-message-edit', message: line(6, 'STARA') });
+    assert.ok(!/usunięta|STARA|deleted/i.test(view.textContent), view.textContent);
+    // one that is shown does change
+    await chat.onEvent({ type: 'community-message-edit', message: line(199, 'POPRAWIONA') });
+    assert.match(view.textContent, /POPRAWIONA.*NAJNOWSZA/s);
+  });
+
+  it('a message opened after the player went to another chat stays out of it', async () => {
+    now.keysMs = 60;
+    const text = await crypto_.encrypt('SEKRET ALI', ala, [{ device: phoneKey.device, pub: phoneKey.publicKey }], 'ala|me');
+    await chat.openChat(root(), 'dm', 'ala', undefined, info());
+    e2e.keysChanged('ala');
+    const came = chat.onEvent({ type: 'message', message: { id: 9, from: 'ala', to: 'me', text, at: 1 } });
+    const view = root();
+    await chat.openChat(view, 'dm', 'ola', undefined, info());
+    calls.length = 0;
+    assert.equal(await came, false, 'counted as unread for Ala');
+    assert.ok(!view.textContent.includes('SEKRET'), view.textContent);
+    assert.deepEqual(calls.filter((c) => c.startsWith('POST')), [], 'Ola\'s chat is not marked as read');
+    now.keysMs = 0;
+  });
+
+  it('after a reconnect shows what came meanwhile, in order and once', async () => {
+    const view = root();
+    pages[CHANNEL] = [line(1, 'PIERWSZA'), line(2, 'DRUGA')];
+    await chat.openChat(view, 'community', 'c', 'g', info());
+    pages[CHANNEL] = [line(2, 'DRUGA'), line(3, 'TRZECIA'), line(4, 'CZWARTA')];
+    await chat.catchUp();
+    assert.match(view.textContent, /PIERWSZA.*DRUGA.*TRZECIA.*CZWARTA/s);
+    assert.equal(view.textContent.split('DRUGA').length, 2);
+    // more than a page came: no gap between the old ones and the new
+    pages[CHANNEL] = Array.from({ length: 40 }, (_, i) => line(100 + i, `NOWA${i}`));
+    await chat.catchUp();
+    assert.ok(!view.textContent.includes('CZWARTA') && view.textContent.includes('NOWA0'));
+  });
+
+  it('what came while the app was hidden is read when the player is back', async () => {
+    pages[CHANNEL] = [line(1, 'PIERWSZA')];
+    await chat.openChat(root(), 'community', 'c', 'g', info());
+    now.visible = 'hidden';
+    calls.length = 0;
+    await chat.onEvent({ type: 'community-message', message: line(2, 'W TLE') });
+    onVisible();
+    assert.deepEqual(calls, []);
+    now.visible = 'visible';
+    onVisible();
+    assert.deepEqual(calls, ['POST /v1/communities/c/channels/g/read']);
+    onVisible();
+    assert.equal(calls.length, 1);
+  });
+});
+
+describe('the phone app: its key', () => {
+  it('a storage that fails for a moment does not cost the kept key', async () => {
+    now.readFails = 1;
+    await e2e.startKeys('me');
+    assert.equal(stored.get('chat:me'), phoneKey);
+    now.readFails = 2;
+    await e2e.startKeys('me');
+    assert.equal(stored.get('chat:me'), phoneKey);
+  });
+
+  it('a phone removed from the devices can get a new key', async () => {
+    now.revoked = true;
+    await e2e.startKeys('me');
+    assert.equal(e2e.keyRemoved(), true);
+    assert.equal(stored.get('chat:me'), phoneKey, 'only when the player asks');
+    now.revoked = false;
+    await e2e.renewKey();
+    assert.equal(e2e.keyRemoved(), false);
+    assert.notEqual((stored.get('chat:me') as { device: string }).device, phoneKey.device);
+  });
+});

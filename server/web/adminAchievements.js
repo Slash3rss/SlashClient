@@ -2,7 +2,7 @@
 // editor with a live preview of the card, the reward picked from the catalog (with how each item can
 // be got now), and the players who have one (given and taken by hand for the manual ones). The
 // server checks everything again (achievementsAdmin.ts); this only asks.
-import { $, confirmModal, cosmeticEl, el, fmtDate, guard, icon, api, toast } from './common.js';
+import { $, changedFrom, confirmModal, cosmeticEl, el, fmtDate, guard, icon, api, toast } from './common.js';
 import { sparks } from './sparks.js';
 
 const CATEGORY_NAMES = {
@@ -197,6 +197,7 @@ function editor(id) {
     ...(a.metric === 'manual' ? {} : { goal: a.goal }),
     ...(metricOf(a.metric)?.server ? { server: a.server } : {}),
   });
+  const first = body();
   const save = async (e) => {
     e.preventDefault();
     const rewardChanged = now && ((now.reward ?? '') !== (a.reward ?? '') || now.sparks !== a.sparks);
@@ -213,7 +214,7 @@ function editor(id) {
       warnings.push('Wyłączone osiągnięcie przestanie być przyznawane i zniknie z listy u tych, którzy go nie mają. Kto je ma, zachowuje je.');
     }
     if (changes.length && !await confirmModal({ title: `Zapisać osiągnięcie „${a.name}”?`, list: changes, warning: warnings.join('\n'), ok: 'Zapisz', okIcon: 'fa-solid fa-floppy-disk', icon: 'fa-solid fa-floppy-disk' })) return;
-    const res = await guard(() => api('POST', isNew ? '/v1/admin/achievements' : `/v1/admin/achievements/${a.id}`, body()));
+    const res = await guard(() => api('POST', isNew ? '/v1/admin/achievements' : `/v1/admin/achievements/${a.id}`, isNew ? body() : changedFrom(first, body())));
     if (!res) return;
     data = res;
     toast(res.unlocked ? `Zapisano. Odblokowano od razu: ${res.unlocked}.` : 'Zapisano.');
