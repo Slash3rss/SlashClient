@@ -44,6 +44,33 @@ export function replaceMessage<T extends ChatLine>(list: T[], next: T): T[] {
   });
 }
 
+/**
+ * The newest page of a chat (asked for again after a break) put together with what was loaded before and
+ * what came live meanwhile. `joined`: the page reaches the older messages. When too much came meanwhile it
+ * does not, and those are dropped (scrolling up loads them again) rather than shown with a hole after them.
+ */
+export function mergeNewest<T extends { id: number }>(old: { messages: T[]; more: boolean } | undefined, page: T[], size: number): { messages: T[]; more: boolean; joined: boolean } {
+  const have = old?.messages ?? [];
+  const first = page[0]?.id ?? 0;
+  const last = page[page.length - 1]?.id ?? 0;
+  /** Not a full page: the whole conversation. */
+  const whole = page.length < size;
+  const joined = whole ? have.length > 0 : have.some((m) => m.id === first);
+  return {
+    messages: [...(joined && !whole ? have.filter((m) => m.id < first) : []), ...page, ...have.filter((m) => m.id > last)],
+    more: !whole && (!joined || old!.more),
+    joined,
+  };
+}
+
+/** Draws a chat again where the player was in it: still at the newest messages, or on the same older ones if they are there. */
+export function redrawInPlace(box: HTMLElement, joined: boolean, draw: () => void): void {
+  const { scrollTop } = box;
+  const atBottom = box.scrollHeight - scrollTop - box.clientHeight < 80;
+  draw();
+  box.scrollTop = atBottom || !joined ? box.scrollHeight : scrollTop;
+}
+
 /** Seconds to wait from a "slow_down:5" code (the launcher's main process puts them there), or undefined. */
 export function slowDownSeconds(code: string): number | undefined {
   const m = /^slow_down(?::(\d+))?$/.exec(code);

@@ -24,6 +24,12 @@ const listeners: ((s: FeatureState) => void)[] = [];
 /** Whether a feature is on (anything the server did not mention is on). */
 export const featureOn = (id: FeatureId) => state.features[id] !== false;
 
+/**
+ * Whether an error says the server has no such part: an older one, or the admin switched it off. Anything
+ * else (no connection, too many requests) says nothing about it, so what is on screen stays.
+ */
+export const featureMissing = (err: unknown) => /social:(?:not_found|http_404|feature_disabled)\b/.test(String((err as Error)?.message ?? err));
+
 /** The server has a beta update channel and it is on (an older server says nothing of it: none). */
 export const betaUpdatesOffered = () => state.features.betaUpdates === true;
 
