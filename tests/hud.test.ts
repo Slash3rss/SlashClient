@@ -126,6 +126,19 @@ describe('HUD share codes', () => {
     assert.throws(() => decodeHud(encodeHud('[1,2]')), /uszkodzony/);
   });
 
+  it('a code does not switch on the helpers servers may ban for', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-hud-c-'));
+    const saved = async () => JSON.parse(await fs.readFile(path.join(dir, 'config', 'slashclient-hud.json'), 'utf8'));
+    const code = encodeHud(JSON.stringify({ modules: {}, autoClicker: true, autoTool: true, autoRefill: true, assistWarned: true, zoom: true }));
+    await importHud(dir, code);
+    assert.deepEqual(await saved(), { modules: {}, zoom: true });
+    // the player's own stay as they are
+    await fs.writeFile(path.join(dir, 'config', 'slashclient-hud.json'), JSON.stringify({ modules: {}, assistWarned: true, autoTool: true, autoClicker: false }));
+    await importHud(dir, code);
+    assert.deepEqual(await saved(), { modules: {}, zoom: true, assistWarned: true, autoTool: true, autoClicker: false });
+    await fs.rm(dir, { recursive: true });
+  });
+
   it('copies settings between profiles through a code', async () => {
     const a = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-hud-a-'));
     const b = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-hud-b-'));

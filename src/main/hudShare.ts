@@ -39,8 +39,17 @@ export async function exportHud(gameDir: string): Promise<string> {
   return encodeHud(JSON.stringify(JSON.parse(json)));
 }
 
+/** The helpers servers may ban for, and whether the player has read that warning (HudConfig.pasteFrom in the mod). */
+const OWN = ['assistWarned', 'autoClicker', 'autoTool', 'autoRefill'];
+
 export async function importHud(gameDir: string, code: string): Promise<void> {
   const settings = decodeHud(code);
+  // somebody else's code must not switch them on without the warning: they stay as this profile has them
+  const own = await fs.readFile(file(gameDir), 'utf8').then((json) => JSON.parse(json) as Record<string, unknown> | null).catch(() => null);
+  for (const key of OWN) {
+    if (own?.[key] === undefined) delete settings[key];
+    else settings[key] = own[key];
+  }
   await fs.mkdir(path.dirname(file(gameDir)), { recursive: true });
   await fs.writeFile(file(gameDir), JSON.stringify(settings, null, 2));
 }
