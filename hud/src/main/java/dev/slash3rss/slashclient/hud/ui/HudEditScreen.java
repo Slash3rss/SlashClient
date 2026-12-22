@@ -1618,7 +1618,7 @@ public class HudEditScreen extends Screen {
 			HudConfig pasted = ShareCode.decode(minecraft.keyboardHandler.getClipboard());
 			if (pasted == null) status = Ui.tr("slashclient-hud.share.invalid").withStyle(st -> st.withColor(Ui.DANGER));
 			else {
-				cfg.copyFrom(pasted);
+				cfg.pasteFrom(pasted);
 				ChatTabs.changed();
 				entries = null;
 				entries();

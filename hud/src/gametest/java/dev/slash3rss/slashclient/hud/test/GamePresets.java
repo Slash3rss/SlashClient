@@ -1,7 +1,10 @@
 package dev.slash3rss.slashclient.hud.test;
 
 import com.google.gson.JsonParser;
+import dev.slash3rss.slashclient.hud.SlashHud;
+import dev.slash3rss.slashclient.hud.config.HudConfig;
 import dev.slash3rss.slashclient.hud.config.HudPresets;
+import dev.slash3rss.slashclient.hud.config.ShareCode;
 import dev.slash3rss.slashclient.hud.testing.PresetTestHooks;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import dev.slash3rss.slashclient.hud.ui.HudEditScreen;
@@ -16,7 +19,8 @@ import java.util.List;
  * The ready layouts in the editor's Share page: a card's click puts its modules on (each preset
  * with no two modules on each other, its HUD and the editor in screenshots), the player's own layout saved under
  * a name comes back from its card, "Back to my layout" brings back exactly the modules from before
- * the first preset, and a saved one is forgotten with two clicks on its ×.
+ * the first preset, and a saved one is forgotten with two clicks on its ×. A friend's pasted code
+ * leaves the player's own automatic helpers as they were.
  */
 public class GamePresets implements FabricClientGameTest {
 	/** A click on a place of the Share page, scrolled to first in the low test window (the point is asked again after each step). */
@@ -50,6 +54,26 @@ public class GamePresets implements FabricClientGameTest {
 		keys.addAll(y.keySet());
 		for (String k : keys) if (!java.util.Objects.equals(x.get(k), y.get(k))) diff.append(' ').append(k).append(": ").append(x.get(k)).append(" / ").append(y.get(k));
 		throw new AssertionError(when + ": the modules are not the same:" + diff);
+	}
+
+	/** A friend's code with every automatic helper on, pasted by a player without them, and by one with only the autoclicker on. */
+	private static void pasteKeepsHelpers() {
+		HudConfig cfg = SlashHud.config;
+		HudConfig before = ShareCode.decode(ShareCode.encode(cfg));
+		cfg.assistWarned = cfg.autoClicker = cfg.autoTool = cfg.autoRefill = true;
+		cfg.zoomFactor = 7;
+		String code = ShareCode.encode(cfg);
+		cfg.assistWarned = cfg.autoClicker = cfg.autoTool = cfg.autoRefill = false;
+		cfg.zoomFactor = 3;
+		cfg.pasteFrom(ShareCode.decode(code));
+		String off = cfg.assistWarned + " " + cfg.autoClicker + " " + cfg.autoTool + " " + cfg.autoRefill + " " + (cfg.zoomFactor == 7);
+		String plain = ShareCode.encode(cfg);
+		cfg.assistWarned = cfg.autoClicker = true;
+		cfg.pasteFrom(ShareCode.decode(plain));
+		String on = cfg.assistWarned + " " + cfg.autoClicker + " " + cfg.autoTool + " " + cfg.autoRefill;
+		cfg.copyFrom(before);
+		if (!off.equals("false false false false true") || !on.equals("true true false false"))
+			throw new AssertionError("The helpers after pasting a code (none on, the autoclicker on): " + off + " | " + on);
 	}
 
 	@Override
@@ -123,6 +147,7 @@ public class GamePresets implements FabricClientGameTest {
 			if (!context.computeOnClient(mc -> HudPresets.saved()).isEmpty()) throw new AssertionError("The second click on × did not delete the preset");
 			same(context.computeOnClient(mc -> PresetTestHooks.modules()), original, "Deleting a saved preset");
 			context.runOnClient(mc -> TestHooks.closeScreen());
+			context.runOnClient(mc -> pasteKeepsHelpers());
 			context.runOnClient(mc -> PresetTestHooks.reset());
 		}
 		context.runOnClient(mc -> TestHooks.vanillaMenu());
