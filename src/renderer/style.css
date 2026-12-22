@@ -1764,6 +1764,10 @@ button.fr-row:hover:not(:disabled) { background: var(--glass-bg-hover); border-c
 .shared-accounts { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; margin: -4px 0 8px 26px; }
 .shared-accounts small { flex-basis: 100%; }
 .cloud-actions { flex-wrap: wrap; }
+.cloud-skip-list { display: flex; flex-direction: column; gap: 6px; max-height: max(160px, calc(100vh - 410px)); overflow-y: auto; }
+.cloud-skip-list summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.cloud-skip-list .check { padding: 4px 0 4px 18px; }
+.cloud-skip-list .check > span { overflow-wrap: anywhere; }
 .move-pick { align-items: flex-end; }
 .move-pick button { height: 38px; }
 .move-result, .move-pending { margin-top: 12px; }

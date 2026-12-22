@@ -48,6 +48,8 @@ export interface Profile {
   syncOptions: boolean;
   /** Resource packs from the folder shared by the profiles with this on (sharedPacks.ts); missing = the profile's own. */
   sharedPacks?: boolean;
+  /** What the copy on the account leaves alone ("resourcepacks/My pack", "mods"…): not sent, and not touched by a download. */
+  cloudSkip?: string[];
   /** SlashClient HUD in game (Fabric profiles on supported versions). */
   hud: boolean;
   /** Total time spent in game with this profile. */

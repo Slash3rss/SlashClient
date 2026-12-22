@@ -578,7 +578,8 @@ handle('profile:save', async (profile: Profile) => {
   // the update changes the profile in place (its version, its modpack): a form saved meanwhile would undo that
   if (updating.has(clean.id)) throw new Error(t('Poczekaj, aż skończy się aktualizacja profilu.'));
   const i = store.profiles.findIndex((p) => p.id === clean.id);
-  if (i >= 0) store.profiles[i] = clean;
+  // chosen in a window of its own: a form opened before that would bring the old list back
+  if (i >= 0) store.profiles[i] = { ...clean, cloudSkip: store.profiles[i].cloudSkip };
   else store.profiles.push(clean);
   await persist();
   return clean.id;
@@ -1516,7 +1517,7 @@ const validParts = (parts: unknown): PackPart[] =>
   Array.isArray(parts) ? PACK_PARTS.filter((p) => parts.includes(p)) : DEFAULT_PARTS;
 
 /** Writes a profile as a .mrpack with the chosen parts (export to a file, and sharing by code). */
-async function packProfile(profile: Profile, out: string, parts: PackPart[], onStage: Parameters<typeof installMrpack>[2], skip?: string[]) {
+async function packProfile(profile: Profile, out: string, parts: PackPart[], onStage: Parameters<typeof installMrpack>[2], skip?: string[], forAccount = false) {
   const gameVersion = await resolveVersionId(profile.versionId);
   // a pack needs an exact loader version; "newest stable" is resolved now
   let loaderVersion = profile.loaderVersion;
@@ -1526,7 +1527,7 @@ async function packProfile(profile: Profile, out: string, parts: PackPart[], onS
   }
   const gameDir = profileGameDir(profile);
   // the settings say "this game version" exactly, like the pack's index; an empty loader version (newest stable) stays empty
-  const settings = { ...settingsOf(profile), versionId: gameVersion };
+  const settings = { ...settingsOf(profile), versionId: gameVersion, ...(forAccount ? { cloudSkip: profile.cloudSkip ?? [] } : {}) };
   const res = await writeProfilePack({
     gameDir, out, name: profile.name, gameVersion, loader: profile.loader, loaderVersion, parts, settings, resolve: packLinks(gameDir), onStage, skip,
   });
@@ -1916,7 +1917,7 @@ async function restoreBefore(profile: Profile, id: string) {
 const cloudProfiles = registerCloudProfiles({
   handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
   startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!socialToken(),
-  pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage),
+  pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage, profile.cloudSkip, true),
   snapshot: snapshotBefore, restore: restoreBefore, defaults: newMemory,
   hold: (profileId, on) => void (on ? updating.add(profileId) : doneUpdating(profileId)),
   add: (profile) => {

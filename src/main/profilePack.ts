@@ -62,6 +62,8 @@ export interface ProfileSettings {
   height: number;
   /** CurseForge files the authors keep on their site: not packed, the importing player downloads them by hand. */
   manualFiles?: ManualFile[];
+  /** Only in the account's own copy: what it leaves alone, so the other computer keeps its files too. */
+  cloudSkip?: string[];
 }
 
 export function settingsOf(p: Profile): ProfileSettings {
@@ -221,7 +223,7 @@ export async function writeProfilePack(opts: {
   const folders: string[] = [];
   for (const part of parts) {
     const dir = CONTENT[part];
-    if (!dir) continue;
+    if (!dir || skip.has(dir)) continue;
     for (const name of await fs.readdir(inGame(gameDir, dir)).catch(() => [] as string[])) {
       if (name.startsWith('.') || name.endsWith('.disabled')) continue;
       const rel = `${dir}/${name}`;

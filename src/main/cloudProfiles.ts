@@ -1,3 +1,4 @@
+import AdmZip from 'adm-zip';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -23,8 +24,11 @@ import { t } from '../shared/i18n';
 
 /** What goes to the account: everything but the worlds. */
 export const CLOUD_PARTS: PackPart[] = ['mods', 'resourcepacks', 'shaderpacks', 'config', 'options', 'servers', 'settings'];
-/** The server's limit; checked here first so a too big pack is not sent at all. */
-export const CLOUD_MAX_BYTES = 50 * 1024 * 1024;
+/**
+ * The most a download may take: the highest limit the admin panel allows. Not the limit of the moment,
+ * so a profile saved before the limit was lowered can still be downloaded.
+ */
+const DOWNLOAD_MAX_BYTES = 2048 * 1024 * 1024;
 
 export interface CloudProfile {
   id: string;
@@ -70,14 +74,69 @@ export function cloudAction(link: CloudLink | undefined, remote: CloudProfile | 
   return localChanged ? 'conflict' : 'download';
 }
 
-export const settingsHash = (profile: Profile) => createHash('sha1').update(JSON.stringify(settingsOf(profile))).digest('hex');
+export const settingsHash = (profile: Profile) => createHash('sha1')
+  .update(JSON.stringify({ ...settingsOf(profile), ...(profile.cloudSkip?.length ? { cloudSkip: profile.cloudSkip } : {}) })).digest('hex');
+
+// ---------- what the copy leaves alone ----------
+
+const CONTENT_DIRS = ['mods', 'resourcepacks', 'shaderpacks', ...CONFIG_ITEMS];
+const SINGLE_FILES = [...OPTION_FILES, 'servers.dat'];
+
+/** The list as it may be kept: it comes from the page or from a pack, and only names things a copy carries. */
+export function cleanSkip(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const ok = (rel: unknown): rel is string => typeof rel === 'string' && rel.length <= 300 && !rel.includes('\\')
+    && !rel.split('/').includes('..') && (SINGLE_FILES.includes(rel) || CONTENT_DIRS.includes(rel.split('/')[0]));
+  return [...new Set(raw.filter(ok))].slice(0, 2000).sort();
+}
+
+/** Whether a path is on the list, by itself or through a folder it is in; a mod switched off is still the same mod. */
+export function isSkipped(rel: string, skip: Set<string>): boolean {
+  const parts = rel.replace(/\\/g, '/').replace(/\.disabled$/, '').split('/');
+  return parts.some((_, i) => skip.has(parts.slice(0, i + 1).join('/')));
+}
+
+/** Removes a folder of the profile, all but what the copy leaves alone. */
+async function removeUnskipped(gameDir: string, rel: string, skip: Set<string>): Promise<void> {
+  if (isSkipped(rel, skip)) return;
+  const full = path.join(gameDir, rel);
+  if (![...skip].some((s) => s.startsWith(`${rel}/`))) return fs.rm(full, { recursive: true, force: true });
+  for (const name of await fs.readdir(full).catch(() => [] as string[])) await removeUnskipped(gameDir, `${rel}/${name}`, skip);
+}
+
+/** One thing the player can leave out; `missing`: on the list, but not on this computer. */
+export interface CloudFile { rel: string; bytes: number; missing?: boolean }
+
+/** What a copy of the profile is made of, with sizes on the disk, for the window with the choice. */
+export async function cloudFiles(gameDir: string, skip: string[]): Promise<CloudFile[]> {
+  const sizeOf = async (rel: string): Promise<number> => {
+    const full = inGame(gameDir, rel);
+    const stat = await fs.stat(full).catch(() => undefined);
+    if (!stat?.isDirectory()) return stat?.size ?? 0;
+    let sum = 0;
+    for (const name of await fs.readdir(full).catch(() => [] as string[])) if (!name.startsWith('.')) sum += await sizeOf(`${rel}/${name}`);
+    return sum;
+  };
+  const rels: string[] = [];
+  for (const dir of CONTENT_DIRS) {
+    for (const name of await fs.readdir(inGame(gameDir, dir)).catch(() => [] as string[])) {
+      if (!name.startsWith('.') && !name.endsWith('.disabled')) rels.push(`${dir}/${name}`);
+    }
+  }
+  for (const file of SINGLE_FILES) if (existsSync(path.join(gameDir, file))) rels.push(file);
+  const files: CloudFile[] = await Promise.all(rels.map(async (rel) => ({ rel, bytes: await sizeOf(rel) })));
+  // a whole folder on the list is the group's own switch, not a file that is gone
+  const gone = skip.filter((s) => !rels.includes(s) && !CONTENT_DIRS.includes(s));
+  return [...files, ...gone.map((rel) => ({ rel, bytes: 0, missing: true }))];
+}
 
 /** The newest modification time among the files a cloud copy carries (0 when there are none). */
-export async function newestChange(gameDir: string): Promise<number> {
+export async function newestChange(gameDir: string, skip: string[] = []): Promise<number> {
+  const left = new Set(skip);
   let newest = 0;
   let seen = 0;
   const walk = async (rel: string, depth: number) => {
-    if (seen > 20_000 || depth > 12) return;
+    if (seen > 20_000 || depth > 12 || isSkipped(rel, left)) return;
     const full = inGame(gameDir, rel);
     const stat = await fs.stat(full).catch(() => undefined);
     if (!stat) return;
@@ -102,7 +161,7 @@ export async function newestChange(gameDir: string): Promise<number> {
 export async function changedSince(gameDir: string, profile: Profile, link: CloudLink): Promise<boolean> {
   if (settingsHash(profile) !== link.settingsHash) return true;
   // a second of slack: some file systems keep times coarser than the clock
-  return (await newestChange(gameDir)) > link.syncedAt + 1000;
+  return (await newestChange(gameDir, profile.cloudSkip)) > link.syncedAt + 1000;
 }
 
 // ---------- the links, on disk ----------
@@ -177,7 +236,7 @@ export class CloudLinks {
 export function cloudErrorText(code: string | undefined, status: number): string {
   const texts: Record<string, string> = {
     unauthorized: t('Zaloguj się do SlashClient (zakładka Znajomi), żeby zapisywać profile na koncie.'),
-    too_large: t('Profil jest za duży, żeby zapisać go na koncie (do {0} MB).', CLOUD_MAX_BYTES / 1024 / 1024),
+    too_large: t('Profil jest za duży, żeby zapisać go na koncie.'),
     cloud_limit: t('Na koncie jest już najwięcej profili, ile można trzymać. Usuń któryś i spróbuj ponownie.'),
     cloud_quota: t('Profile na koncie zajmują już cały limit miejsca. Usuń któryś i spróbuj ponownie.'),
     cloud_conflict: t('Kopia na koncie zmieniła się na innym komputerze.'),
@@ -191,8 +250,8 @@ export function cloudErrorText(code: string | undefined, status: number): string
 /** An error with the server's code, so the page can tell a conflict from other failures. */
 export class CloudError extends Error {
   readonly code: string | undefined;
-  constructor(code: string | undefined, status: number) {
-    super(cloudErrorText(code, status));
+  constructor(code: string | undefined, status: number, message = cloudErrorText(code, status)) {
+    super(message);
     this.code = code;
   }
 }
@@ -219,11 +278,38 @@ export async function cloudInfo(server: string, token: string, id: string): Prom
   return ((await res.json()) as { profile: CloudProfile }).profile;
 }
 
+const mb = (bytes: number) => Math.max(0.1, Math.round((bytes / 1024 / 1024) * 10) / 10);
+
+/** What takes the most room in a pack, largest first: whole mods and packs, and each mod's settings ("resourcepacks/My pack"). */
+export function biggestInPack(file: string, count = 3): { name: string; bytes: number }[] {
+  const sizes = new Map<string, number>();
+  for (const entry of new AdmZip(file).getEntries()) {
+    const [top, ...rest] = entry.entryName.split('/');
+    if (top !== 'overrides' || !rest.length) continue;
+    const name = rest.slice(0, 2).join('/');
+    sizes.set(name, (sizes.get(name) ?? 0) + entry.header.compressedSize);
+  }
+  return [...sizes].map(([name, bytes]) => ({ name, bytes })).sort((a, b) => b.bytes - a.bytes).slice(0, count);
+}
+
+/** Why the pack does not fit and what to take out of the profile. `limit`: the server's, when it is what stopped the pack. */
+function tooLarge(file: string, size: number, limit?: number): CloudError {
+  const why = limit
+    ? t('Profil jest za duży, żeby zapisać go na koncie: ma {0} MB, a limit to {1} MB.', mb(size), mb(limit))
+    : t('Profil jest za duży, żeby zapisać go na koncie.');
+  const biggest = biggestInPack(file).map((f) => `${f.name} (${mb(f.bytes)} MB)`).join(', ');
+  return new CloudError('too_large', 413, biggest ? `${why} ${t('Najwięcej zajmują: {0}. Możesz je pominąć: „Co pomijać” w ustawieniach profilu, w „Profil na koncie”.', biggest)}` : why);
+}
+
 export async function uploadCloud(opts: {
   server: string; token: string; id: string; file: string; name: string; gameVersion: string; loader: string; base: number; force?: boolean;
 }): Promise<CloudProfile> {
+  // asked each time: the limit is set in the admin panel. Checked here so a too big pack is not sent at all;
+  // when the answer does not come, the server decides about the upload itself
+  const limit = await listCloud(opts.server, opts.token).then((r) => r.limits?.maxBytes, () => undefined);
+  const { size } = await fs.stat(opts.file);
+  if (limit && size > limit) throw tooLarge(opts.file, size, limit);
   const data = await fs.readFile(opts.file);
-  if (data.length > CLOUD_MAX_BYTES) throw new CloudError('too_large', 413);
   const query = new URLSearchParams({
     name: opts.name, game: opts.gameVersion, loader: opts.loader, device: os.hostname().slice(0, 60), base: String(opts.base), ...(opts.force ? { force: '1' } : {}),
   });
@@ -233,6 +319,7 @@ export async function uploadCloud(opts: {
     body: new Uint8Array(data),
     signal: AbortSignal.timeout(10 * 60_000),
   });
+  if (res.status === 413) throw tooLarge(opts.file, size);
   if (!res.ok) await failed(res);
   return ((await res.json()) as { profile: CloudProfile }).profile;
 }
@@ -241,12 +328,12 @@ export async function uploadCloud(opts: {
 export async function downloadCloud(server: string, token: string, id: string, dest: string): Promise<number> {
   const res = await netFetch(`${base(server)}/v1/cloud-profiles/${id}/file`, { headers: headers(token), signal: AbortSignal.timeout(10 * 60_000) });
   if (!res.ok) await failed(res);
-  if (Number(res.headers.get('content-length')) > CLOUD_MAX_BYTES) throw new CloudError('too_large', 413);
+  if (Number(res.headers.get('content-length')) > DOWNLOAD_MAX_BYTES) throw new CloudError('too_large', 413);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     size += chunk.length;
-    if (size > CLOUD_MAX_BYTES) throw new CloudError('too_large', 413);
+    if (size > DOWNLOAD_MAX_BYTES) throw new CloudError('too_large', 413);
     chunks.push(chunk);
   }
   await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -268,17 +355,20 @@ export const validCloudId = (raw: unknown): raw is string => typeof raw === 'str
  * Makes the profile what the pack says: mods and configs are replaced as a whole (a file deleted
  * on the other computer goes here too; all of them are in the snapshot taken before), resource packs,
  * shaders and game settings are written over, and the launcher's settings of the profile follow.
+ * What the copy leaves alone (chosen here, or on the computer that sent it) stays as it is.
  */
 export async function installInto(profile: Profile, gameDir: string, file: string, onStage?: Stage): Promise<void> {
   const summary = readPackSummary(file);
   if (summary.kind !== 'mrpack') throw new Error(t('To nie jest modpack Modrinth (.mrpack).'));
-  for (const rel of ['mods', ...CONFIG_ITEMS]) await fs.rm(path.join(gameDir, rel), { recursive: true, force: true });
+  const sent = summary.settings?.cloudSkip;
+  const skip = new Set([...(profile.cloudSkip ?? []), ...cleanSkip(sent)]);
+  for (const rel of ['mods', ...CONFIG_ITEMS]) await removeUnskipped(gameDir, rel, skip);
   // the list of what was installed from where: rebuilt by the next update check
   await fs.rm(path.join(gameDir, '.slashclient', 'content.json'), { force: true });
   // installMrpack lists everything it placed as the modpack's own files, and a modpack update deletes
   // those: the player's own mods must not end up on that list, so the profile's list stays as it was
   const packFiles = await fs.readFile(packSnapshot(gameDir), 'utf8').catch(() => undefined);
-  const info = await installMrpack(file, gameDir, onStage, includePath(CLOUD_PARTS));
+  const info = await installMrpack(file, gameDir, onStage, (rel) => includePath(CLOUD_PARTS)(rel) && !isSkipped(rel, skip));
   if (packFiles === undefined) await fs.rm(packSnapshot(gameDir), { force: true });
   else await fs.writeFile(packSnapshot(gameDir), packFiles);
   Object.assign(profile, { versionId: info.gameVersion, loader: info.loader, loaderVersion: info.loaderVersion });
@@ -286,6 +376,8 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
     applySettings(profile, summary.settings, true);
     if (profile.icon === 'custom') profile.iconVersion = Date.now();
   }
+  // a copy from an older launcher says nothing about it: the choice made here stays
+  if (sent) profile.cloudSkip = cleanSkip(sent);
   if (!summary.settings?.name) profile.name = summary.name.slice(0, 40);
   // a custom icon whose picture was not in the pack falls back to the default one
   if (profile.icon === 'custom' && !['png', 'webp', 'gif'].some((ext) => existsSync(path.join(gameDir, '.slashclient', `icon.${ext}`)))) profile.icon = '';
@@ -333,6 +425,8 @@ export interface CloudStatus {
   remote?: CloudProfile;
   action?: CloudAction;
   localChanged?: boolean;
+  /** How many things the copy leaves alone. */
+  skipped: number;
 }
 
 export function registerCloudProfiles(deps: CloudDeps) {
@@ -362,12 +456,13 @@ export function registerCloudProfiles(deps: CloudDeps) {
   async function status(profileId: string): Promise<CloudStatus> {
     const profile = profileById(profileId);
     const link = await links.get(profileId);
-    if (!deps.signedIn()) return { signedIn: false, link };
-    if (!link) return { signedIn: true };
+    const skipped = profile.cloudSkip?.length ?? 0;
+    if (!deps.signedIn()) return { signedIn: false, link, skipped };
+    if (!link) return { signedIn: true, skipped };
     const { server, token } = deps.session();
     const remote = await cloudInfo(server, token, link.cloudId);
     const localChanged = await changedSince(deps.gameDir(profile), profile, link);
-    return { signedIn: true, link, remote, localChanged, action: cloudAction(link, remote, localChanged) };
+    return { signedIn: true, link, remote, localChanged, skipped, action: cloudAction(link, remote, localChanged) };
   }
 
   /** Packs and uploads; a conflict is an answer (the page asks the player), not an error. */
@@ -449,6 +544,16 @@ export function registerCloudProfiles(deps: CloudDeps) {
     const link = await links.get(profileId);
     if (link) await links.set(profileId, { ...link, auto: !!on });
     return links.get(profileId);
+  });
+
+  handle('cloud:files', async (profileId: string) => {
+    const profile = profileById(profileId);
+    const skip = profile.cloudSkip ?? [];
+    return { files: await cloudFiles(deps.gameDir(profile), skip), skip };
+  });
+  handle('cloud:setSkip', async (profileId: string, skip: string[]) => {
+    profileById(profileId).cloudSkip = cleanSkip(skip);
+    await deps.persist();
   });
 
   /** The account's profiles, with the local profile each one is (when it is on this computer). */

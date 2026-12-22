@@ -1,4 +1,4 @@
-import { confirmDialog, el, fmtSize, icon } from './dialog';
+import { confirmDialog, control, el, fmtSize, icon, modalWindow } from './dialog';
 import { locale, t } from '../shared/i18n';
 
 /**
@@ -10,7 +10,8 @@ import { locale, t } from '../shared/i18n';
 
 interface CloudProfile { id: string; name: string; gameVersion: string; loader: string; device: string; size: number; revision: number; updatedAt: number }
 interface CloudLink { cloudId: string; revision: number; syncedAt: number; auto: boolean }
-interface CloudStatus { signedIn: boolean; link?: CloudLink; remote?: CloudProfile; action?: 'upload' | 'download' | 'conflict' | 'none'; localChanged?: boolean }
+interface CloudStatus { signedIn: boolean; link?: CloudLink; remote?: CloudProfile; action?: 'upload' | 'download' | 'conflict' | 'none'; localChanged?: boolean; skipped: number }
+interface CloudFile { rel: string; bytes: number; missing?: boolean }
 interface CloudList { profiles: CloudProfile[]; limits?: { maxProfiles: number; quotaBytes: number; used: number }; local: Record<string, string> }
 
 export interface CloudDeps {
@@ -98,6 +99,7 @@ export function initCloudProfiles(d: CloudDeps) {
     }
     if (shown !== profileId) return;
     last = s;
+    $('#cloud-skip-label').textContent = s.skipped ? t('Co pomijać ({0})', s.skipped) : t('Co pomijać');
     const { text, warn } = statusText(s);
     status.textContent = text;
     status.classList.toggle('share-warn', !!warn);
@@ -107,6 +109,71 @@ export function initCloudProfiles(d: CloudDeps) {
     $<HTMLButtonElement>('#cloud-sync').disabled = !s.signedIn || !s.link;
     $<HTMLButtonElement>('#cloud-upload').disabled = !s.signedIn;
     $<HTMLButtonElement>('#cloud-download').disabled = !s.signedIn || !s.remote;
+  }
+
+  /** The window with what the copy leaves alone: whole folders, or single mods, packs and settings, the largest first. */
+  async function chooseSkipped(profileId: string) {
+    const res: { files: CloudFile[]; skip: string[] } | undefined = await guard(() => api.cloudFiles(profileId));
+    if (!res) return;
+    const skip = new Set(res.skip);
+    const groups: [string, string, string[]][] = [
+      ['fa-cube', t('Mody'), ['mods']],
+      ['fa-image', t('Paczki zasobów'), ['resourcepacks']],
+      ['fa-sun', t('Shadery'), ['shaderpacks']],
+      ['fa-sliders', t('Konfiguracja modów'), ['config', 'defaultconfigs', 'kubejs', 'scripts']],
+      ['fa-gear', t('Ustawienia gry i lista serwerów'), []],
+    ];
+    const total = el('p', { className: 'muted' });
+    const isLeft = (rel: string) => skip.has(rel) || skip.has(rel.split('/')[0]);
+    const count = () => {
+      const left = res.files.filter((f) => isLeft(f.rel)).reduce((sum, f) => sum + f.bytes, 0);
+      total.textContent = t('Pomijane: {0} z {1} na dysku.', fmtSize(left), fmtSize(res.files.reduce((sum, f) => sum + f.bytes, 0)));
+    };
+    const check = (text: (Node | string)[], checked: boolean, onChange: (on: boolean) => void) => {
+      const input = control<HTMLInputElement>('input', { type: 'checkbox', checked });
+      input.addEventListener('change', () => { onChange(input.checked); count(); });
+      return { input, row: el('label', { className: 'check' }, input, el('span', {}, ...text)) };
+    };
+    const sections = groups.flatMap(([picture, name, dirs]) => {
+      const files = res.files.filter((f) => (f.rel.includes('/') ? dirs.includes(f.rel.split('/')[0]) : !dirs.length)).sort((a, b) => b.bytes - a.bytes);
+      const present = dirs.filter((dir) => skip.has(dir) || files.some((f) => f.rel.startsWith(`${dir}/`)));
+      if (!files.length && !present.length) return [];
+      const items = files.map((f) => ({ f, ...check([
+        f.rel.startsWith('config/') || dirs.length === 1 ? f.rel.slice(f.rel.indexOf('/') + 1) : f.rel, ' ',
+        el('span', { className: 'hint', textContent: f.missing ? t('nie ma na tym komputerze') : fmtSize(f.bytes) }),
+      ], isLeft(f.rel), (on) => void (on ? skip.add(f.rel) : skip.delete(f.rel))) }));
+      // a whole folder leaves out what is added to it later too; the single choices wait under it
+      const lock = () => {
+        for (const { f, input } of items) {
+          input.disabled = dirs.length > 0 && skip.has(f.rel.split('/')[0]);
+          input.checked = isLeft(f.rel);
+        }
+      };
+      const whole = present.map((dir) => check([el('b', { textContent: t('Cały folder {0}', dir) }), ' ', el('span', { className: 'hint', textContent: t('także to, co dodasz później') })],
+        skip.has(dir), (on) => { if (on) skip.add(dir); else skip.delete(dir); lock(); }).row);
+      lock();
+      return [el('details', { open: files.some((f) => isLeft(f.rel)) },
+        el('summary', {}, icon(picture), ' ', name, ' ', el('span', { className: 'hint', textContent: fmtSize(files.reduce((sum, f) => sum + f.bytes, 0)) })),
+        ...whole, ...items.map((i) => i.row))];
+    });
+    count();
+    const save = el('button', { type: 'button', className: 'primary' }, icon('fa-check'), ' ', t('Zapisz'));
+    const cancel = el('button', { type: 'button' }, t('Anuluj'));
+    const close = modalWindow(t('Co pomijać w kopii na koncie'), [
+      el('p', { className: 'muted', textContent: t('Zaznaczone rzeczy nie trafią na konto, a pobranie z konta ich nie ruszy. Mody i paczki z Modrinth zapisują się jako link, więc prawie nic nie ważą w kopii.') }),
+      el('div', { className: 'cloud-skip-list' }, ...sections), total,
+    ], [cancel, save]);
+    cancel.addEventListener('click', close);
+    save.addEventListener('click', async () => {
+      const ok = await d.busy(save, () => guard(async () => {
+        await api.cloudSetSkip(profileId, [...skip]);
+        return true;
+      }));
+      if (!ok) return;
+      close();
+      d.toast(t('Zapisano, co pomijać. Kopia na koncie zmieni się przy następnym zapisie.'));
+      if (d.editing() === profileId) await render(profileId, true);
+    });
   }
 
   /** Uploads; when another computer saved in between, the player picks which copy wins. */
@@ -180,6 +247,10 @@ export function initCloudProfiles(d: CloudDeps) {
   $('#cloud-download').addEventListener('click', (e) => withButton(e.currentTarget as HTMLButtonElement, async (id) => {
     if (last?.remote) await download(id, last.remote);
   }));
+  $('#cloud-skip').addEventListener('click', (e) => {
+    const id = d.editing();
+    if (id) void d.busy(e.currentTarget as HTMLButtonElement, () => chooseSkipped(id));
+  });
   $('#cloud-auto').addEventListener('change', async (e) => {
     const box = e.currentTarget as HTMLInputElement;
     const id = d.editing();

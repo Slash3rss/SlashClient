@@ -1,14 +1,16 @@
 import AdmZip from 'adm-zip';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  changedSince, cloudAction, cloudErrorText, CloudLinks, installInto, newestChange, registerCloudProfiles, settingsHash, validCloudId,
+  changedSince, cleanSkip, CLOUD_PARTS, cloudAction, cloudFiles, cloudErrorText, CloudLinks, installInto, newestChange, registerCloudProfiles, settingsHash, uploadCloud, validCloudId,
   type CloudLink, type CloudProfile,
 } from '../src/main/cloudProfiles';
+import { settingsOf, writeProfilePack } from '../src/main/profilePack';
 import { newProfile } from '../src/main/store';
 import { setLang } from '../src/shared/i18n';
 
@@ -135,6 +137,119 @@ describe('profiles on the account: local changes and links', () => {
     assert.equal(profile.icon, '');
     await fs.rm(game, { recursive: true, force: true });
     await fs.rm(file, { force: true });
+  });
+});
+
+describe('what the copy leaves alone', () => {
+  const put = async (game: string, files: Record<string, string>) => {
+    for (const [rel, text] of Object.entries(files)) {
+      await fs.mkdir(path.dirname(path.join(game, rel)), { recursive: true });
+      await fs.writeFile(path.join(game, rel), text);
+    }
+  };
+
+  it('is not packed, and its changes do not count as changes to send', async () => {
+    const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-skip-'));
+    await put(game, { 'resourcepacks/Big/a.png': 'aaaa', 'resourcepacks/ok.zip': 'z', 'mods/own.jar': 'm', 'config/a.json': '{}', 'options.txt': 'o' });
+    const skip = ['mods', 'resourcepacks/Big', 'options.txt', 'config/gone.json'];
+    const out = path.join(game, 'out.mrpack');
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' });
+    await writeProfilePack({
+      gameDir: game, out, name: 'P', gameVersion: '1.21.4', loader: 'fabric', loaderVersion: '0.16.9', parts: CLOUD_PARTS, skip,
+      settings: { ...settingsOf(profile), cloudSkip: skip }, resolve: async () => ({ links: new Map(), manual: new Map() }),
+    });
+    const names = new AdmZip(out).getEntries().map((e) => e.entryName).filter((n) => n.startsWith('overrides/')).sort();
+    assert.deepEqual(names, ['overrides/config/a.json', 'overrides/resourcepacks/ok.zip']);
+
+    const files = await cloudFiles(game, skip);
+    assert.equal(files.find((f) => f.rel === 'resourcepacks/Big')?.bytes, 4);
+    assert.deepEqual(files.filter((f) => f.missing).map((f) => f.rel), ['config/gone.json']);
+
+    const old = new Date(Date.now() - 60_000);
+    for (const rel of ['resourcepacks/Big', 'resourcepacks/ok.zip', 'resourcepacks', 'config/a.json', 'config']) await fs.utimes(path.join(game, rel), old, old);
+    profile.cloudSkip = skip;
+    const synced: CloudLink = { cloudId: 'abcdefgh-1', revision: 1, syncedAt: Date.now() - 30_000, settingsHash: settingsHash(profile), auto: true };
+    await fs.writeFile(path.join(game, 'resourcepacks', 'Big', 'a.png'), 'changed');
+    await fs.writeFile(path.join(game, 'mods', 'own.jar'), 'changed');
+    assert.equal(await changedSince(game, profile, synced), false);
+    // a different choice changes the copy
+    profile.cloudSkip = ['mods'];
+    assert.equal(await changedSince(game, profile, synced), true);
+    await fs.rm(game, { recursive: true, force: true });
+  });
+
+  it('stays when the account copy is downloaded, also what the other computer chose', async () => {
+    const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-skipdl-'));
+    await put(game, { 'mods/mine.jar': 'mine', 'mods/off.jar.disabled': 'off', 'mods/old.jar': 'old', 'config/keep/a.json': 'local', 'config/old.json': 'old' });
+    const pack = (settings: object) => {
+      const zip = new AdmZip();
+      zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'P', files: [], dependencies: { minecraft: '1.21.4', 'fabric-loader': '0.16.9' } })));
+      zip.addFile('overrides/mods/new.jar', Buffer.from('new'));
+      // an older copy may still hold what is left alone now
+      zip.addFile('overrides/config/keep/a.json', Buffer.from('account'));
+      zip.addFile('slashclient.profile.json', Buffer.from(JSON.stringify({ name: 'P', ...settings })));
+      const file = path.join(game, 'copy.mrpack');
+      zip.writeZip(file);
+      return file;
+    };
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric', cloudSkip: ['mods/mine.jar', 'config/keep'] });
+    await installInto(profile, game, pack({ cloudSkip: ['mods/off.jar'] }));
+    assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['mine.jar', 'new.jar', 'off.jar.disabled']);
+    assert.deepEqual(await fs.readdir(path.join(game, 'config')), ['keep']);
+    assert.equal(await fs.readFile(path.join(game, 'config', 'keep', 'a.json'), 'utf8'), 'local');
+    assert.deepEqual(profile.cloudSkip, ['mods/off.jar']);
+    // a copy made by an older launcher does not clear the choice
+    await installInto(profile, game, pack({}));
+    assert.deepEqual(profile.cloudSkip, ['mods/off.jar']);
+    await fs.rm(game, { recursive: true, force: true });
+  });
+
+  it('keeps only names of things a copy carries', () => {
+    assert.deepEqual(cleanSkip(['mods', 'mods', 'config/a', 'saves/World', '../x', 'mods/../../x', 'mods\\x', 5, 'options.txt']), ['config/a', 'mods', 'options.txt']);
+    assert.deepEqual(cleanSkip('mods'), []);
+  });
+});
+
+describe('uploading to the account', () => {
+  it('follows the limit set on the server and names the biggest files', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-cloudup-'));
+    const file = path.join(dir, 'p.mrpack');
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from('{}'));
+    // one folder in many files counts as one thing
+    zip.addFile('overrides/resourcepacks/Big/a.png', randomBytes(700 * 1024));
+    zip.addFile('overrides/resourcepacks/Big/deep/b.png', randomBytes(700 * 1024));
+    zip.addFile('overrides/mods/own.jar', randomBytes(900 * 1024));
+    zip.writeZip(file);
+
+    let limits: { maxBytes: number } | undefined;
+    let answer = 200;
+    let sent = 0;
+    const server = http.createServer((req, res) => {
+      if (req.method === 'GET') return void res.end(JSON.stringify({ profiles: [], limits }));
+      sent++;
+      req.resume().on('end', () => res.writeHead(answer).end(answer === 200 ? JSON.stringify({ profile: remote(1) }) : 'too large'));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const upload = () => uploadCloud({
+      server: `http://127.0.0.1:${(server.address() as { port: number }).port}`, token: 't', id: 'abcdefgh-1', file, name: 'P', gameVersion: '1.21.4', loader: 'fabric', base: 0,
+    });
+    try {
+      limits = { maxBytes: 1024 * 1024 };
+      await assert.rejects(upload(), /ma 2\.2 MB, a limit to 1 MB\. Najwięcej zajmują: resourcepacks\/Big \(1\.4 MB\), mods\/own\.jar \(0\.9 MB\)\. Możesz je pominąć/);
+      assert.equal(sent, 0);
+      // raised in the panel: the same launcher sends it
+      limits = { maxBytes: 3 * 1024 * 1024 };
+      assert.equal((await upload()).revision, 1);
+      // a server that does not tell its limit decides by itself, and so does a proxy in front of it
+      limits = undefined;
+      answer = 413;
+      await assert.rejects(upload(), /na koncie\. Najwięcej zajmują: resourcepacks\/Big/);
+      assert.equal(sent, 2);
+    } finally {
+      server.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
