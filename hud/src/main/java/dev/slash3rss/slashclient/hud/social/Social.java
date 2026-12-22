@@ -1131,7 +1131,7 @@ public final class Social {
 		Thread.ofVirtual().start(() -> {
 			try {
 				JsonObject res = request("POST", "/lan/join", body, 10);
-				join("127.0.0.1:" + res.get("port").getAsInt(), name);
+				join("127.0.0.1:" + res.get("port").getAsInt(), name, true);
 			} catch (Exception e) {
 				toast(Component.translatable("slashclient-hud.lan.failed").getString(), errorText(e), "info");
 			}
@@ -1203,23 +1203,34 @@ public final class Social {
 
 	/** Leaves the world or server this game is in and joins `address`, as the server list would. */
 	public static void join(String address) {
-		join(address, "");
+		join(address, "", false);
 	}
 
-	private static void join(String address, String name) {
+	/** `lan`: a world open to LAN. The game lets a player without a Microsoft account into those, as it does from its own list of LAN worlds. */
+	private static void join(String address, String name, boolean lan) {
 		if (address == null || !address.matches("[\\w.-]{1,253}(:\\d{1,5})?")) return;
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
 			if (address.equalsIgnoreCase(currentServer())) return;
 			if (mc.level != null) dev.slash3rss.slashclient.hud.Compat.leaveWorld(mc, Component.translatable("slashclient-hud.invite.leaving"));
 			var parent = new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(new net.minecraft.client.gui.screens.TitleScreen());
-			var data = new net.minecraft.client.multiplayer.ServerData(name.isEmpty() ? address : name, address, net.minecraft.client.multiplayer.ServerData.Type.OTHER);
+			String shown = name.isEmpty() ? address : name;
+			//#if MC >= 1.20.2
+			var data = new net.minecraft.client.multiplayer.ServerData(shown, address, lan ? net.minecraft.client.multiplayer.ServerData.Type.LAN : net.minecraft.client.multiplayer.ServerData.Type.OTHER);
+			//#else
+			//$ var data = new net.minecraft.client.multiplayer.ServerData(shown, address, lan);
+			//#endif
 			//#if MC >= 1.20.5
 			net.minecraft.client.gui.screens.ConnectScreen.startConnecting(parent, mc, net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address), data, false, null);
 			//#else
 			//$ net.minecraft.client.gui.screens.ConnectScreen.startConnecting(parent, mc, net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address), data, false);
 			//#endif
 		});
+	}
+
+	/** For the test: joins a friend's world as if the launcher had just opened the way to it at `address`. */
+	public static void joinLanForTest(String address, String name) {
+		join(address, name, true);
 	}
 
 	/** An account in the launcher (no tokens: those come only for the one picked). */

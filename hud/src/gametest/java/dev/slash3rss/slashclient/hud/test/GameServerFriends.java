@@ -2,6 +2,7 @@ package dev.slash3rss.slashclient.hud.test;
 
 import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.servers.PartnerServers;
+import dev.slash3rss.slashclient.hud.servers.Reconnect;
 import dev.slash3rss.slashclient.hud.servers.ServerFriends;
 import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
@@ -13,6 +14,7 @@ import dev.slash3rss.slashclient.hud.ui.Ui;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.multiplayer.ServerData;
@@ -200,6 +202,15 @@ public class GameServerFriends implements FabricClientGameTest {
 		context.runOnClient(mc -> screen().scrollToEndForTest());
 		context.waitTicks(3);
 		context.takeScreenshot("server-worlds-all");
+
+		// joined as a LAN world, or the game turns away a player without a Microsoft account; a server typed by hand is not one
+		ServerData before = context.computeOnClient(mc -> Reconnect.lastForTest());
+		context.runOnClient(mc -> Social.joinLanForTest("127.0.0.1:1", "Wyspa Ali"));
+		context.waitFor(mc -> Compat.screen(mc) instanceof DisconnectedScreen);
+		if (!context.computeOnClient(mc -> Reconnect.lastForTest().isLan())) throw new AssertionError("A friend's world is not joined as a LAN world");
+		context.runOnClient(mc -> Social.join("127.0.0.1:1"));
+		context.waitFor(mc -> Compat.screen(mc) instanceof DisconnectedScreen && !Reconnect.lastForTest().isLan());
+		context.runOnClient(mc -> Reconnect.lastForTest(before));
 
 		context.setScreen(() -> new LanScreen(null));
 		context.waitTicks(5);
