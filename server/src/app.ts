@@ -418,7 +418,7 @@ export function createApp(cfg: Config) {
   /** Who has a world open to LAN for friends (their launcher said so), and since when. */
   const lanHosts = new Map<string, number>();
   /** Friends' connections to those worlds going through the relay now. */
-  const lanGuests = new Set<{ host: string; guest: string; at: number }>();
+  const lanGuests = new Set<{ host: string; guest: string; at: number; end: (code?: number, reason?: string) => void }>();
   /** The connections that opened it: a launcher that closes takes its world along, not one still open elsewhere. */
   const lanSockets = new WeakSet<WebSocket>();
   /** What the launcher last said about each open world (HUD 0.9.89+). */
@@ -643,6 +643,7 @@ export function createApp(cfg: Config) {
   const lan = lanRules({
     db, authed, body, worldOf,
     changed: (userId) => {
+      dropLanGuests(userId);
       if (lanHosts.has(userId)) broadcastPresence(userId);
     },
     answer: (host, guest, ok) => answerLan(host, guest, ok),
@@ -871,6 +872,11 @@ export function createApp(cfg: Config) {
   /** Ends every live connection of an account (after a ban, a sign-out from the panel, a deletion). */
   function kick(userId: string) {
     for (const ws of sockets.get(userId) ?? []) ws.close(4003, 'signed out');
+    for (const g of [...lanGuests]) if (g.host === userId || g.guest === userId) g.end(4003, 'signed out');
+  }
+  /** Ends the connections to this player's world, and theirs to others', that the rules or the friendship no longer allow. */
+  function dropLanGuests(userId: string) {
+    for (const g of [...lanGuests]) if ((g.host === userId || g.guest === userId) && !lan.lets(g.host, g.guest)) g.end(4003, 'not_open');
   }
   /** Which session each live connection signed in with, so signing out also closes it. */
   const sessionOf = new WeakMap<WebSocket, string>();
@@ -1847,6 +1853,7 @@ export function createApp(cfg: Config) {
     ['DELETE', /^\/v1\/friends\/([\w-]+)$/, (req, [other]) => {
       const me = authed(req);
       if (!db.removeFriendship(me, other)) throw new HttpError(404, 'not_found');
+      dropLanGuests(me);
       mutes.store.forget(me, other);
       push(other, { type: 'friends' });
       return friendList(me);
@@ -1855,6 +1862,7 @@ export function createApp(cfg: Config) {
     ['POST', /^\/v1\/friends\/([\w-]+)\/block$/, (req, [other]) => {
       const me = authed(req);
       if (!db.removeFriendship(me, other)) throw new HttpError(404, 'not_found');
+      dropLanGuests(me);
       mutes.store.forget(me, other);
       db.block(me, other);
       push(other, { type: 'friends' });
@@ -3023,8 +3031,6 @@ export function createApp(cfg: Config) {
     // the host's own other game: one account on both sides, counted once
     const users = [...new Set([guest, host])];
     for (const u of users) tunnelCount(u, 1);
-    const entry = { host, guest, at: Date.now() };
-    lanGuests.add(entry);
     let open = true;
     const end = (code?: number, reason?: string) => {
       if (!open) return;
@@ -3034,6 +3040,8 @@ export function createApp(cfg: Config) {
       a.close(code, reason);
       b.close(code, reason);
     };
+    const entry = { host, guest, at: Date.now(), end };
+    lanGuests.add(entry);
     for (const [from, to] of [[a, b], [b, a]] as const) {
       // a speed limit each way: past it the sender is read more slowly (Minecraft just waits), nothing is lost
       let tokens = settings.num('lan.tunnelKbps') * 1024;
@@ -3113,6 +3121,11 @@ export function createApp(cfg: Config) {
         if (!p || p.asked || p.host !== me || p.joiner.readyState !== p.joiner.OPEN) return ws.close(4004, 'gone');
         pendingLan.delete(msg.id);
         clearTimeout(p.timer);
+        // blocked, or the rules changed, between the question and the answer
+        if (!lan.lets(me, p.joinerId)) {
+          p.joiner.close(4003, 'not_open');
+          return ws.close(4004, 'gone');
+        }
         // both sides count towards their limit of tunnels
         pair(p.joiner, ws, p.joinerId, me);
       } else ws.close(4000, 'bad');

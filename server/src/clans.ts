@@ -50,7 +50,11 @@ const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '
 
 /** Whether a text has a blocked word in it, as written or with digits read as letters. */
 export function offensive(text: string): boolean {
-  const lower = text.toLowerCase();
+  // word by word, so two plain words side by side are not a hidden one; letters written one by one ("k u r w a") are one word
+  return text.toLowerCase().replace(/(?<!\S)(\S)\s+(?=\S(?!\S))/g, '$1').split(/\s+/).some(offensiveWord);
+}
+
+function offensiveWord(lower: string): boolean {
   const plain = lower.replace(/[^a-ząćęłńóśźż]/g, '');
   const leet = lower.replace(/[0-9@$!]/g, (c) => LEET[c] ?? c).replace(/[^a-ząćęłńóśźż]/g, '');
   const folded = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');

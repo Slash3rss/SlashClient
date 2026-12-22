@@ -1149,12 +1149,36 @@ describe('who may join a world open to LAN', () => {
     await until(() => full.reason() === 'full');
     asking.ws.close();
     await until(() => alaSide.readyState === WebSocket.CLOSED);
+    // a friend already inside is out when the rules shut them out, once blocked, and once banned
+    const inside = async (who = ala) => {
+      hostWs.events.length = 0;
+      const j = await join(who.token, host.user.id);
+      accept((await hostWs.waitFor((e) => e.type === 'lan-connect' && e.from === who.user.id)).id);
+      await until(j.ok);
+      return j;
+    };
+    await rules({ mode: 'all', ask: false, max: 1 });
+    const ruled = await inside();
+    await rules({ mode: 'some', friends: [olek.user.id], ask: false, max: 1 });
+    await until(() => ruled.reason() === 'not_open');
+    assert.equal(mine.reason(), undefined);
+    await rules({ mode: 'all', ask: false, max: 1 });
+    const blocked = await inside();
+    assert.equal((await call('POST', `/v1/friends/${ala.user.id}/block`, host.token)).status, 200);
+    await until(() => blocked.reason() === 'not_open');
+    assert.equal(mine.reason(), undefined);
+    await rules({ mode: 'all', ask: true, max: 1 });
     const no = await join(olek.token, host.user.id);
     await hostWs.waitFor((e) => e.type === 'lan-ask' && e.from === olek.user.id);
     await call('POST', '/v1/me/lan-answer', host.token, { from: olek.user.id, ok: false });
     await until(() => no.reason() === 'refused');
     const soon = await join(olek.token, host.user.id);
     await until(() => soon.reason() === 'refused');
+    await rules({ mode: 'all', ask: false, max: 1 });
+    const banned = await inside(olek);
+    const boss = await login('Tomek');
+    assert.equal((await call('POST', `/v1/admin/users/${olek.user.id}`, boss.token, { banned: true })).status, 200);
+    await until(() => banned.reason() === 'signed out');
 
     for (const ws of [mine.ws, mineSide, hostWs.ws, alaWs.ws, olekWs.ws]) ws.close();
     await new Promise((r) => setTimeout(r, 100));

@@ -155,6 +155,10 @@ describe('the settings registry', () => {
     sql.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('groups.size', '99', 0)").run();
     s.reload();
     assert.equal(s.num('groups.size'), GROUP_SIZE);
+    // a size above what is allowed now: the most allowed, not the (smaller) default
+    sql.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('cloud.maxBytes', ?, 0)").run(String(1024 * 1024 * 1024));
+    s.reload();
+    assert.equal(s.num('cloud.maxBytes'), 256 * 1024 * 1024);
   });
 
   it('gives modules live limits', () => {

@@ -162,6 +162,8 @@ export class Settings {
           if (!this.box) continue;
           raw = this.box.open(raw, `setting:${r.key}`);
         }
+        // the most allowed got lower since: that much, not the default
+        if (def.type === 'bytes' && typeof raw === 'number' && def.max !== undefined && raw > def.max) raw = def.max;
         next.set(r.key, { value: validateSetting(def, raw), at: r.at, by: r.by });
       } catch {
         // a value an older or newer definition allowed: the default applies

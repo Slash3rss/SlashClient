@@ -119,12 +119,12 @@ export const SETTING_DEFS: SettingDef[] = [
   ]),
 
   ...group('cloud', [
-    bytes('cloud.maxBytes', 'Największy profil w chmurze', 'Largest cloud profile', CLOUD_LIMITS.maxBytes, 'Jedna paczka profilu.', 1 * MB, 2048 * MB),
+    bytes('cloud.maxBytes', 'Największy profil w chmurze', 'Largest cloud profile', CLOUD_LIMITS.maxBytes, 'Jedna paczka profilu. Serwer trzyma ją w pamięci w czasie zapisu, stąd najwyżej 256 MB.', 1 * MB, 256 * MB),
     { key: 'cloud.maxProfiles', label: 'Profili w chmurze na gracza', labelEn: 'Cloud profiles per player', description: 'Wspierający: razy mnożnik poziomu.', type: 'int', default: CLOUD_LIMITS.maxProfiles, min: 1, max: 10_000 },
     bytes('cloud.quotaBytes', 'Miejsce w chmurze na gracza', 'Cloud space per player', CLOUD_LIMITS.quotaBytes, 'Wszystkie profile jednego gracza razem (wspierający: razy mnożnik).', 1 * MB, 1024 * 1024 * MB),
     rate('cloud.uploadsPerMinute', 'Zapisy profili na minutę', 'Cloud saves per minute', 10, 'Na konto.'),
     rate('cloud.downloadsPerMinute', 'Pobrania profili na minutę', 'Cloud downloads per minute', 30, 'Na konto.'),
-    bytes('shares.maxBytes', 'Największy profil udostępniony kodem', 'Largest shared profile', SHARE_LIMITS.maxBytes, 'Profile udostępniane kodem (8 znaków).', 1 * MB, 2048 * MB),
+    bytes('shares.maxBytes', 'Największy profil udostępniony kodem', 'Largest shared profile', SHARE_LIMITS.maxBytes, 'Profile udostępniane kodem (8 znaków). Najwyżej 256 MB, jak w chmurze. Launcher 0.9.88 i starsze: zawsze do 50 MB.', 1 * MB, 256 * MB),
     { key: 'shares.days', label: 'Ważność kodu profilu', labelEn: 'Share code lifetime', description: 'Ile dni działa nowy kod.', type: 'duration', default: SHARE_LIMITS.days, min: 1, max: 3650, unit: 'dni' },
     { key: 'shares.maxActive', label: 'Kodów na gracza', labelEn: 'Codes per player', description: 'Najwięcej aktywnych kodów jednego gracza.', type: 'int', default: SHARE_LIMITS.maxActive, min: 1, max: 10_000 },
     bytes('shares.quotaBytes', 'Miejsce na kody na gracza', 'Share space per player', SHARE_LIMITS.quotaBytes, 'Wszystkie udostępnione profile jednego gracza razem.', 1 * MB, 1024 * 1024 * MB),

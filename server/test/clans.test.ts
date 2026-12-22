@@ -89,6 +89,10 @@ describe('clan tags', () => {
     }
     assert.ok(offensive('Ekipa Kurwiszonów'));
     assert.ok(offensive('k.u.r.w.a'));
+    assert.ok(offensive('To k u r w a'));
+    assert.ok(offensive('Ekipa ku.rw.iszonów'));
+    // the end of one word and the start of the next are not a word
+    assert.ok(!offensive('Pokazujemy swoje budowle'));
     assert.ok(!offensive('Ekipa ze SkyUp'));
     assert.ok(!offensive('Wojownicy Północy'));
   });
