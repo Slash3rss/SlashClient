@@ -5,8 +5,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * The way to Mod Menu's list of mods from our menus. Mod Menu puts its "Mods" button on the game's own
@@ -32,17 +30,15 @@ public final class ModList {
 		open = find(api == null ? MOD_MENU : api);
 	}
 
-	/** The icons of a menu with "Mods" at `at` when the player has Mod Menu; it names the button in its own translations. */
-	static List<MenuScreen.Nav> with(List<MenuScreen.Nav> tools, int at, Screen parent) {
-		if (open == null) return tools;
-		List<MenuScreen.Nav> out = new ArrayList<>(tools);
-		out.add(at, new MenuScreen.Nav(Ui.tr("modmenu.title"), "plug", () -> {
+	/** The button with "Mods" sharing its row when the player has Mod Menu, which names it in its own translations. */
+	static MenuScreen.Nav beside(MenuScreen.Nav nav, Screen parent) {
+		if (open == null) return nav;
+		return nav.with(new MenuScreen.Nav(Ui.tr("modmenu.title"), "plug", () -> {
 			try {
 				Minecraft.getInstance().setScreenAndShow((Screen) open.invoke(null, parent));
 			} catch (ReflectiveOperationException | LinkageError e) {
 				SlashHud.LOG.warn("SlashClient: Mod Menu's list did not open", e);
 			}
 		}));
-		return out;
 	}
 }

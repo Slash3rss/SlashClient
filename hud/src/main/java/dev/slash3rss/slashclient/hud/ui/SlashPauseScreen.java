@@ -34,7 +34,7 @@ public class SlashPauseScreen extends MenuScreen {
 			new Nav(Ui.tr("menu.returnToGame"), "play", this::onClose),
 			new Nav(Ui.tr("slashclient-hud.friends"), "user", () -> minecraft.setScreenAndShow(new FriendsScreen(this)))
 				.with(new Nav(Ui.tr("slashclient-hud.cosmetics"), "m-appearance", () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen(this)))),
-			new Nav(Ui.tr("slashclient-hud.editor"), "sliders", () -> minecraft.setScreenAndShow(HudEditScreen.settingsWindow()))));
+			ModList.beside(new Nav(Ui.tr("slashclient-hud.editor"), "sliders", () -> minecraft.setScreenAndShow(HudEditScreen.settingsWindow())), this)));
 		Nav options = new Nav(Ui.tr("menu.options"), "gear", () -> minecraft.setScreenAndShow(Compat.options(minecraft, this)));
 		//#if MC >= 26.3
 		// world options (difficulty, game rules, LAN...) beside the options in one row, shown whenever the game's own menu shows them
@@ -74,7 +74,7 @@ public class SlashPauseScreen extends MenuScreen {
 	}
 
 	private List<Nav> tools() {
-		return ModList.with(List.of(
+		return List.of(
 			new Nav(Ui.tr("gui.advancements"), "m-advancements", () -> {
 				//#if MC >= 1.20.5
 				if (minecraft.player != null) minecraft.setScreenAndShow(new AdvancementsScreen(minecraft.player.connection.getAdvancements(), this));
@@ -90,7 +90,7 @@ public class SlashPauseScreen extends MenuScreen {
 				SlashHud.config.customPause = false;
 				SlashHud.config.save();
 				minecraft.setScreenAndShow(new PauseScreen(true));
-			})), 3, this);
+			}));
 	}
 
 	/** Leaving the world or server, exactly as the game's own pause menu does it. */

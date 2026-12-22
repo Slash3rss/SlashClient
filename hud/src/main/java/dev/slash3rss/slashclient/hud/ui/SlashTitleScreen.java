@@ -41,13 +41,13 @@ public class SlashTitleScreen extends MenuScreen {
 			new Nav(Ui.tr("menu.singleplayer"), "world", () -> minecraft.setScreenAndShow(new SelectWorldScreen(this))),
 			new Nav(Ui.tr("menu.multiplayer"), "server", () -> minecraft.setScreenAndShow(new JoinMultiplayerScreen(this))),
 			new Nav(Ui.tr("slashclient-hud.friends"), "user", () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.social.FriendsScreen(this))),
-			new Nav(Ui.tr("slashclient-hud.editor"), "sliders", () -> minecraft.setScreenAndShow(HudEditScreen.settingsWindow())),
+			ModList.beside(new Nav(Ui.tr("slashclient-hud.editor"), "sliders", () -> minecraft.setScreenAndShow(HudEditScreen.settingsWindow())), this),
 			new Nav(Ui.tr("menu.options"), "gear", () -> minecraft.setScreenAndShow(dev.slash3rss.slashclient.hud.Compat.options(minecraft, this))));
 	}
 
 	/** Less used things: icons only, their names show on hover. Quitting is the last, in red. */
 	private List<Nav> tools() {
-		return ModList.with(List.of(
+		return List.of(
 			new Nav(Ui.tr("slashclient-hud.accounts.switch"), "m-accounts", () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.account.AccountsScreen(this))),
 			new Nav(Ui.tr("menu.online"), "cloud", () -> minecraft.setScreenAndShow(new RealmsMainScreen(this))),
 			new Nav(Ui.tr("options.language"), "language", () -> minecraft.setScreenAndShow(new LanguageSelectScreen(this, minecraft.options, minecraft.getLanguageManager()))),
@@ -56,7 +56,7 @@ public class SlashTitleScreen extends MenuScreen {
 				SlashHud.config.save();
 				minecraft.setScreenAndShow(new TitleScreen());
 			}),
-			new Nav(Ui.tr("menu.quit"), "power", minecraft::stop, true)), 3, this);
+			new Nav(Ui.tr("menu.quit"), "power", minecraft::stop, true));
 	}
 
 	//#if MC >= 1.20.2
