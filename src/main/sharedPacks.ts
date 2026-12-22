@@ -63,20 +63,32 @@ async function copyWhole(from: string, to: string): Promise<void> {
   }
 }
 
+/** Copies cut short by closing the launcher, removed at its start (nothing is being copied then). */
+export async function clearUnfinishedCopies(): Promise<void> {
+  const folder = path.join(sharedPacksRoot(), PACK_FOLDER);
+  for (const name of await fs.readdir(folder).catch(() => [] as string[])) {
+    if (/^\.[0-9a-f]{8}\.copying$/.test(name)) await fs.rm(path.join(folder, name), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function sha1(file: string): Promise<string> {
   const hash = createHash('sha1');
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
   return hash.digest('hex');
 }
 
-/** Whether two packs (files, or unpacked folders) hold the same. */
-async function same(a: string, b: string): Promise<boolean> {
+/**
+ * Whether two packs hold the same: zips by their contents, unpacked folders by the names and sizes in them.
+ * shortcut: a folder's file changed to one of the same size goes unnoticed; reading ten thousand files to
+ * find it kept "Zapisz" waiting for minutes. Compare the contents if a wrong answer ever costs more than a hint.
+ */
+async function same(a: string, b: string, inFolder = false): Promise<boolean> {
   const [x, y] = await Promise.all([fs.stat(a), fs.stat(b)]);
   if (x.isDirectory() !== y.isDirectory()) return false;
-  if (!x.isDirectory()) return x.size === y.size && (await sha1(a)) === (await sha1(b));
+  if (!x.isDirectory()) return x.size === y.size && (inFolder || (await sha1(a)) === (await sha1(b)));
   const [m, n] = (await Promise.all([fs.readdir(a), fs.readdir(b)])).map((l) => l.sort());
   if (m.join('\n') !== n.join('\n')) return false;
-  for (const name of m) if (!(await same(path.join(a, name), path.join(b, name)))) return false;
+  for (const name of m) if (!(await same(path.join(a, name), path.join(b, name), true))) return false;
   return true;
 }
 

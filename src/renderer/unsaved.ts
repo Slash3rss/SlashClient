@@ -13,6 +13,8 @@ interface Tracked {
   /** What has changes, e.g. "w profilu „SlashClient 26.3”". */
   label: () => string;
   revert: () => void;
+  /** Being saved, with what takes the time, e.g. "Kopiowanie paczek…". */
+  saving?: string;
 }
 
 const tracked: Tracked[] = [];
@@ -35,6 +37,19 @@ export function trackUnsaved(form: HTMLFormElement, opts: { label: () => string;
   form.addEventListener('change', mark);
   return {
     isDirty: () => entry.dirty,
+    /** A save that takes a while: the bar says what it waits for, and the form and "Zapisz" wait with it. */
+    saving: async <T>(what: string, run: () => Promise<T>): Promise<T> => {
+      entry.saving = what;
+      form.inert = true;
+      update();
+      try {
+        return await run();
+      } finally {
+        entry.saving = undefined;
+        form.inert = false;
+        update();
+      }
+    },
     clean: () => {
       if (!entry.dirty) return;
       entry.dirty = false;
@@ -62,7 +77,9 @@ function update() {
   });
   const save = el('button', { type: 'button', className: 'primary' }, icon('fa-floppy-disk'), ' ', t('Zapisz'));
   save.addEventListener('click', () => dirty.form.requestSubmit());
-  const content = [icon('fa-circle-exclamation'), el('span', { className: 'unsaved-text' }, el('b', { textContent: t('Masz niezapisane zmiany') }), ' ', dirty.label()),
+  revert.disabled = save.disabled = !!dirty.saving;
+  const content = [dirty.saving ? el('span', { className: 'spinner' }) : icon('fa-circle-exclamation'),
+    el('span', { className: 'unsaved-text' }, el('b', { textContent: dirty.saving ?? t('Masz niezapisane zmiany') }), ' ', dirty.label()),
     el('span', { className: 'grow' }), revert, save];
   if (bar) bar.replaceChildren(...content);
   else {

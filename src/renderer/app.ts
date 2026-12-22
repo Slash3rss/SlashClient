@@ -1823,11 +1823,20 @@ $('#profile-form').addEventListener('input', (e) => {
 
 $('#profile-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const current = store.profiles.find((p) => p.id === editingId);
+  let current = store.profiles.find((p) => p.id === editingId);
   // a form filled with another profile must not be saved into this one
   if (!current || current.id !== loadedProfileId) return;
   const data = new FormData(e.target as HTMLFormElement);
   const str = (k: string) => String(data.get(k) ?? '').trim();
+  const { id } = current;
+  // its packs join the shared ones first: a copy that fails (a full disk) leaves the profile as it was
+  let shared: { copied: number; kept: string[] } | undefined;
+  if (data.get('sharedPacks') === 'on' && !current.sharedPacks) {
+    shared = await profileUnsaved.saving(t('Kopiowanie paczek do wspólnego folderu…'), () => guard(() => api.sharePacks(id, str('gameDir'))));
+    // as it is now: a big pack takes a while, and the profile may have changed or gone meanwhile
+    current = store.profiles.find((p) => p.id === id);
+    if (!shared || !current) return;
+  }
   // a version changed in the background since the form was filled (a modpack update) is kept, not undone by an older form
   const versionMoved = versionKey(current) !== loadedVersion;
   const updated: Profile = {
@@ -1851,9 +1860,6 @@ $('#profile-form').addEventListener('submit', async (e) => {
     width: Number(str('width')) || 854,
     height: Number(str('height')) || 480,
   };
-  // its packs join the shared ones first: a copy that fails (a full disk) leaves the profile as it was
-  let shared: { copied: number; kept: string[] } | undefined;
-  if (updated.sharedPacks && !current.sharedPacks && !(shared = await guard(() => api.sharePacks(updated.id, updated.gameDir)))) return;
   if ((await guard(() => api.saveProfile(updated))) !== undefined) {
     profileUnsaved.clean();
     toast('Zapisano profil');

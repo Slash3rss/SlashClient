@@ -981,6 +981,7 @@ const EN: Record<string, string> = {
   '{0} (kopia)': '{0} (copy)',
   'Kopiowanie profilu: {0}': 'Duplicating profile: {0}',
   'Kopiowanie plików': 'Copying files',
+  'Kopiowanie paczek do wspólnego folderu…': 'Copying packs to the shared folder…',
   'Eksportuj profil': 'Export profile',
   'Importuj profil': 'Import profile',
   'Udostępnij kodem': 'Share by code',

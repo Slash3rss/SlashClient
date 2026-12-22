@@ -10,7 +10,7 @@ import { copyManualFiles } from '../src/main/manualFiles';
 import { checkUpdates, installMrpack, installProject, listInstalled, packDest, readManifest, shareManifest, writeManifest, type ManifestEntry } from '../src/main/modrinth';
 import { paths } from '../src/main/paths';
 import { countParts } from '../src/main/profilePack';
-import { inGame, shareOwnPacks, sharedPacksRoot, usePackSharing } from '../src/main/sharedPacks';
+import { clearUnfinishedCopies, inGame, shareOwnPacks, sharedPacksRoot, usePackSharing } from '../src/main/sharedPacks';
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 async function write(file: string, data: string) {
@@ -34,6 +34,29 @@ describe('shared resource packs', () => {
     paths.root = root;
     usePackSharing(() => false);
     await fs.rm(base, { recursive: true, force: true });
+  });
+
+  it('loses copies cut short at the next start, and nothing else', async () => {
+    const folder = path.join(sharedPacksRoot(), 'resourcepacks');
+    await write(path.join(folder, '.0669b879.copying/assets/x.png'), 'x');
+    await write(path.join(folder, '.git/x'), 'x');
+    await write(path.join(folder, 'my.copying/x'), 'x');
+    await clearUnfinishedCopies();
+    assert.deepEqual((await fs.readdir(folder)).sort(), ['.git', 'my.copying']);
+    await fs.rm(folder, { recursive: true });
+    // no shared folder at all
+    await clearUnfinishedCopies();
+  });
+
+  it('says an unpacked pack differs by the names and sizes in it', async () => {
+    const [x, y] = ['x', 'y'].map((n) => path.join(base, n));
+    const folder = path.join(sharedPacksRoot(), 'resourcepacks');
+    for (const dir of [x, y]) await write(path.join(dir, 'resourcepacks/pack/assets/a.png'), 'abc');
+    assert.deepEqual(await shareOwnPacks(x), { copied: ['pack'], kept: [] });
+    assert.deepEqual(await shareOwnPacks(y), { copied: [], kept: [] });
+    await write(path.join(y, 'resourcepacks/pack/assets/a.png'), 'abcd');
+    assert.deepEqual(await shareOwnPacks(y), { copied: [], kept: ['pack'] });
+    await fs.rm(folder, { recursive: true });
   });
 
   it('are used by the profiles with it on only, and a profile gets its own back when it is off', async () => {

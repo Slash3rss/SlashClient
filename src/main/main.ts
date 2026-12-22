@@ -10,7 +10,7 @@ import { analyzeCrash } from './crash';
 import { currentIconId, iconFile, iconFromFile, iconFromLibrary, iconFromUrl, LIBRARY } from './profileIcon';
 import { libraryIcons, removeFromLibrary } from './iconLibrary';
 import { pullShared, pushShared, sharedDirFor } from './sync';
-import { inGame, shareOwnPacks, usePackSharing } from './sharedPacks';
+import { clearUnfinishedCopies, inGame, shareOwnPacks, usePackSharing } from './sharedPacks';
 import { createLineBatcher } from './gamelog';
 import { createConsoleWindows } from './consoleWindow';
 import { profileLinkHandle } from '../shared/profileLinks';
@@ -3661,6 +3661,7 @@ app.whenReady().then(async () => {
   // In development the Dock would otherwise show Electron's default icon.
   if (process.platform === 'darwin') app.dock?.setIcon(nativeImage.createFromPath(ICON));
   store = await loadStore();
+  void clearUnfinishedCopies();
   usePackSharing(
     (dir) => store.profiles.some((p) => p.sharedPacks && path.resolve(profileGameDir(p)) === path.resolve(dir)),
     () => new Set(store.profiles.filter((p) => p.sharedPacks).map((p) => p.versionId)).size > 1,
