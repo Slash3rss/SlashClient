@@ -173,7 +173,12 @@ CREATE TABLE IF NOT EXISTS wiki_redirects (slug TEXT PRIMARY KEY, target TEXT NO
     return !!this.sql.prepare('SELECT 1 FROM wiki_deleted WHERE slug = ?').get(slug);
   }
 
-  /** Off the site and the panel's list; the versions stay, so making a page with the same address brings its history back. */
+  /** A deleted page whose versions are kept: another page at its address would show its old text. */
+  inTrash(slug: string): boolean {
+    return this.deleted(slug) && !!this.sql.prepare('SELECT 1 FROM wiki_versions WHERE slug = ? LIMIT 1').get(slug);
+  }
+
+  /** Off the site and the panel's list; the versions stay, so `undelete` brings the page back with its history. */
   remove(slug: string, by: string) {
     this.changes++;
     this.sql.prepare('INSERT INTO wiki_deleted (slug, at, by_uuid) VALUES (?, ?, ?) ON CONFLICT (slug) DO UPDATE SET at = excluded.at, by_uuid = excluded.by_uuid').run(slug, this.now(), by);

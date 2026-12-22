@@ -300,6 +300,32 @@ describe('notifications', () => {
     assert.equal(test.payload.body, 'Powiadomienia działają.');
   });
 
+  it('signing out everywhere and a ban end the notifications', async () => {
+    const z = await login('LostPhone');
+    const count = async () => (await call('GET', '/v1/push/subscriptions', (await login('LostPhone')).token)).body.subscriptions?.length;
+    await subscribe(z, phone('lost'));
+    assert.equal(await count(), 1);
+    app.db.removeSessions(z.user.id);
+    assert.equal(await count(), 0);
+    await subscribe(await login('LostPhone'), phone('lost2'));
+    app.db.setBanned(z.user.id, true);
+    app.db.setBanned(z.user.id, false);
+    assert.equal(await count(), 0);
+  });
+
+  it('a server key that no longer opens (another STORAGE_SECRET_KEY) costs the notification, not the server', async () => {
+    const file = path.join(dir, 'other-key.db');
+    const start = (secretKey?: string) => createApp({ dbFile: file, publicUrl: 'https://client.example', allowDevLogin: true, loginsPerMinute: 10_000, oauth: {}, fetchImpl: fakeFetch, storage: { secretKey } });
+    const first = start(randomBytes(32).toString('base64'));
+    first.phones.keys();
+    await first.close();
+    for (const key of [randomBytes(32).toString('base64'), undefined]) {
+      const next = start(key);
+      assert.equal(await next.phones.onEvent('someone', { type: 'friends', request: { id: 'x', name: 'Ala' } }), 0);
+      await next.close();
+    }
+  });
+
   it('drops what goes past the per-minute limit', async () => {
     app.settings.set({ 'push.perMinute': 2 }, 'test');
     const m = await login('LimM');

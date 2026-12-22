@@ -311,6 +311,7 @@ export function wikiRoutes(ctx: WikiContext) {
       if (!isSlug(b.slug)) ctx.fail(400, 'bad_slug');
       const slug = b.slug as string;
       if (store.exists(slug)) ctx.fail(409, 'exists');
+      if (store.inTrash(slug)) ctx.fail(409, 'wiki_in_trash');
       const section = typeof b.section === 'string' && /^[a-z0-9-]{1,30}$/.test(b.section) ? b.section : 'inne';
       const titles = { pl: typeof b.title === 'string' ? b.title.trim().slice(0, 200) : '', en: typeof b.titleEn === 'string' ? b.titleEn.trim().slice(0, 200) : '' };
       if (!titles.pl) ctx.fail(400, 'empty');
@@ -337,7 +338,7 @@ export function wikiRoutes(ctx: WikiContext) {
     // a deleted page back (its versions were kept)
     ['POST', /^\/v1\/admin\/wiki\/pages\/([a-z0-9-]{1,64})\/undelete$/, (req, [slug]) => {
       const me = ctx.admin(req);
-      if (!isSlug(slug) || !store.deleted(slug) || !ctx.sql.prepare('SELECT 1 FROM wiki_versions WHERE slug = ?').get(slug)) ctx.fail(404, 'not_found');
+      if (!isSlug(slug) || !store.inTrash(slug)) ctx.fail(404, 'not_found');
       store.undelete(slug);
       store.syncSeed();
       ctx.audit(me, 'wiki_undelete', target(slug), slug);
@@ -350,6 +351,7 @@ export function wikiRoutes(ctx: WikiContext) {
       if (!isSlug(to)) ctx.fail(400, 'bad_slug');
       if (to === slug) return editorView(slug);
       if (store.exists(to as string)) ctx.fail(409, 'exists');
+      if (store.inTrash(to as string)) ctx.fail(409, 'wiki_in_trash');
       store.rename(slug, to as string, me);
       ctx.audit(me, 'wiki_rename', target(to as string), `${slug} → ${to}`);
       return editorView(to as string);

@@ -135,9 +135,9 @@ sqlite3 /var/lib/slashclient/social.db ".backup /root/backups/social-$T.db"
 tar czf /root/backups/app-$T.tgz -C /opt/slashclient app
 find /root/backups -type f -mtime +30 -delete'   # polityka prywatności obiecuje najwyżej 30 dni
 ```
-Potem kod (tylko `src`, `web` i `package.json`):
+Potem kod (tylko `src`, `web`, `package.json` i `package-lock.json`; `npm ci` instaluje biblioteki z poprawkami bezpieczeństwa):
 ```
-git archive HEAD:server src web package.json | ssh slashclient   'cd /opt/slashclient/app && tar xf - && chown -R root:root src web && systemctl restart slashclient'
+git archive HEAD:server src web package.json package-lock.json | ssh slashclient   'cd /opt/slashclient/app && tar xf - && chown -R root:root src web && npm ci --omit=dev --no-audit --no-fund && systemctl restart slashclient'
 ```
 Sprawdź `https://slashclient.pl/v1/health`. W tym samym kontenerze działa API listy serwerów `api.slash3rss.dev`
 (osobny projekt: `/opt/api-slash3rss`, usługa `api-slash3rss`, wpis Caddy w `/etc/caddy/sites`, baza MariaDB

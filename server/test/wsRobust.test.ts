@@ -53,6 +53,11 @@ describe('websockets with bad messages', () => {
     assert.ok(await healthy());
   });
 
+  it('a sign-in that does not come in time is not called a bad session (4001 makes the clients forget it)', async () => {
+    const ws = new WebSocket(base.replace('http', 'ws') + '/v1/ws');
+    assert.equal(await new Promise((r) => ws.once('close', r)), 4000);
+  });
+
   it('a request body over the limit is refused without ending the process', async () => {
     const big = await fetch(base + '/v1/auth/dev', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'x'.repeat(40_000) }) }).catch(() => undefined);
     if (big) assert.equal(big.status, 413);

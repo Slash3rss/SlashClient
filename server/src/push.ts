@@ -297,7 +297,11 @@ export function createPush(ctx: PushContext) {
       console.error('powiadomienia:', (err as Error).message);
     }
     if (!notice) return undefined;
-    return deliver(uuid, notice);
+    // nobody waits for it: an error left here (STORAGE_SECRET_KEY changed, so the server's own key does not open) would end the process
+    return deliver(uuid, notice).catch((err) => {
+      console.error('powiadomienia:', (err as Error).message);
+      return 0;
+    });
   }
 
   const view = (s: Row) => ({ id: s.id, label: s.label, lang: s.lang, prefs: prefsOf(s.prefs), createdAt: s.createdAt, usedAt: s.usedAt });

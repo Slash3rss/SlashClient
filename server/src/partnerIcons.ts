@@ -235,6 +235,8 @@ function decodeGif(data: Buffer, limits: IconLimits): Icon {
     need(9);
     const left = data.readUInt16LE(at), top = data.readUInt16LE(at + 2), w = data.readUInt16LE(at + 4), h = data.readUInt16LE(at + 6), f = data[at + 8];
     at += 9;
+    // a frame says its own size: unchecked, a tiny file could ask for gigabytes (a little past the canvas is cut off below)
+    if (w > MAX_CANVAS || h > MAX_CANVAS) bad();
     let table = globalTable;
     if (f & 0x80) {
       const n = 3 * (2 << (f & 7));

@@ -281,6 +281,21 @@ describe('challenges: counting and paying', () => {
     reset();
   });
 
+  it('a server challenge switched off keeps counting for who already has it', async () => {
+    only({ d_skyup_30: { target: 3 } }, 1, 0);
+    const a = await login('ChalOff');
+    const t = Date.UTC(2026, 9, 21, 10);
+    await app.challenges.played(credit(a.user.id, 60, 'skyup.pl'), t);
+    only({}, 1, 0);
+    await app.challenges.played(credit(a.user.id, 120, 'skyup.pl'), t + 60_000);
+    assert.equal(app.challenges.store.get(a.user.id, 'd:2026-10-21', 'server_minutes:skyup.pl'), 180);
+    assert.ok(app.challenges.store.assigned(a.user.id, 'd:2026-10-21')[0].done_at);
+    // the next day nobody has it
+    await app.challenges.played(credit(a.user.id, 120, 'skyup.pl'), t + 86_400_000);
+    assert.equal(app.challenges.store.get(a.user.id, 'd:2026-10-22', 'server_minutes:skyup.pl'), 0);
+    reset();
+  });
+
   it('counts messages under the daily cap, sprays one in 30 seconds, and tells the launcher', async () => {
     only({ d_messages_5: { target: 2, sparks: 11 } }, 1, 0);
     app.settings.set({ 'sparks.messagesPerDay': 3, 'challenges.dailyBonus': 0 }, 'test');

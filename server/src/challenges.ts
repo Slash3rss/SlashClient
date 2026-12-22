@@ -306,6 +306,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS sparks_ledger_challenge ON sparks_ledger(uuid,
     this.sql.prepare('DELETE FROM challenge_keys WHERE uuid = ? AND period = ? AND counter = ?').run(uuid, period, counter);
   }
 
+  /** The servers of the minutes challenges players have in these periods and have not finished. */
+  assignedServers(periods: string[]): string[] {
+    return (this.sql.prepare(`SELECT DISTINCT json_extract(data, '$.server') AS server FROM challenge_assigned
+      WHERE period IN (${periods.map(() => '?').join(', ')}) AND done_at IS NULL AND json_extract(data, '$.metric') = 'server_minutes'`)
+      .all(...periods) as { server: string | null }[]).flatMap((r) => r.server ?? []);
+  }
+
   /** Marks one done; false when it was already. */
   finish(uuid: string, period: string, id: string, at: number): boolean {
     return this.sql.prepare('UPDATE challenge_assigned SET done_at = ? WHERE uuid = ? AND period = ? AND id = ? AND done_at IS NULL').run(at, uuid, period, id).changes > 0;
@@ -493,7 +500,8 @@ export function createChallenges(deps: Deps) {
       store.prune(today);
     }
     const [daily, weekly] = keys(now);
-    const rules = [...new Set(registry.all().filter((c) => c.enabled && c.metric === 'server_minutes' && c.server).map((c) => c.server!))];
+    // a challenge switched off, changed or deleted in the panel still counts for those who have it this period
+    const rules = [...new Set([...registry.all().filter((c) => c.enabled && c.metric === 'server_minutes' && c.server).map((c) => c.server!), ...store.assignedServers([daily, weekly])])];
     let n = 0;
     for (const [uuid, p] of credits) {
       if (++n % TICK_BATCH === 0) await breather();

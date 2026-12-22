@@ -669,8 +669,11 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
     this.stmt('DELETE FROM users WHERE uuid = ?').run(uuid);
   }
 
+  /** Signs the account out everywhere; its phones get no more notifications until they sign in again. */
   removeSessions(uuid: string) {
     this.stmt('DELETE FROM sessions WHERE uuid = ?').run(uuid);
+    // the table is made by push.ts
+    if (this.stmt("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'push_subscriptions'").get()) this.stmt('DELETE FROM push_subscriptions WHERE uuid = ?').run(uuid);
   }
 
   // ---- the admin panel ----

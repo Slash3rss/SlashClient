@@ -208,6 +208,9 @@ describe('animated icon conversion', () => {
     huge.writeUInt16LE(5000, 6);
     assert.equal(code(huge), 'bad_icon');
     assert.equal(code(ANIMATION, { frames: 2, side: 128 }), 'too_many_frames');
+    // a small canvas with one frame that says it is 60000 × 60000 (3.6 GB when believed)
+    const frame = Buffer.from([0x2c, 0, 0, 0, 0, 0x60, 0xea, 0x60, 0xea, 0, 2, 1, 4, 0, 0x3b]);
+    assert.equal(code(Buffer.concat([Buffer.from('GIF89a'), Buffer.from([8, 0, 8, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255]), frame])), 'bad_icon');
   });
 });
 

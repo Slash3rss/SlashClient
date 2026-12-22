@@ -278,6 +278,12 @@ describe('wiki in the admin panel', () => {
     const list = await call('GET', '/v1/admin/wiki', adminToken);
     assert.ok(!list.body.pages.some((p: any) => p.slug === 'hud-proba'));
     assert.ok(list.body.deleted.some((d: any) => d.slug === 'hud-proba'));
+    // its address is not free: another page there would show the deleted one's text
+    assert.equal((await call('POST', '/v1/admin/wiki/pages', adminToken, { slug: 'hud-proba', title: 'x' })).body.error, 'wiki_in_trash');
+    await call('POST', '/v1/admin/wiki/pages', adminToken, { slug: 'hud-inna', section: 'hud', title: 'Inna' });
+    assert.equal((await call('POST', '/v1/admin/wiki/pages/hud-inna/rename', adminToken, { to: 'hud-proba' })).body.error, 'wiki_in_trash');
+    // an address left by a rename is free
+    assert.equal((await call('POST', '/v1/admin/wiki/pages/hud-inna/rename', adminToken, { to: 'hud-test' })).status, 200);
     const back = await call('POST', '/v1/admin/wiki/pages/hud-proba/undelete', adminToken);
     assert.ok(back.body.langs.pl.versions.length >= 3);
     assert.equal((await call('GET', '/wiki/hud-proba')).status, 200);

@@ -2799,7 +2799,8 @@ export function createApp(cfg: Config) {
     ws.on('pong', () => alive.add(ws));
     // a bad frame (too big, not UTF-8) is an 'error' event: without a listener it would end the process
     ws.on('error', () => ws.terminate());
-    const authTimer = setTimeout(() => !me && ws.close(4001, 'auth timeout'), 5000);
+    // not 4001: launchers and the phone app read that as a session no longer valid and forget it; any other code only makes them try again
+    const authTimer = setTimeout(() => !me && ws.close(4000, 'auth timeout'), 5000);
     ws.on('message', (raw) => {
       let msg: Record<string, unknown>;
       try {
