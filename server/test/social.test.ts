@@ -1012,13 +1012,23 @@ describe('LAN worlds through the relay', () => {
     assert.deepEqual([...hostSide.got[0]], [1, 2, 3]);
     assert.equal(String(joiner2.got[0]), 'pong');
 
+    // the admin panel lists the world with the friend in it; nobody else sees the list
+    const boss = await login('Tomek');
+    const lanList = async () => (await call('GET', '/v1/admin/lan', boss.token)).body.worlds.filter((w: any) => w.host.id === host.user.id);
+    assert.equal((await call('GET', '/v1/admin/lan', friend.token)).status, 403);
+    const [world] = await lanList();
+    assert.deepEqual(world.guests.map((g: any) => g.id), [friend.user.id]);
+    assert.ok(world.bytesToday >= 7 && Date.now() - world.since < 60_000);
+
     // one side closes: so does the other
     joiner2.ws.close();
     await hostSide.until(() => hostSide.closed() !== undefined);
+    assert.deepEqual((await lanList())[0].guests, []);
 
     // closed to LAN: friends see it, and no new way in
     hostWs.ws.send(JSON.stringify({ type: 'lan', open: false }));
     await friendWs.waitFor((e) => e.type === 'presence' && e.id === host.user.id && !e.presence.lan);
+    assert.deepEqual(await lanList(), []);
     for (const c of [hostWs, friendWs]) c.ws.close();
     // the server sees them go before the test ends
     await new Promise((r) => setTimeout(r, 100));

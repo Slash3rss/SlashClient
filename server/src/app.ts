@@ -414,14 +414,16 @@ export function createApp(cfg: Config) {
     login.error = 'login_expired';
   }
   const sockets = new Map<string, Set<WebSocket>>();
-  /** Who has a world open to LAN for friends (their launcher said so). */
-  const lanHosts = new Set<string>();
+  /** Who has a world open to LAN for friends (their launcher said so), and since when. */
+  const lanHosts = new Map<string, number>();
+  /** Friends' connections to those worlds going through the relay now. */
+  const lanGuests = new Set<{ host: string; guest: string; at: number }>();
   /** The connections that opened it: a launcher that closes takes its world along, not one still open elsewhere. */
   const lanSockets = new WeakSet<WebSocket>();
   /** Recounts lanHosts from the player's connections; true when that changed. */
   const settleLan = (userId: string) => {
     const was = lanHosts.has(userId);
-    if ([...(sockets.get(userId) ?? [])].some((ws) => lanSockets.has(ws))) lanHosts.add(userId);
+    if ([...(sockets.get(userId) ?? [])].some((ws) => lanSockets.has(ws))) lanHosts.set(userId, lanHosts.get(userId) ?? Date.now());
     else lanHosts.delete(userId);
     return was !== lanHosts.has(userId);
   };
@@ -2163,6 +2165,26 @@ export function createApp(cfg: Config) {
         throw new HttpError(status, code);
       },
     }).routes,
+    // the worlds open to LAN now, for the admin panel: what the launchers say and what goes through the relay
+    ['GET', /^\/v1\/admin\/lan$/, (req) => {
+      admin(req);
+      const person = (id: string) => {
+        const u = db.user(id);
+        return u && { id, handle: u.handle, name: u.name, avatar: u.avatar };
+      };
+      const worlds = [...lanHosts].flatMap(([id, since]) => {
+        const host = person(id);
+        if (!host) return [];
+        // a game may hold more than one connection (the server list's ping has its own): one line per friend, from the first
+        const guests = new Map<string, number>();
+        for (const g of lanGuests) if (g.host === id) guests.set(g.guest, Math.min(guests.get(g.guest) ?? Infinity, g.at));
+        return [{
+          host, since, version: presences.get(id)?.activity?.version ?? '', bytesToday: lanUsed(id),
+          guests: [...guests].flatMap(([guest, at]) => { const p = person(guest); return p ? [{ ...p, at }] : []; }),
+        }];
+      });
+      return { worlds: worlds.sort((a, b) => b.since - a.since), dailyBytes: lanDailyBytes() };
+    }],
     // the achievement creator and how each cosmetic can be got (achievementsAdmin.ts)
     ...achievementsAdminRoutes({
       db, wallet, achievements, admin, body, push,
@@ -2915,12 +2937,16 @@ export function createApp(cfg: Config) {
     return n;
   };
   const limitLanJoins = limiter('lan.joinsPerMinute');
-  function pair(a: WebSocket, b: WebSocket, users: string[]) {
+  function pair(a: WebSocket, b: WebSocket, guest: string, host: string) {
+    const users = [guest, host];
     for (const u of users) tunnelCount(u, 1);
+    const entry = { host, guest, at: Date.now() };
+    lanGuests.add(entry);
     let open = true;
     const end = (code?: number, reason?: string) => {
       if (!open) return;
       open = false;
+      lanGuests.delete(entry);
       for (const u of users) tunnelCount(u, -1);
       a.close(code, reason);
       b.close(code, reason);
@@ -2996,7 +3022,7 @@ export function createApp(cfg: Config) {
         pendingLan.delete(msg.id);
         clearTimeout(p.timer);
         // both sides count towards their limit of tunnels
-        pair(p.joiner, ws, [p.joinerId, me]);
+        pair(p.joiner, ws, p.joinerId, me);
       } else ws.close(4000, 'bad');
     });
   });
