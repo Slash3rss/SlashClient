@@ -8,6 +8,7 @@ export const FRIENDS_POPULAR_EN: Record<string, string> = {
   '{0} i {1} innych': '{0} and {1} more',
   'Pokaż wszystkie ({0})': 'Show all ({0})',
   'Pokaż mniej': 'Show less',
+  'Rozwiń': 'Expand',
   'Serwer, na którym grają znajomi.': 'A server your friends play on.',
   'Wszyscy znajomi widzą, jakich modów, paczek, shaderów i serwerów używasz.': 'All friends see which mods, packs, shaders and servers you use.',
   'Widzą, czego używasz: {0}.': 'They see what you use: {0}.',

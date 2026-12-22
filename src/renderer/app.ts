@@ -3952,6 +3952,26 @@ async function installHit(hit: ProjectHit, versionId?: string) {
 const popular = createPopularSource({ api });
 /** Sections the player opened in full ("Pokaż wszystkie"). */
 const popularOpen = new Set<string>();
+/** Folded to the heading, remembered for Mody and for Serwery apart. */
+const popularFolded = new Set<string>();
+for (const place of ['content', 'servers']) {
+  try {
+    if (localStorage.getItem(`slash.popularFolded.${place}`) === '1') popularFolded.add(place);
+  } catch {
+    // no storage: open
+  }
+}
+function foldPopular(place: string) {
+  if (!popularFolded.delete(place)) popularFolded.add(place);
+  try {
+    localStorage.setItem(`slash.popularFolded.${place}`, popularFolded.has(place) ? '1' : '0');
+  } catch {
+    // not remembered
+  }
+  // drawn anew: a server pinged while folded shows its answer
+  const box = place === 'servers' ? $('#friends-popular-servers') : $('#friends-popular-content');
+  void (place === 'servers' ? renderPopularServers() : renderPopularContent()).then(() => box.querySelector<HTMLElement>('.friends-popular-fold')?.focus());
+}
 /** Cards shown before "Pokaż wszystkie". */
 const POPULAR_FEW = 3;
 
@@ -3963,8 +3983,15 @@ function popularSection(box: HTMLElement, key: string, cards: HTMLElement[], lis
     return;
   }
   const open = popularOpen.has(key);
-  const head = el('div', { className: 'friends-popular-head' }, el('h3', {}, el('i', { className: 'fa-solid fa-user-group' }), ' ', t('Popularne wśród znajomych')));
-  if (cards.length > POPULAR_FEW) {
+  const place = key.startsWith('content') ? 'content' : 'servers';
+  const folded = popularFolded.has(place);
+  const fold = el('button', { type: 'button', className: 'friends-popular-fold', title: folded ? t('Rozwiń') : t('Zwiń') },
+    el('i', { className: 'fa-solid fa-user-group' }), ` ${t('Popularne wśród znajomych')}${folded ? ` (${cards.length})` : ''} `,
+    el('i', { className: `fa-solid ${folded ? 'fa-chevron-down' : 'fa-chevron-up'}` }));
+  fold.setAttribute('aria-expanded', String(!folded));
+  fold.addEventListener('click', () => foldPopular(place));
+  const head = el('div', { className: 'friends-popular-head' }, el('h3', {}, fold));
+  if (!folded && cards.length > POPULAR_FEW) {
     const more = el('button', { type: 'button', className: 'friends-popular-more' }, open ? t('Pokaż mniej') : t('Pokaż wszystkie ({0})', cards.length));
     more.addEventListener('click', () => {
       if (open) popularOpen.delete(key);
@@ -3973,7 +4000,7 @@ function popularSection(box: HTMLElement, key: string, cards: HTMLElement[], lis
     });
     head.append(more);
   }
-  box.replaceChildren(head, el('div', { className: listClass }, ...(open ? cards : cards.slice(0, POPULAR_FEW))));
+  box.replaceChildren(head, ...(folded ? [] : [el('div', { className: listClass }, ...(open ? cards : cards.slice(0, POPULAR_FEW)))]));
   box.classList.remove('hidden');
 }
 

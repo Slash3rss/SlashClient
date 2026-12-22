@@ -2321,7 +2321,10 @@ body.feature-off-seasonal .feature-seasonal { display: none !important; }
 .friends-popular { display: grid; gap: 8px; margin-bottom: 14px; }
 .friends-popular-head { display: flex; align-items: center; gap: 10px; }
 .friends-popular-head h3 { margin: 0; font-size: 14px; font-weight: 800; color: var(--text-primary); }
-.friends-popular-head h3 i { color: var(--accent); }
+.friends-popular-fold { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; background: transparent; border: 0; box-shadow: none; color: inherit; font: inherit; cursor: pointer; }
+.friends-popular-fold:hover { background: transparent; color: var(--accent-light); transform: none; }
+.friends-popular-fold i:first-child { color: var(--accent); }
+.friends-popular-fold i:last-child { font-size: 11px; color: var(--text-muted); }
 .friends-popular-more { margin-left: auto; padding: 4px 10px; font-size: 12px; }
 .friends-used { position: relative; display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--accent-light); cursor: help; white-space: nowrap; }
 .friends-used:hover::after, .friends-used:focus-visible::after {
