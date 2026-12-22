@@ -67,6 +67,8 @@ jobs:
         shell: bash
         run: ./build-all.sh
       - run: npm ci
+      # Electron downloads itself on first use; two tests doing it at once break each other's files
+      - run: npx install-electron --no
       - run: npm test
       - run: npm run build
       # Windows signing is optional too: with the Certum secrets the launcher, its installer and uninstaller
