@@ -14,6 +14,7 @@ import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayDeque;
@@ -28,7 +29,7 @@ import dev.slash3rss.slashclient.hud.Compat;
  * Sorting with a key (R, or the small button in the window's corner): the open chest, barrel,
  * shulker box or ender chest, or the player's own backpack (the hotbar only when asked for, never
  * the armour or the offhand), by kind (tools and armour, blocks, food, the rest), then name, then
- * count, with half-full stacks of the same item put together first.
+ * count, with half-full stacks of the same item put together first. Bundles stay where they are.
  *
  * It is done with the game's ordinary clicks (pick up, put down), the ones a player's hand makes,
  * all at once by default, or one every few dozen milliseconds (the delay in the settings) for servers
@@ -113,6 +114,11 @@ public final class InventorySort {
 		List<Slot> out = new ArrayList<>();
 		for (Slot s : menu.slots) if (!(s.container instanceof Inventory)) out.add(s);
 		return out;
+	}
+
+	/** A bundle of any colour: a click on it with an item in hand (or with it on an item) puts the item inside. */
+	static boolean bundle(ItemStack s) {
+		return s.getItem() instanceof BundleItem;
 	}
 
 	// ---------- the screen ----------
@@ -329,6 +335,11 @@ public final class InventorySort {
 		// with no delay every click at once, in one tick (as other sorting mods do); with a delay one at a time
 		for (int n = 0; n < 4000 && !j.clicks.isEmpty() && System.nanoTime() >= j.nextAt; n++) {
 			int[] c = j.clicks.poll();
+			// a bundle picked up (off the ground or by the player) since the plan was made: the next item would vanish into it
+			if (bundle(j.screen.getMenu().slots.get(c[0]).getItem()) || bundle(j.screen.getMenu().getCarried())) {
+				stop("failed");
+				return;
+			}
 			Compat.containerClick(mc, mc.player, j.containerId, c[0], 0, Compat.Click.PICKUP);
 			j.made++;
 			j.nextAt = delay == 0 ? j.nextAt : System.nanoTime() + delay;
@@ -527,6 +538,7 @@ public final class InventorySort {
 	}
 
 	private static void plan(Job j) {
+		j.region.removeIf(s -> bundle(s.getItem()));
 		planClicks(read(j.region));
 		Sim sim = lastSim;
 		int base = j.made;
