@@ -1078,6 +1078,89 @@ describe('LAN worlds through the relay', () => {
   });
 });
 
+describe('who may join a world open to LAN', () => {
+  /** A /v1/lan join: its close reason once refused, or 'open'. */
+  async function join(token: string, host: string) {
+    const ws = new WebSocket(base.replace('http', 'ws') + '/v1/lan');
+    let reason: string | undefined, ok = false;
+    ws.on('close', (_code, why) => (reason = String(why)));
+    ws.on('message', (d, binary) => { if (!binary && JSON.parse(String(d)).type === 'ok') ok = true; });
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ type: 'join', token, host }));
+    return { ws, reason: () => reason, ok: () => ok };
+  }
+  const until = async (f: () => unknown) => {
+    for (let i = 0; i < 150 && !f(); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(f());
+  };
+
+  it('keeps to the host\'s rules, asks first when told to, and lets the host\'s other game in', async () => {
+    const [host, ala, olek] = [await login('LanSzef'), await login('LanAla'), await login('LanOlek')];
+    for (const [f, handle] of [[ala, 'LanAla'], [olek, 'LanOlek']] as const) {
+      await call('POST', '/v1/friends/requests', host.token, { handle });
+      await call('POST', `/v1/friends/requests/${host.user.id}/accept`, f.token);
+    }
+    const rules = (body: unknown, token = host.token) => call('POST', '/v1/me/lan-rules', token, body);
+    const [hostWs, alaWs, olekWs] = [await connect(host.token, { status: 'online' }), await connect(ala.token, { status: 'online' }), await connect(olek.token, { status: 'online' })];
+    const accept = (id: string) => {
+      const ws = new WebSocket(base.replace('http', 'ws') + '/v1/lan');
+      ws.once('open', () => ws.send(JSON.stringify({ type: 'accept', token: host.token, id })));
+      return ws;
+    };
+    const seen = async (token: string) => (await call('GET', '/v1/friends', token)).body.friends.find((f: any) => f.id === host.user.id).presence;
+
+    // no choice made yet: all friends, not asked, as before
+    assert.deepEqual((await call('GET', '/v1/me/lan-rules', host.token)).body, { rules: { mode: 'all', friends: [], ask: false, max: 0 }, world: null });
+    hostWs.ws.send(JSON.stringify({ type: 'lan', open: true, world: { name: '§aMój świat', players: 1, max: 8, version: '26.3', port: 51234 } }));
+    const own = await hostWs.waitFor((e) => e.type === 'lan-own' && e.world);
+    assert.deepEqual([own.world.name, own.world.max], ['Mój świat', 8]);
+    const p = (await alaWs.waitFor((e) => e.type === 'presence' && e.presence.lan)).presence;
+    assert.deepEqual([p.world.name, p.world.players, p.world.ask, p.world.version, p.world.port], ['Mój świat', 1, false, '26.3', undefined]);
+
+    // only the picked friend sees the world and gets in; strangers cannot be picked
+    for (const bad of [{}, { mode: 'x', ask: false, max: 0 }, { mode: 'all', ask: 1, max: 0 }, { mode: 'all', ask: false, max: -1 }]) assert.equal((await rules(bad)).status, 400);
+    const picked = await rules({ mode: 'some', friends: [ala.user.id, 'obcy'], ask: false, max: 0 });
+    assert.deepEqual(picked.body.rules.friends, [ala.user.id]);
+    await olekWs.waitFor((e) => e.type === 'presence' && e.id === host.user.id && !e.presence.lan);
+    assert.equal((await seen(ala.token)).lan, true);
+    assert.equal((await seen(olek.token)).lan, undefined);
+    const shut = await join(olek.token, host.user.id);
+    await until(() => shut.reason() === 'not_open');
+
+    // nobody: the friend is refused, the host's own other game is not
+    await rules({ mode: 'off', ask: true, max: 1 });
+    const none = await join(ala.token, host.user.id);
+    await until(() => none.reason() === 'not_open');
+    const mine = await join(host.token, host.user.id);
+    const mineSide = accept((await hostWs.waitFor((e) => e.type === 'lan-connect' && e.from === host.user.id)).id);
+    await until(mine.ok);
+
+    // asked first: nothing goes to the host's game until the answer; a refusal holds for a while
+    await rules({ mode: 'all', ask: true, max: 1 });
+    const asking = await join(ala.token, host.user.id);
+    assert.equal((await hostWs.waitFor((e) => e.type === 'lan-ask' && e.from === ala.user.id)).name, 'LanAla');
+    assert.equal((await call('POST', '/v1/me/lan-answer', olek.token, { from: ala.user.id, ok: true })).status, 404);
+    assert.equal(hostWs.events.some((e: any) => e.type === 'lan-connect' && e.from === ala.user.id), false);
+    assert.equal((await call('POST', '/v1/me/lan-answer', host.token, { from: ala.user.id, ok: true })).status, 200);
+    const alaSide = accept((await hostWs.waitFor((e) => e.type === 'lan-connect' && e.from === ala.user.id)).id);
+    await until(asking.ok);
+    // one friend at once: the next is told it is full, the one inside may connect again unasked
+    const full = await join(olek.token, host.user.id);
+    await until(() => full.reason() === 'full');
+    asking.ws.close();
+    await until(() => alaSide.readyState === WebSocket.CLOSED);
+    const no = await join(olek.token, host.user.id);
+    await hostWs.waitFor((e) => e.type === 'lan-ask' && e.from === olek.user.id);
+    await call('POST', '/v1/me/lan-answer', host.token, { from: olek.user.id, ok: false });
+    await until(() => no.reason() === 'refused');
+    const soon = await join(olek.token, host.user.id);
+    await until(() => soon.reason() === 'refused');
+
+    for (const ws of [mine.ws, mineSide, hostWs.ws, alaWs.ws, olekWs.ws]) ws.close();
+    await new Promise((r) => setTimeout(r, 100));
+  });
+});
+
 describe('LAN worlds between two launchers', () => {
   it('lets a friend game talk to the host LAN world through both launchers', async () => {
     const host = await login('Gospodarz');

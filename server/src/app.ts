@@ -17,6 +17,7 @@ import { trackerRoutes } from './tracker.ts';
 import { benchmarkShareRoutes } from './benchmarkShares.ts';
 import { sharingRoutes } from './sharing.ts';
 import { positionRoutes } from './positions.ts';
+import { cleanWorld, lanRules, type LanWorld } from './lanRules.ts';
 import { RequestLog, clientOf, limitAddress, maskIp, routeOf } from './requests.ts';
 import { serveWeb, versioned } from './web.ts';
 import { handleBugsMode } from './bugsMode.ts';
@@ -420,11 +421,20 @@ export function createApp(cfg: Config) {
   const lanGuests = new Set<{ host: string; guest: string; at: number }>();
   /** The connections that opened it: a launcher that closes takes its world along, not one still open elsewhere. */
   const lanSockets = new WeakSet<WebSocket>();
+  /** What the launcher last said about each open world (HUD 0.9.89+). */
+  const lanWorlds = new Map<string, LanWorld>();
+  /** Guests the host let in (true) or turned away (false, until `until`), for as long as this world is open. */
+  const lanAnswers = new Map<string, Map<string, { ok: boolean; until: number }>>();
+  const lanClosed = (userId: string) => {
+    lanHosts.delete(userId);
+    lanWorlds.delete(userId);
+    lanAnswers.delete(userId);
+  };
   /** Recounts lanHosts from the player's connections; true when that changed. */
   const settleLan = (userId: string) => {
     const was = lanHosts.has(userId);
     if ([...(sockets.get(userId) ?? [])].some((ws) => lanSockets.has(ws))) lanHosts.set(userId, lanHosts.get(userId) ?? Date.now());
-    else lanHosts.delete(userId);
+    else lanClosed(userId);
     return was !== lanHosts.has(userId);
   };
   const presences = new Map<string, Presence>();
@@ -601,15 +611,45 @@ export function createApp(cfg: Config) {
   /** `known`: the account's setting and last visit when the caller read them already (the friends list). */
   function presenceOf(userId: string, known?: { showServer: boolean; lastSeen: number }) {
     const showServer = known ? known.showServer : db.user(userId)?.showServer ?? false;
-    const presence = publicPresence(sockets.get(userId)?.size ? presences.get(userId) : undefined, showServer, known ? known.lastSeen : db.lastSeen(userId), statusRules.nameFor);
-    // a world opened to LAN: friends can join it through the relay below
-    return lanHosts.has(userId) && presence.status !== 'offline' ? { ...presence, lan: true } : presence;
+    return publicPresence(sockets.get(userId)?.size ? presences.get(userId) : undefined, showServer, known ? known.lastSeen : db.lastSeen(userId), statusRules.nameFor);
+  }
+
+  /** A world open to LAN as others see it (its port stays here). */
+  const worldOf = (userId: string) => {
+    if (!lanHosts.has(userId)) return undefined;
+    const { name = '', players = 0, max = 0, version } = lanWorlds.get(userId) ?? {};
+    return { name, players, max, version: version ?? presences.get(userId)?.activity?.version ?? '' };
+  };
+
+  /** The presence with the world open to LAN, for a friend the player lets in: they can join it through the relay below. */
+  function withLan<P extends { status: string }>(userId: string, presence: P, viewer: string, rules?: ReturnType<typeof lan.get>) {
+    if (!lanHosts.has(userId) || presence.status === 'offline') return presence;
+    rules ??= lan.get(userId);
+    return lan.lets(userId, viewer, rules) ? { ...presence, lan: true, world: { ...worldOf(userId)!, ask: rules.ask } } : presence;
   }
 
   function broadcastPresence(userId: string) {
     const presence = presenceOf(userId);
-    for (const f of db.friends(userId)) push(f.id, { type: 'presence', id: userId, presence });
+    const rules = lanHosts.has(userId) ? lan.get(userId) : undefined;
+    for (const f of db.friends(userId)) push(f.id, { type: 'presence', id: userId, presence: rules ? withLan(userId, presence, f.id, rules) : presence });
   }
+
+  /** The world opened, closed or changed: friends see it, and the player's own other games. */
+  function lanChanged(userId: string) {
+    broadcastPresence(userId);
+    push(userId, { type: 'lan-own', world: worldOf(userId) ?? null });
+  }
+
+  const lan = lanRules({
+    db, authed, body, worldOf,
+    changed: (userId) => {
+      if (lanHosts.has(userId)) broadcastPresence(userId);
+    },
+    answer: (host, guest, ok) => answerLan(host, guest, ok),
+    fail: (status, code) => {
+      throw new HttpError(status, code);
+    },
+  });
 
   /** What a player in a game shows: the character's own set or the account's, only what they may still wear. */
   function wornBy(owner: User, character: string | undefined, settings = db.cosmeticSettings()): Record<string, string> {
@@ -876,7 +916,7 @@ export function createApp(cfg: Config) {
         const badgeRank = shown ? { id: shown.id, name: shown.name, nameEn: shown.nameEn, color: shown.color, ...(shown.icon ? { icon: shown.icon } : {}) } : undefined;
         // live on Twitch or Kick (streams.ts), unless they hide it; launchers before 0.9.24 ignore it
         const stream = streams.friendView(f.id);
-        return { ...f, ...(stream ? { stream } : {}), presence: presenceOf(f.id, { showServer: u.showServer, lastSeen }), unread: unread[f.id] ?? 0, lastMessageAt: last[f.id] ?? 0, muted: muted.has(f.id), ...(clan ? { clan } : {}), ...(clanLogo ? { clanLogo } : {}), ...(badgeRank ? { badgeRank } : {}) };
+        return { ...f, ...(stream ? { stream } : {}), presence: withLan(f.id, presenceOf(f.id, { showServer: u.showServer, lastSeen }), me), unread: unread[f.id] ?? 0, lastMessageAt: last[f.id] ?? 0, muted: muted.has(f.id), ...(clan ? { clan } : {}), ...(clanLogo ? { clanLogo } : {}), ...(badgeRank ? { badgeRank } : {}) };
       }),
       incoming: db.incoming(me),
       outgoing: db.outgoing(me),
@@ -2140,6 +2180,7 @@ export function createApp(cfg: Config) {
     ...cloud.routes,
     ...sharing.routes,
     ...positions.routes,
+    ...lan.routes,
     ...suggestions.routes,
     ...popular.routes,
     ...fishAtlas.routes,
@@ -2179,7 +2220,7 @@ export function createApp(cfg: Config) {
         const guests = new Map<string, number>();
         for (const g of lanGuests) if (g.host === id) guests.set(g.guest, Math.min(guests.get(g.guest) ?? Infinity, g.at));
         return [{
-          host, since, version: presences.get(id)?.activity?.version ?? '', bytesToday: lanUsed(id),
+          host, since, version: lanWorlds.get(id)?.version ?? presences.get(id)?.activity?.version ?? '', name: lanWorlds.get(id)?.name ?? '', port: lanWorlds.get(id)?.port ?? null, bytesToday: lanUsed(id),
           guests: [...guests].flatMap(([guest, at]) => { const p = person(guest); return p ? [{ ...p, at }] : []; }),
         }];
       });
@@ -2882,7 +2923,11 @@ export function createApp(cfg: Config) {
       } else if (msg.type === 'lan' && typeof msg.open === 'boolean') {
         if (msg.open) lanSockets.add(ws);
         else lanSockets.delete(ws);
-        if (settleLan(me)) broadcastPresence(me);
+        const changed = settleLan(me);
+        const world = msg.open ? cleanWorld(msg.world) : undefined;
+        const other = !!world && JSON.stringify(world) !== JSON.stringify(lanWorlds.get(me));
+        if (other) lanWorlds.set(me, world);
+        if (changed || other) lanChanged(me);
       } else if (msg.type === 'typing' && typeof msg.to === 'string' && db.areFriends(me, msg.to)) {
         push(msg.to, { type: 'typing', from: me });
       }
@@ -2895,13 +2940,14 @@ export function createApp(cfg: Config) {
       if (!set?.size) {
         sockets.delete(me);
         presences.delete(me);
-        lanHosts.delete(me);
+        lanClosed(me);
         db.touch(me);
         broadcastPresence(me);
       } else {
-        const lanChanged = lanSockets.has(ws) && settleLan(me);
+        const closed = lanSockets.has(ws) && settleLan(me);
         if (socketPresence.has(ws)) settlePresence(me);
-        if (lanChanged || socketPresence.has(ws)) broadcastPresence(me);
+        if (closed) lanChanged(me);
+        else if (socketPresence.has(ws)) broadcastPresence(me);
       }
     });
   });
@@ -2910,9 +2956,45 @@ export function createApp(cfg: Config) {
   // The joining launcher connects with { type: 'join', token, host }; the host's launcher is told
   // over /v1/ws ('lan-connect') and connects with { type: 'accept', token, id }. Then each side's
   // binary messages go to the other: one Minecraft connection, carried through here, so nobody has
-  // to open a port. Only friends, and only to a world that is open.
+  // to open a port. Only friends the host lets in (lanRules.ts) and the host's own other game, and only to
+  // a world that is open. A host who wants to be asked gets 'lan-ask' first and answers with
+  // POST /v1/me/lan-answer; the joining game waits meanwhile.
 
-  const pendingLan = new Map<string, { joiner: WebSocket; joinerId: string; host: string; timer: ReturnType<typeof setTimeout> }>();
+  const pendingLan = new Map<string, { joiner: WebSocket; joinerId: string; host: string; asked: boolean; timer: ReturnType<typeof setTimeout> }>();
+  /** How long the host has to answer: the joining game itself gives up after 30 seconds. */
+  const LAN_ASK_MS = 25_000;
+  /** A friend turned away may ask again after this long. */
+  const LAN_REFUSED_MS = 60_000;
+  const lanExpires = (id: string, ms: number) => setTimeout(() => {
+    pendingLan.get(id)?.joiner.close(4004, 'no_answer');
+    pendingLan.delete(id);
+  }, ms);
+  function answerLan(host: string, guest: string, ok: boolean) {
+    const waiting = [...pendingLan].filter(([, p]) => p.asked && p.host === host && p.joinerId === guest);
+    if (!waiting.length) return false;
+    if (!lanAnswers.has(host)) lanAnswers.set(host, new Map());
+    lanAnswers.get(host)!.set(guest, { ok, until: ok ? Infinity : Date.now() + LAN_REFUSED_MS });
+    for (const [id, p] of waiting) {
+      clearTimeout(p.timer);
+      if (ok) {
+        p.asked = false;
+        p.timer = lanExpires(id, 15_000);
+        push(host, { type: 'lan-connect', id, from: guest });
+      } else {
+        pendingLan.delete(id);
+        p.joiner.close(4003, 'refused');
+      }
+    }
+    return true;
+  }
+  /** Friends in the host's world through the relay, or about to be (not the host's own other game). */
+  const lanGuestsOf = (host: string) => {
+    const guests = new Set<string>();
+    for (const g of lanGuests) if (g.host === host) guests.add(g.guest);
+    for (const p of pendingLan.values()) if (p.host === host && !p.asked) guests.add(p.joinerId);
+    guests.delete(host);
+    return guests;
+  };
   const tunnels = new Map<string, number>();
   const tunnelCount = (user: string, by: number) => {
     const n = (tunnels.get(user) ?? 0) + by;
@@ -2938,7 +3020,8 @@ export function createApp(cfg: Config) {
   };
   const limitLanJoins = limiter('lan.joinsPerMinute');
   function pair(a: WebSocket, b: WebSocket, guest: string, host: string) {
-    const users = [guest, host];
+    // the host's own other game: one account on both sides, counted once
+    const users = [...new Set([guest, host])];
     for (const u of users) tunnelCount(u, 1);
     const entry = { host, guest, at: Date.now() };
     lanGuests.add(entry);
@@ -3000,7 +3083,8 @@ export function createApp(cfg: Config) {
       if (!me || db.user(me)?.banned) return ws.close(4001, 'unauthorized');
       if (msg.type === 'join' && typeof msg.host === 'string') {
         const host = msg.host;
-        if (!db.areFriends(me, host) || !lanHosts.has(host)) return ws.close(4003, 'not_open');
+        const rules = lan.get(host);
+        if (!lanHosts.has(host) || !lan.lets(host, me, rules)) return ws.close(4003, 'not_open');
         try {
           limitLanJoins(me);
         } catch {
@@ -3009,16 +3093,24 @@ export function createApp(cfg: Config) {
         const most = settings.num('lan.tunnels');
         if ((tunnels.get(me) ?? 0) + pendingOf(me) >= most || (tunnels.get(host) ?? 0) + pendingOf(host) >= most) return ws.close(4029, 'too_many');
         if (lanUsed(me) >= lanDailyBytes() || lanUsed(host) >= lanDailyBytes()) return ws.close(4029, 'daily_limit');
+        const guests = lanGuestsOf(host);
+        if (me !== host && rules.max && guests.size >= rules.max && !guests.has(me)) return ws.close(4029, 'full');
+        const said = lanAnswers.get(host)?.get(me);
+        const ask = rules.ask && me !== host && !said?.ok;
+        if (ask && said && said.until > Date.now()) return ws.close(4003, 'refused');
         const id = randomBytes(12).toString('base64url');
-        pendingLan.set(id, { joiner: ws, joinerId: me, host, timer: setTimeout(() => {
+        // a game that tries again while the host is thinking is the same question
+        const again = ask && [...pendingLan.values()].some((p) => p.asked && p.host === host && p.joinerId === me);
+        pendingLan.set(id, { joiner: ws, joinerId: me, host, asked: ask, timer: lanExpires(id, ask ? LAN_ASK_MS : 15_000) });
+        ws.once('close', () => {
+          clearTimeout(pendingLan.get(id)?.timer);
           pendingLan.delete(id);
-          ws.close(4004, 'no_answer');
-        }, 15_000) });
-        ws.once('close', () => pendingLan.delete(id));
-        push(host, { type: 'lan-connect', id, from: me });
+        });
+        if (!ask) push(host, { type: 'lan-connect', id, from: me });
+        else if (!again) push(host, { type: 'lan-ask', from: me, name: db.user(me)?.name ?? '', seconds: LAN_ASK_MS / 1000 });
       } else if (msg.type === 'accept' && typeof msg.id === 'string') {
         const p = pendingLan.get(msg.id);
-        if (!p || p.host !== me || p.joiner.readyState !== p.joiner.OPEN) return ws.close(4004, 'gone');
+        if (!p || p.asked || p.host !== me || p.joiner.readyState !== p.joiner.OPEN) return ws.close(4004, 'gone');
         pendingLan.delete(msg.id);
         clearTimeout(p.timer);
         // both sides count towards their limit of tunnels
