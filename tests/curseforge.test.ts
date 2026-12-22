@@ -205,6 +205,8 @@ describe('curseforge content', () => {
     // a newer file that the CDN does not have
     files.push(file(22, 2, 'lib-2.jar', { fileLength: 5, hashes: [{ value: 'a'.repeat(40), algo: 1 }] }));
     await assert.rejects(installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '22'));
+    // a file of another project is refused, whatever the server answers
+    await assert.rejects(installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '11'), /nie nale.y do tego projektu/);
     assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['lib.jar']);
     assert.deepEqual((await listInstalled(game)).map((i) => i.filename), ['lib.jar']);
   });

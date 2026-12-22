@@ -1,9 +1,39 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { setLang } from '../src/shared/i18n';
-import { canDelete, canEdit, editHint, replaceMessage, slowDownSeconds, slowDownText, type ChatLine } from '../src/renderer/chatEdits';
+import { canDelete, canEdit, editHint, mergeNewest, replaceMessage, slowDownSeconds, slowDownText, type ChatLine } from '../src/renderer/chatEdits';
 import { errorCode } from '../src/main/social';
 import { GameBridge } from '../src/main/bridge';
+
+describe('the newest messages after a break in the connection', () => {
+  const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: from + i }));
+  const merged = (old: { id: number }[] | undefined, more: boolean, page: { id: number }[]) => {
+    const r = mergeNewest(old && { messages: old, more }, page, 5);
+    return [r.messages.map((m) => m.id).join(' '), r.more, r.joined];
+  };
+
+  it('continues what was loaded, with a live message that came during the request', () => {
+    assert.deepEqual(merged([...ids(1, 6), { id: 10 }], true, ids(4, 8)), ['1 2 3 4 5 6 7 8 10', true, true]);
+    assert.deepEqual(merged(ids(1, 6), false, ids(4, 8)), ['1 2 3 4 5 6 7 8', false, true]);
+  });
+
+  it('leaves no hole when more came than fits a page: the older ones load again on scrolling up', () => {
+    assert.deepEqual(merged(ids(1, 6), false, ids(20, 24)), ['20 21 22 23 24', true, false]);
+    // even with one of the page already here from the live events
+    assert.deepEqual(merged([...ids(1, 6), { id: 23 }], false, ids(20, 24)), ['20 21 22 23 24', true, false]);
+  });
+
+  it('takes a short page as the whole conversation, and a chat not loaded yet', () => {
+    assert.deepEqual(merged(ids(1, 2), false, ids(1, 3)), ['1 2 3', false, true]);
+    assert.deepEqual(merged(undefined, false, ids(20, 24)), ['20 21 22 23 24', true, false]);
+    assert.deepEqual(merged(undefined, false, []), ['', false, false]);
+  });
+
+  it('takes the newer version of a message changed meanwhile', () => {
+    const r = mergeNewest({ messages: [{ id: 1, text: 'a' }], more: false }, [{ id: 1, text: 'b' }], 5);
+    assert.deepEqual(r.messages, [{ id: 1, text: 'b' }]);
+  });
+});
 
 describe('editing and deleting chat messages', () => {
   const WINDOW = 15 * 60_000;

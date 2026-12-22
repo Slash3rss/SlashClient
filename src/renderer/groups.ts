@@ -1,8 +1,8 @@
 import { locale, t } from '../shared/i18n';
 import { logoFromFile, logoUrl, stageLogo } from './clanLogo';
 import { confirmDialog, control, el, icon, modalWindow } from './dialog';
-import { canDelete, canEdit, editHint, editedLabel, fitChatHead, foldedItems, openMenu, replaceMessage, tombstone, withMenu, type MenuItem, type Moderator } from './chatEdits';
-import { disabledText, featureOn } from './features';
+import { canDelete, canEdit, editHint, editedLabel, fitChatHead, foldedItems, mergeNewest, openMenu, redrawInPlace, replaceMessage, tombstone, withMenu, type MenuItem, type Moderator } from './chatEdits';
+import { disabledText, featureMissing, featureOn } from './features';
 import { openMediaPanel, removedCard, revealMessage } from './chatMediaPanel';
 import { groupSource } from './chatMediaSources';
 import { gifCard } from './gifs';
@@ -127,16 +127,21 @@ export function createGroups(deps: Deps) {
   const group = (id: string | undefined) => groups.find((g) => g.id === id);
 
   async function refresh() {
+    // an older server has neither, or they are switched off: nothing to show; any other failure leaves what is here
     try {
       groups = (await api.socialApi('GET', '/v1/groups')).groups ?? [];
+    } catch (err) {
+      if (featureMissing(err)) groups = [];
+    }
+    try {
       const mine = await api.socialApi('GET', '/v1/clans/mine');
       clan = mine.clan ?? null;
       invites = mine.invites ?? [];
-    } catch {
-      // an older server has neither: nothing to show
-      groups = [];
-      clan = null;
-      invites = [];
+    } catch (err) {
+      if (featureMissing(err)) {
+        clan = null;
+        invites = [];
+      }
     }
     if (open && !group(open)) open = undefined;
     deps.changed();
@@ -323,11 +328,38 @@ export function createGroups(deps: Deps) {
     }
   }
 
-  function markRead() {
+  /** The newest messages of the open chat again, with the composer and the place in the chat left alone. */
+  async function reloadNewest() {
+    const id = open;
+    if (!id) return;
+    try {
+      const { messages, editWindowMs, moderator }: { messages: GroupMessage[]; editWindowMs?: number; moderator?: Moderator } = await api.socialApi('GET', `/v1/groups/${id}/messages?limit=${PAGE}`);
+      // left meanwhile: loaded afresh when opened again
+      if (id !== open) return void chats.delete(id);
+      const { joined, ...next } = mergeNewest(chats.get(id), messages, PAGE);
+      chats.set(id, { ...next, loading: false, editWindowMs, moderator });
+      if (parts) redrawInPlace(parts.messages, joined, renderMessages);
+      if (deps.visible()) markRead(true);
+    } catch (err) {
+      deps.toast(deps.errorText(err), true);
+    }
+  }
+
+  /** Connected again: the list and the open chat with what came meanwhile; the other chats load again when opened. */
+  async function catchUp() {
+    for (const id of chats.keys()) if (id !== open) chats.delete(id);
+    await refresh();
+    await reloadNewest();
+  }
+
+  /** `fresh`: a message just came into the open chat; it never counted as unread here, but the server has it so. */
+  function markRead(fresh = false) {
     const g = group(open);
-    if (!g || !g.unread) return;
-    g.unread = 0;
-    deps.changed();
+    if (!g || (!g.unread && !fresh)) return;
+    if (g.unread) {
+      g.unread = 0;
+      deps.changed();
+    }
     void api.socialApi('POST', `/v1/groups/${g.id}/read`).catch(() => {});
   }
 
@@ -776,9 +808,10 @@ export function createGroups(deps: Deps) {
   function onEvent(e: any): boolean {
     switch (e.type) {
       case 'groups':
-        if (e.id && open === e.id) chats.delete(e.id);
+        // its history has the change too: read again in the open chat, and later in one that is not open
+        if (e.id && open !== e.id) chats.delete(e.id);
         void refresh().then(() => {
-          if (e.id && open === e.id) void select(e.id);
+          if (e.id && open === e.id) void reloadNewest();
         });
         return true;
       case 'group-message': {
@@ -789,7 +822,7 @@ export function createGroups(deps: Deps) {
         }
         addMessage(m);
         if (m.from !== deps.me()) {
-          if (m.group === open && deps.visible()) markRead();
+          if (m.group === open && deps.visible()) markRead(true);
           else if (!m.event) {
             const g = group(m.group)!;
             const who = g.members.find((x) => x.id === m.from)?.name ?? '?';
@@ -818,6 +851,7 @@ export function createGroups(deps: Deps) {
 
   return {
     refresh,
+    catchUp,
     sections,
     onEvent,
     renderChat,

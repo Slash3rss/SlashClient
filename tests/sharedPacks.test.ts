@@ -132,7 +132,8 @@ describe('shared resource packs', () => {
       const url = new URL(String(input));
       if (url.host === 'cdn.modrinth.com') return new Response(url.pathname.slice(1));
       const body = init?.body ? JSON.parse(String(init.body)) as { hashes: string[]; game_versions?: string[] } : undefined;
-      if (url.pathname.endsWith('/project/pp')) return Response.json({ title: 'Pack' });
+      if (url.pathname.endsWith('/project/other')) return Response.json({ id: 'other', title: 'Other' });
+      if (/\/project\/(pp|pack-slug)$/.test(url.pathname)) return Response.json({ id: 'pp', title: 'Pack' });
       const one = all.find((v) => url.pathname.endsWith(`/version/${v.id}`));
       if (one) return Response.json(one);
       const known = (body?.hashes ?? []).filter((h) => all.some((v) => v.files[0].hashes.sha1 === h));
@@ -143,6 +144,12 @@ describe('shared resource packs', () => {
     usePackSharing((dir) => on.has(dir), () => differ);
     const packs = async () => (await fs.readdir(path.join(sharedPacksRoot(), 'resourcepacks'))).filter((f) => f.startsWith('pack-')).sort();
     try {
+      await installProject(x, 'pp', 'resourcepack', '1.21.4', undefined, undefined, 'for-1.21.4');
+      // a version of another project is refused, and nothing is written; the project may be named by its slug
+      await assert.rejects(installProject(x, 'other', 'resourcepack', '1.21.4', undefined, undefined, 'for-26.3'), /nie nale.y do tego projektu/);
+      assert.deepEqual(await packs(), ['pack-for-1.21.4.zip']);
+      await installProject(x, 'pack-slug', 'resourcepack', '1.21.4', undefined, undefined, 'for-1.21.4');
+      assert.deepEqual(await packs(), ['pack-for-1.21.4.zip']);
       await installProject(x, 'pp', 'resourcepack', '1.21.4', undefined, undefined, 'for-1.21.4');
       assert.deepEqual((await checkUpdates(y, '26.3', 'fabric')).map((u) => u.latestVersionId), ['for-26.3']);
       await installProject(y, 'pp', 'resourcepack', '26.3', undefined, undefined, 'for-26.3');

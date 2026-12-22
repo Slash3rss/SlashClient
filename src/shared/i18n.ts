@@ -986,6 +986,7 @@ const EN: Record<string, string> = {
   'Udostępnij kodem': 'Share by code',
   'Profil trafi na serwer SlashClient na 30 dni. Znajomy wpisze kod w „Importuj profil” i dostanie taki sam profil. Mody z Modrinth i CurseForge są w nim jako linki.': 'The profile is kept on the SlashClient server for 30 days. A friend enters the code in “Import profile” and gets the same profile. Mods from Modrinth and CurseForge are in it as links.',
   'Te pliki wyglądają, jakby miały hasła lub tokeny. Odznaczone nie zostaną wysłane.': 'These files look like they contain passwords or tokens. Unticked ones are not sent.',
+  'W tych plikach mogą być hasła lub tokeny: {0}. Sprawdź listę w oknie udostępniania i spróbuj ponownie.': 'These files may contain passwords or tokens: {0}. Check the list in the sharing window and try again.',
   'Konta i logowanie nigdy nie trafiają do paczki. Każdy, kto zna kod, może pobrać profil.': 'Accounts and sign-ins never go into the pack. Anyone who knows the code can download the profile.',
   'Kod profilu (ważny 30 dni):': 'Profile code (valid for 30 days):',
   'Kopiuj': 'Copy',

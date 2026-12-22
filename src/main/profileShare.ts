@@ -117,6 +117,16 @@ export async function scanSecrets(gameDir: string, parts: PackPart[], jvmArgs = 
   return hits;
 }
 
+/**
+ * The last check before packing: a file that seems to hold a secret goes only when the player has decided
+ * about it, left out (`skip`) or ticked (`confirmed`). One the window did not show stops the sharing.
+ */
+export async function refuseSecrets(gameDir: string, parts: PackPart[], jvmArgs: string, skip: string[], confirmed: string[]): Promise<void> {
+  const decided = new Set([...skip, ...confirmed]);
+  const left = (await scanSecrets(gameDir, parts, jvmArgs)).filter((h) => !decided.has(h.rel)).map((h) => h.rel);
+  if (left.length) throw new Error(t('W tych plikach mogą być hasła lub tokeny: {0}. Sprawdź listę w oknie udostępniania i spróbuj ponownie.', left.slice(0, 5).join(', ')));
+}
+
 // ---------- talking to the server ----------
 
 /** The server's error codes in words. */

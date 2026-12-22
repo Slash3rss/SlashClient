@@ -1824,7 +1824,8 @@ $('#profile-form').addEventListener('input', (e) => {
 $('#profile-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const current = store.profiles.find((p) => p.id === editingId);
-  if (!current) return;
+  // a form filled with another profile must not be saved into this one
+  if (!current || current.id !== loadedProfileId) return;
   const data = new FormData(e.target as HTMLFormElement);
   const str = (k: string) => String(data.get(k) ?? '').trim();
   // a version changed in the background since the form was filled (a modpack update) is kept, not undone by an older form
@@ -2938,12 +2939,16 @@ function shortVersions(list: string[]): string {
   return list.length > 3 ? `${list.slice(-3).reverse().join(', ')} +${list.length - 3}` : [...list].reverse().join(', ');
 }
 
+let versionsRequest = 0;
 async function renderVersionList() {
   if (!pickerArgs) return;
+  const request = ++versionsRequest;
   const box = $('#versions-list');
   box.replaceChildren(...skeletons('project', 4));
   const onlyCompatible = $<HTMLInputElement>('#versions-compat').checked;
   const versions: ProjectVersion[] = (await guard(() => api.contentVersions(pickerArgs!.profileId, pickerArgs!.projectId, pickerArgs!.type, onlyCompatible, pickerArgs!.source))) ?? [];
+  // a slow answer for a project picked before: its versions do not belong on this list
+  if (request !== versionsRequest) return;
   box.replaceChildren(...appear(versions.slice(0, 60).map((v) => {
     const current = v.id === pickerArgs?.currentVersionId;
     let choose: HTMLElement;
@@ -2998,6 +3003,8 @@ let updates: UpdateInfo[] = [];
 let updatesFor = '';
 let updatesAt = 0;
 let checkingUpdates = false;
+/** The updates found, when they are of the profile on screen (the same mod may be older in another one). */
+const updatesHere = () => (updatesFor === contentProfileId() ? updates : []);
 
 /** Asks Modrinth (and CurseForge, for what came from there) about newer versions of everything in the profile (cached for 10 minutes). */
 async function checkContentUpdates(force = false) {
@@ -3032,7 +3039,7 @@ async function applyUpdates(items: { type: string; projectId: string; latestVers
 function renderUpdatesBar(forType: InstalledItem[]) {
   const bar = $('#updates-bar');
   bar.classList.toggle('hidden', !forType.length);
-  const pending = updates.filter((u) => u.type === contentType && updatesFor === contentProfileId());
+  const pending = updatesHere().filter((u) => u.type === contentType);
   const text = $('#updates-text');
   if (checkingUpdates) text.replaceChildren(el('span', { className: 'spinner' }), t('Sprawdzanie aktualizacji…'));
   else if (updatesFor !== contentProfileId()) text.replaceChildren(t('Nie sprawdzono jeszcze aktualizacji.'));
@@ -3043,7 +3050,7 @@ function renderUpdatesBar(forType: InstalledItem[]) {
 }
 
 $('#updates-check').addEventListener('click', () => checkContentUpdates(true));
-$('#updates-all').addEventListener('click', () => applyUpdates(updates.filter((u) => u.type === contentType)));
+$('#updates-all').addEventListener('click', () => applyUpdates(updatesHere().filter((u) => u.type === contentType)));
 
 let contentType = 'mod';
 let contentTab = 'browse';
@@ -3391,7 +3398,12 @@ $('#import-go').addEventListener('click', async () => {
   const keys = [...importChosen];
   $('#import-modal').classList.add('hidden');
   const created: string[] | undefined = await guard(() => api.importInstances(keys));
-  if (created?.length) editingId = created[created.length - 1];
+  // with changes not saved yet the form stays on their profile (the new one is on the list)
+  if (created?.length && !profileUnsaved.isDirty()) {
+    editingId = created[created.length - 1];
+    renderProfiles();
+    refreshPane();
+  }
 });
 $('#import-close').addEventListener('click', () => $('#import-modal').classList.add('hidden'));
 $('#import-modal').addEventListener('click', (e) => e.target === e.currentTarget && $('#import-modal').classList.add('hidden'));
@@ -3555,7 +3567,7 @@ function renderSelectBar() {
   $('#select-text').replaceChildren(el('b', { textContent: t('Zaznaczone: {0}', picked.length) }));
   $('#select-all').textContent = t('Zaznacz wszystkie ({0})', shownOrder.length);
   $('#select-all').classList.toggle('hidden', picked.length === shownOrder.length);
-  const pendingUpdates = picked.filter((i) => updates.some((u) => u.type === i.type && u.filename === i.filename));
+  const pendingUpdates = picked.filter((i) => updatesHere().some((u) => u.type === i.type && u.filename === i.filename));
   $('#select-update').classList.toggle('hidden', !pendingUpdates.length);
   $('#select-update-n').textContent = pendingUpdates.length ? ` (${pendingUpdates.length})` : '';
   $('#select-enable').classList.toggle('hidden', !picked.some((i) => !i.enabled));
@@ -3716,7 +3728,7 @@ function installedCard(item: InstalledItem): HTMLElement {
     selectAnchor = key;
     syncSelection();
   });
-  const update = updates.find((u) => u.type === item.type && u.filename === item.filename);
+  const update = updatesHere().find((u) => u.type === item.type && u.filename === item.filename);
   const actions: HTMLElement[] = [];
   if (update) {
     const btn = el('button', { type: 'button', className: 'primary' }, el('i', { className: 'fa-solid fa-circle-arrow-up' }), t('Aktualizuj'));
@@ -4260,7 +4272,7 @@ $('#select-disable').addEventListener('click', () => busy($<HTMLButtonElement>('
 $('#select-remove').addEventListener('click', () => removeItems(selectionShown()));
 $('#select-update').addEventListener('click', () => {
   const picked = selectionShown();
-  busy($<HTMLButtonElement>('#select-update'), () => applyUpdates(updates.filter((u) => picked.some((i) => i.type === u.type && i.filename === u.filename))));
+  busy($<HTMLButtonElement>('#select-update'), () => applyUpdates(updatesHere().filter((u) => picked.some((i) => i.type === u.type && i.filename === u.filename))));
 });
 /** Ctrl+A in the Installed list ticks every visible row; Escape clears the ticks. */
 document.addEventListener('keydown', (e) => {

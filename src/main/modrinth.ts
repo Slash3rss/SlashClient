@@ -398,7 +398,9 @@ export async function installProject(
     const version = id === projectId && versionId
       ? await get<ModrinthVersion>(`${API}/version/${versionId}`)
       : await pickVersion(id, gameVersion, type === 'mod' ? loader : undefined);
-    const project = await get<{ title: string; icon_url?: string }>(`${API}/project/${id}`);
+    const project = await get<{ id: string; title: string; icon_url?: string }>(`${API}/project/${id}`);
+    // against the project's own id: `id` may be its slug
+    if (version.project_id !== project.id) throw new Error(t('Ta wersja nie należy do tego projektu.'));
     const file = version.files.find((f) => f.primary) ?? version.files[0];
     const dest = contentFile(gameDir, type, path.basename(file.filename));
 
@@ -701,6 +703,7 @@ export async function downloadModpack(projectId: string, onProgress?: ProgressFn
   const version = versionId
     ? await get<ModrinthVersion>(`${API}/version/${versionId}`)
     : (await get<ModrinthVersion[]>(`${API}/project/${projectId}/version`))[0];
+  if (version && version.project_id !== projectId) throw new Error(t('Ta wersja nie należy do tego projektu.'));
   const file = version?.files.find((f) => f.filename.endsWith('.mrpack'));
   if (!file) throw new Error('Ten modpack nie ma pliku .mrpack.');
   const dest = path.join(os.tmpdir(), `slashclient-${version.id}.mrpack`);

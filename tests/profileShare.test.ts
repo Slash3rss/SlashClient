@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { readPackSummary, writeProfilePack, type LinkResolver } from '../src/main/profilePack';
-import { downloadShare, findSecrets, formatCode, normalizeCode, scanSecrets, shareInfo, uploadShare } from '../src/main/profileShare';
+import { downloadShare, findSecrets, formatCode, normalizeCode, refuseSecrets, scanSecrets, shareInfo, uploadShare } from '../src/main/profileShare';
 
 const noLinks: LinkResolver = async () => ({ links: new Map(), manual: new Map() });
 
@@ -57,6 +57,15 @@ describe('secrets in shared files', () => {
     // options.txt only when the player ticks game settings
     assert.deepEqual((await scanSecrets(game, ['options'])).map((h) => h.rel), ['options.txt']);
     assert.deepEqual(await scanSecrets(game, ['mods']), []);
+  });
+
+  it('refuses to share a likely secret the player has not decided about', async () => {
+    const game = await gameFolder();
+    const share = (skip: string[], confirmed: string[], args = '') => refuseSecrets(game, ['config', 'settings'], args, skip, confirmed);
+    await assert.rejects(share([], []), /discord-bot\.json/);
+    await assert.rejects(share(['config/discord-bot.json'], []), /rcon\.properties/);
+    await share(['config/discord-bot.json'], ['config/rcon.properties']);
+    await assert.rejects(share(['config/discord-bot.json'], ['config/rcon.properties'], '-Dapi.token=s3cretvalue'), /slashclient\.profile\.json/);
   });
 
   it('marks files too big to search, and searches the JVM arguments the settings file carries', async () => {

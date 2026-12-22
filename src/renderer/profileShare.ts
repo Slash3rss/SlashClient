@@ -39,6 +39,12 @@ export function initProfileSharing(d: ShareDeps) {
   /** Files with a likely secret that the player ticked to send anyway. */
   const included = new Set<string>();
   let scanRun = 0;
+  /** The secret search is done for what is ticked now; "Udostępnij" waits for it. */
+  let scanned = false;
+  let sharing = false;
+  /** Nothing ticked, though the profile has something to send. */
+  let nothingChosen = false;
+  const syncGo = () => ($<HTMLButtonElement>('#share-go').disabled = !scanned || sharing || nothingChosen);
 
   const copy = async (code: string) => {
     await navigator.clipboard.writeText(formatCode(code));
@@ -78,9 +84,14 @@ export function initProfileSharing(d: ShareDeps) {
   /** Looks for passwords and tokens in what the chosen parts would send. */
   async function rescan() {
     const run = ++scanRun;
-    const found: SecretHit[] = (await guard(() => api.shareScan(sharingId!, [...chosen]))) ?? [];
+    scanned = false;
+    syncGo();
+    const found: SecretHit[] | undefined = await guard(() => api.shareScan(sharingId!, [...chosen]));
     if (run !== scanRun) return;
-    secrets = found;
+    secrets = found ?? [];
+    // a search that failed found nothing out: sharing stays off until one goes through
+    scanned = !!found;
+    syncGo();
     $('#share-secrets').classList.toggle('hidden', !secrets.length);
     $('#share-secret-list').replaceChildren(...secrets.map((s) => {
       const box = el('input', { type: 'checkbox', checked: included.has(s.rel) });
@@ -98,6 +109,8 @@ export function initProfileSharing(d: ShareDeps) {
   function closeShare() {
     $('#share-modal').classList.add('hidden');
     sharingId = undefined;
+    // a search still running is for this window: it must not switch the button on in the next one
+    scanRun++;
   }
 
   $('#profile-share').addEventListener('click', async () => {
@@ -111,31 +124,35 @@ export function initProfileSharing(d: ShareDeps) {
     $('#share-secrets').classList.add('hidden');
     $('#share-parts').replaceChildren(...d.skeletons('project', 3));
     $('#share-list').replaceChildren(...d.skeletons('project', 1));
-    $<HTMLButtonElement>('#share-go').disabled = true;
+    scanned = false;
+    syncGo();
     $('#share-modal').classList.remove('hidden');
     void renderMine();
     const counts: Record<PackPart, number> | undefined = await guard(() => api.exportPreview(id));
+    if (sharingId !== id) return;
     if (!counts) return closeShare();
     chosen.clear();
     for (const part of Object.keys(counts) as PackPart[]) if (counts[part] && !OFF_BY_DEFAULT.includes(part)) chosen.add(part);
-    const sync = () => ($<HTMLButtonElement>('#share-go').disabled = !chosen.size && Object.values(counts).some(Boolean));
-    d.packPartRows($('#share-parts'), counts, chosen, () => {
-      sync();
-      void rescan();
-    });
-    sync();
-    await rescan();
+    const check = () => {
+      nothingChosen = !chosen.size && Object.values(counts).some(Boolean);
+      return rescan();
+    };
+    d.packPartRows($('#share-parts'), counts, chosen, () => void check());
+    await check();
   });
 
   $('#share-go').addEventListener('click', async () => {
     const id = sharingId;
     if (!id) return;
-    const go = $<HTMLButtonElement>('#share-go');
-    go.disabled = true;
-    const skip = secrets.filter((s) => !included.has(s.rel)).map((s) => s.rel);
-    const share: SharedProfile | undefined = await guard(() => api.shareProfile(id, [...chosen], skip));
-    go.disabled = false;
-    if (!share || sharingId !== id) return;
+    sharing = true;
+    syncGo();
+    const [confirmed, skip] = [true, false].map((sent) => secrets.filter((s) => included.has(s.rel) === sent).map((s) => s.rel));
+    const share: SharedProfile | undefined = await guard(() => api.shareProfile(id, [...chosen], skip, confirmed));
+    sharing = false;
+    syncGo();
+    if (sharingId !== id) return;
+    // refused for a file changed since the search: the list shows it now
+    if (!share) return rescan();
     $('#share-form').classList.add('hidden');
     $('#share-result').classList.remove('hidden');
     $('#share-code').textContent = formatCode(share.code);

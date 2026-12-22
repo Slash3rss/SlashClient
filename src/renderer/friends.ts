@@ -17,7 +17,7 @@ import { createChatKeys } from './chatKeys';
 import { createPopularSharing } from './friendsPopular';
 import { cleanStream, createStreamsSection, liveBadge, noticeText, streamLine, type FriendStream } from './streams';
 import { showContextMenu, type MenuItem as ContextItem } from './contextMenu';
-import { canDelete, canEdit, editHint, editedLabel, fitChatHead, openMenu, refitChatHead, replaceMessage, slowDownSeconds, slowDownText, tombstone, withMenu, type MenuItem } from './chatEdits';
+import { canDelete, canEdit, editHint, editedLabel, fitChatHead, mergeNewest, openMenu, redrawInPlace, refitChatHead, replaceMessage, slowDownSeconds, slowDownText, tombstone, withMenu, type MenuItem } from './chatEdits';
 import { openMediaPanel, removedCard, revealMessage } from './chatMediaPanel';
 import { directSource } from './chatMediaSources';
 import { gifCard, gifConfig, toggleGifPicker } from './gifs';
@@ -437,12 +437,29 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     if (state?.user) void chatKeys.load();
   }
 
+  /** When the friends list was last asked for on a connection that still holds; 0: never, it failed, or the connection dropped since. */
+  let listedAt = 0;
+
+  /** Connected again: the lists and the open chat with what came meanwhile; the other chats load again when opened. */
+  async function catchUp() {
+    for (const id of chats.keys()) if (id !== selected) chats.delete(id);
+    void groups.catchUp();
+    void communities.catchUp();
+    await refreshList();
+    if (selected && !friend(selected)) selected = undefined;
+    renderList();
+    renderChat();
+    if (selected) await reloadNewest(selected);
+  }
+
   async function refreshList() {
+    listedAt = Date.now();
     try {
       list = withStreams(await api.socialApi('GET', '/v1/friends'));
       // whoever is online or playing now is not news
       for (const f of list.friends) watch.know(f.id, f.presence);
     } catch (err) {
+      listedAt = 0;
       if (!String((err as Error).message).includes('social:offline')) deps.toast(deps.errorText(err), true);
     }
     updateBadge();
@@ -749,7 +766,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     });
     // GIFs and stickers (server 0.9.40+ with a provider's key): a picker above the composer (gifs.ts)
     gifBtn = el('button', { type: 'button', className: 'icon-btn fr-gif-btn hidden', title: t('GIF-y i naklejki'), textContent: 'GIF' });
-    gifBtn.addEventListener('click', () => void toggleGifPicker({ api, host: chatBox, send: sendGif, errorText: deps.errorText }));
+    gifBtn.addEventListener('click', () => void toggleGifPicker({ api, host: chatBox, send: sendText, errorText: deps.errorText }));
     composer = el('form', { className: 'fr-composer' }, pictureBtn, gifBtn, input, counter, sendBtn);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -1272,6 +1289,21 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     }
   }
 
+  /** The newest messages of the open chat again, with the composer and the place in the chat left alone. */
+  async function reloadNewest(id: string) {
+    try {
+      const { messages, editWindowMs }: { messages: Message[]; editWindowMs?: number } = await api.socialApi('GET', `/v1/messages/${id}?limit=${PAGE}`);
+      // left meanwhile: loaded afresh when opened again
+      if (id !== selected) return void chats.delete(id);
+      const { joined, ...next } = mergeNewest(chats.get(id), messages, PAGE);
+      chats.set(id, { ...next, loading: false, editWindowMs });
+      redrawInPlace(messagesBox, joined, renderMessages);
+      if (isVisible()) await markRead(id, true);
+    } catch (err) {
+      deps.toast(deps.errorText(err), true);
+    }
+  }
+
   /** `fresh`: a message just came into the open chat; it never counted as unread here, but the server has it so. */
   async function markRead(id: string, fresh = false) {
     const f = friend(id);
@@ -1316,28 +1348,34 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     sendBtn.title = t('Wyślij');
   }
 
+  /** A message or an edit is on its way: Enter pressed again on a slow connection must not send it once more. */
+  let sending = false;
+
   async function saveEdit() {
     const target = editing!;
     const text = input.value.trim();
     if (!text) return deps.toast(t('Wiadomość jest pusta.'), true);
-    sendBtn.disabled = true;
+    // the composer is let go of only while it still holds what was saved (not another edit, or more typed meanwhile)
+    const saved = () => editing === target && input.value.trim() === text && stopEditing();
+    sending = sendBtn.disabled = true;
+    input.focus();
     try {
       if (target.group) {
-        if (await groups.saveEdit(target.group, target.id, text)) stopEditing();
+        if (await groups.saveEdit(target.group, target.id, text)) saved();
         return;
       }
       if (target.community) {
-        if (await communities.saveEdit(target.community, target.channel!, target.id, text)) stopEditing();
+        if (await communities.saveEdit(target.community, target.channel!, target.id, text)) saved();
         return;
       }
       const { message }: { message: Message } = await api.socialApi('POST', `/v1/messages/${target.friend}/${target.id}/edit`, { text });
       replaced(message);
-      stopEditing();
+      saved();
     } catch (err) {
       deps.toast(deps.errorText(err), true);
     } finally {
-      sendBtn.disabled = false;
-      input.focus();
+      sending = false;
+      sendBtn.disabled = input.disabled;
     }
   }
 
@@ -1395,39 +1433,36 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     }), { api, toast: deps.toast, errorText: deps.errorText });
   }
 
+  /** The chat the composer writes to now. */
+  const composerChat = () => communities.active()?.channel ?? groups.active() ?? selected;
+
   async function send() {
+    if (sending) return;
     if (editing) return saveEdit();
-    if (groups.active() || communities.active()) {
-      const text = input.value.trim();
-      if (!text) return;
-      sendBtn.disabled = true;
-      if (await (communities.active() ? communities.send(text) : groups.send(text))) {
-        input.value = '';
-        input.dispatchEvent(new Event('input'));
-      }
-      sendBtn.disabled = false;
-      input.focus();
-      return;
-    }
-    const id = selected;
-    const text = input.value.trim();
-    if (!id || !text) return;
-    sendBtn.disabled = true;
-    try {
-      const { message }: { message: Message } = await api.socialApi('POST', `/v1/messages/${id}`, { text });
-      addMessage(message);
-      input.value = '';
+    const chat = composerChat();
+    const typed = input.value;
+    const text = typed.trim();
+    if (!chat || !text) return;
+    const fill = (value: string) => {
+      input.value = value;
       input.dispatchEvent(new Event('input'));
-    } catch (err) {
-      deps.toast(deps.errorText(err), true);
+    };
+    sending = sendBtn.disabled = true;
+    fill('');
+    input.focus();
+    let sent = false;
+    try {
+      sent = await sendText(text);
     } finally {
-      sendBtn.disabled = false;
-      input.focus();
+      sending = false;
+      sendBtn.disabled = input.disabled;
+      // not sent: the text comes back, unless the player is in another chat or has typed something else
+      if (!sent && composerChat() === chat && !editing && !input.value) fill(typed);
     }
   }
 
-  /** A GIF's message text to the open chat (encrypted like any text in direct and group chats). */
-  async function sendGif(text: string): Promise<boolean> {
+  /** A text (or a GIF's message text) to the open chat, encrypted in direct and group chats; true when sent. */
+  async function sendText(text: string): Promise<boolean> {
     if (communities.active()) return communities.send(text);
     if (groups.active()) return groups.send(text);
     const id = selected;
@@ -1544,7 +1579,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     pictureBtn.title = com ? t('Wyślij obraz (widzą go członkowie społeczności)') : t('Wyślij obraz (zaszyfrowany)');
     void gifConfig(api).then((c) => gifBtn.classList.toggle('hidden', !c.enabled || (!!com && !com.canPost)));
     input.disabled = !!com && !com.canPost;
-    sendBtn.disabled = !!com && !com.canPost;
+    sendBtn.disabled = sending || input.disabled;
     input.placeholder = com?.reason ?? t('Napisz wiadomość…');
     if (com) {
       chatBox.classList.remove('empty');
@@ -1781,6 +1816,8 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     switch (e.type) {
       case 'state': {
         const was = state?.user?.id;
+        // the connection dropped: from now on messages may come that this launcher does not see
+        if (state?.connected && !e.state?.connected) listedAt = 0;
         state = e.state;
         if (state?.user?.id !== was) {
           // another SlashClient account (a Minecraft account of someone else was picked): nothing of the old one stays
@@ -1796,8 +1833,12 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
         }
         if (state?.user && state.user.id !== was) await refreshList();
         if (state?.user && state.user.id !== was) void suggestions.refresh();
-        // the party once per connection (it may have changed while away), not on every status change
-        if (cameOnline(state)) void party.refresh();
+        // the party once per connection (it may have changed while away), not on every status change; the lists and
+        // chats too, unless they were asked for a moment ago (the first connection after the start or a sign-in)
+        if (cameOnline(state)) {
+          void party.refresh();
+          if (Date.now() - listedAt > 10_000) void catchUp();
+        }
         if (state?.user && state.user.id !== was) void groups.refresh();
         if (state?.user && state.user.id !== was) void communities.refresh();
         if (!state?.user) {

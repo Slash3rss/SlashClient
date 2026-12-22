@@ -1,8 +1,8 @@
 import { locale, t } from '../shared/i18n';
 import { logoFromFile, logoUrl, stageLogo } from './clanLogo';
 import { confirmDialog, control, el, icon, modalWindow } from './dialog';
-import { editHint, editedLabel, fitChatHead, foldedItems, openMenu, replaceMessage, tombstone, withMenu, type MenuItem } from './chatEdits';
-import { disabledText, featureOn } from './features';
+import { editHint, editedLabel, fitChatHead, foldedItems, mergeNewest, openMenu, redrawInPlace, replaceMessage, tombstone, withMenu, type MenuItem } from './chatEdits';
+import { disabledText, featureMissing, featureOn } from './features';
 import { channelClosed, channelsWindow, communityCan, customRolePick, logWindow as moderationLog, roleChip, rolesWindow, type ChannelAccess, type CustomRole, type ManageDeps, type RoleTag } from './communityRoles';
 import { createCommunityLinks, linkLogName, type CommunityServer } from './communityLinks';
 import { createCommunityMedia, keepMyVotes, type CommunityImage, type Poll } from './communityMedia';
@@ -242,11 +242,13 @@ export function createCommunities(deps: Deps) {
       invites = res.invites ?? [];
       requests = res.requests ?? [];
       if (res.limits) limits = { ...limits, ...res.limits };
-    } catch {
-      // an older server has no communities: nothing to show
-      list = [];
-      invites = [];
-      requests = [];
+    } catch (err) {
+      // an older server has no communities, or they are switched off: nothing to show; any other failure leaves what is here
+      if (featureMissing(err)) {
+        list = [];
+        invites = [];
+        requests = [];
+      }
     }
     if (open && !community(open.community)) open = undefined;
     // a channel gone, or closed to me now: back to the general one
@@ -434,13 +436,41 @@ export function createCommunities(deps: Deps) {
     }
   }
 
-  function markRead() {
+  /** The newest messages of the open channel again, with the composer and the place in the chat left alone. */
+  async function reloadNewest() {
+    const at = open;
+    if (!at?.channel) return;
+    try {
+      const res = await api.socialApi('GET', `/v1/communities/${at.community}/channels/${at.channel}/messages?limit=${PAGE}`);
+      // left meanwhile: loaded afresh when opened again
+      if (open?.channel !== at.channel) return void chats.delete(at.channel);
+      const { joined, ...next } = mergeNewest<CommunityMessage>(chats.get(at.channel), res.messages ?? [], PAGE);
+      chats.set(at.channel, { ...next, loading: false, editWindowMs: res.editWindowMs, moderator: !!res.moderator, canPost: res.canPost !== false, mutedUntil: res.mutedUntil, nextPostAt: res.nextPostAt, pins: res.pins });
+      reactors.clear();
+      if (parts) redrawInPlace(parts.messages, joined, deps.changed);
+      if (deps.visible()) markRead(true);
+    } catch (err) {
+      deps.toast(deps.errorText(err), true);
+    }
+  }
+
+  /** Connected again: the list and the open channel with what came meanwhile; the other channels load again when opened. */
+  async function catchUp() {
+    for (const id of chats.keys()) if (id !== open?.channel) chats.delete(id);
+    await refresh();
+    await reloadNewest();
+  }
+
+  /** `fresh`: a message just came into the open channel; it never counted as unread here, but the server has it so. */
+  function markRead(fresh = false) {
     const c = community(open?.community);
     const ch = c?.channels.find((x) => x.id === open?.channel);
-    if (!c || !ch || (!ch.unread && !ch.mentions)) return;
-    const unread = Math.max(0, c.unread - ch.unread);
-    list = list.map((x) => (x.id === c.id ? { ...x, unread, mentions: Math.max(0, x.mentions - ch.mentions), channels: x.channels.map((y) => (y.id === ch.id ? { ...y, unread: 0, mentions: 0 } : y)) } : x));
-    deps.changed();
+    if (!c || !ch || (!ch.unread && !ch.mentions && !fresh)) return;
+    if (ch.unread || ch.mentions) {
+      const unread = Math.max(0, c.unread - ch.unread);
+      list = list.map((x) => (x.id === c.id ? { ...x, unread, mentions: Math.max(0, x.mentions - ch.mentions), channels: x.channels.map((y) => (y.id === ch.id ? { ...y, unread: 0, mentions: 0 } : y)) } : x));
+      deps.changed();
+    }
     void api.socialApi('POST', `/v1/communities/${c.id}/channels/${ch.id}/read`).catch(() => {});
   }
 
@@ -1483,7 +1513,7 @@ export function createCommunities(deps: Deps) {
         if (!c) return true;
         addMessage(m);
         const seen = open?.channel === m.channel && deps.visible();
-        if (seen) markRead();
+        if (seen) markRead(m.from !== me());
         else if (shouldNotify(c, m, me())) {
           const title = `${c.name} · ${m.author.name}`;
           const plain = m.image ? t('wysyła zdjęcie') : m.poll ? t('Ankieta: {0}', m.poll.question) : gifFallback(m.text);
@@ -1548,7 +1578,7 @@ export function createCommunities(deps: Deps) {
   }
 
   return {
-    refresh, sections, onEvent, renderChat, send, saveEdit, loadOlder, markRead, composerState, cancelReply, sendPicture, picturesHere,
+    refresh, catchUp, sections, onEvent, renderChat, send, saveEdit, loadOlder, markRead, composerState, cancelReply, sendPicture, picturesHere,
     /** The composer let go of the message it was editing. */
     stopEditing: () => {
       if (editingId === undefined) return;

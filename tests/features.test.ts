@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bannerLink, cleanFeatures } from '../src/renderer/features';
+import { bannerLink, cleanFeatures, featureMissing } from '../src/renderer/features';
 import { setLang, t } from '../src/shared/i18n';
+
+test('only a server without the feature empties a list, not a failed request', () => {
+  const ipc = (code: string) => new Error(`Error invoking remote method 'social:api': Error: social:${code}`);
+  for (const code of ['not_found', 'http_404', 'feature_disabled']) assert.ok(featureMissing(ipc(code)), code);
+  for (const code of ['offline', 'rate_limited', 'http_502', 'unauthorized', 'slow_down:5']) assert.ok(!featureMissing(ipc(code)), code);
+});
 
 test('the server\'s switches and banner are kept only as they should look', () => {
   // an older server without /v1/features: everything on, no banner
