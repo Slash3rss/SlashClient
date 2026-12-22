@@ -267,7 +267,7 @@ public final class SkyShaman {
 	}
 
 	private static final Pattern NAME = Pattern.compile("^(\\d+)\\s*x\\s+(.+)$");
-	private static final Pattern MATERIAL = Pattern.compile("^(.+?):\\s*([\\d  ]+)$");
+	private static final Pattern MATERIAL = Pattern.compile("^(.+?):\\s*(\\d[\\d  ]*)$");
 	private static final Map<ItemStack, java.util.Optional<Learned>> READ = new java.util.WeakHashMap<>();
 
 	/** A mob's recipe from its item in the window ("» 1 x Wiedźma «", lore "▪ Różdżka » Pochodnia redstone", "» Kość: 10"); null for anything else. */
@@ -281,7 +281,7 @@ public final class SkyShaman {
 			String name = SkyTaskParser.plain(s.getHoverName().getString()).replace("»", "").replace("«", "").strip();
 			Matcher n = NAME.matcher(name);
 			if (n.matches()) {
-				r.count = Integer.parseInt(n.group(1));
+				r.count = Math.max(1, SkyTaskParser.small(n.group(1)));
 				name = n.group(2).strip();
 			}
 			r.name = name;
@@ -293,11 +293,12 @@ public final class SkyShaman {
 				if (label.startsWith("Blok przywołujący")) r.block = key(mc, value);
 				else if (label.startsWith("Różdżka")) r.wand = key(mc, value);
 				else if (label.startsWith("Przedmiot główny")) r.main = key(mc, value);
-				else if (label.startsWith("Doświadczenie")) r.level = Integer.parseInt("0" + value.replaceAll("\\D", ""));
+				else if (label.startsWith("Doświadczenie")) r.level = Math.max(0, SkyTaskParser.small(value));
 				else if (label.startsWith("Potrzebne materiały")) materials = true;
 				else if (materials) {
 					Matcher m = MATERIAL.matcher(line);
-					if (m.matches()) r.materials.merge(key(mc, m.group(1).strip()), Integer.parseInt(m.group(2).replaceAll("\\D", "")), Integer::sum);
+					int amount = m.matches() ? SkyTaskParser.small(m.group(2)) : -1;
+					if (amount >= 0) r.materials.merge(key(mc, m.group(1).strip()), amount, Integer::sum);
 				}
 			}
 			return r.wand.isEmpty() || r.main.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(r);

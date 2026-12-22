@@ -878,7 +878,11 @@ public final class SkyTasks {
 	private static final java.util.regex.Pattern AT_LEAST = java.util.regex.Pattern.compile("^(.+?)\\s+(?:przynajmniej|co najmniej|conajmniej)\\s+(.+?)\\s+([IVXL]+|\\d+)$");
 
 	static int roman(String s) {
-		if (s.matches("\\d+")) return Integer.parseInt(s);
+		if (s.matches("\\d+")) {
+			// too long to be real: a level nothing reaches
+			int level = SkyTaskParser.small(s);
+			return level < 0 ? Integer.MAX_VALUE : level;
+		}
 		int n = 0, last = 0;
 		for (int i = s.length() - 1; i >= 0; i--) {
 			int v = switch (s.charAt(i)) { case 'I' -> 1; case 'V' -> 5; case 'X' -> 10; case 'L' -> 50; default -> 0; };

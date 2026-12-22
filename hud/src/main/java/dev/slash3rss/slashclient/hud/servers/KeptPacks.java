@@ -35,8 +35,9 @@ import dev.slash3rss.slashclient.hud.SlashHud;
  * Each offer checks the copy against the pack offered (the SHA-1 the server gives, else the address
  * it came from) and downloads it again when it differs; until then the server's pack covers the
  * session. A copy in use is switched off (the game lets go of its file), replaced, and switched on
- * again. Should the file stay locked even so, the new one waits next to it (".next") and takes its
- * place at the next start.
+ * again. Should the file stay locked even so (another running game shares the folder and has it loaded),
+ * the new one waits next to it (".next") and takes its place at the next start; joins until then do not
+ * download it again.
  */
 public final class KeptPacks {
 	private KeptPacks() {}
@@ -48,8 +49,12 @@ public final class KeptPacks {
 	private static final long MAX_BYTES = 250L << 20;
 	/** Copies being downloaded, by file name. */
 	private static final Set<String> fetching = ConcurrentHashMap.newKeySet();
-	/** The last file checked and its SHA-1, so a pack of tens of MB is not read at every offer. */
-	private static String checkedKey = "", checkedSha = "";
+	/** Each file checked, with its size and time then and its SHA-1, so a pack of tens of MB is not read at every offer. */
+	private static final java.util.Map<Path, String[]> checked = new java.util.HashMap<>();
+	/** The waiting copies this game already tried to put in place (file and pack): each try loads the packs twice, so once is enough. */
+	private static final Set<String> swapTried = ConcurrentHashMap.newKeySet();
+	/** A download older than this was left by a game that crashed. */
+	private static final Duration STALE = Duration.ofDays(1);
 	/** For the test: the test world counts as SkyUp. */
 	public static volatile boolean testSkyUp;
 
@@ -205,10 +210,25 @@ public final class KeptPacks {
 
 	/** Whether the copy is the pack the server offers now. */
 	static boolean current(String name, String url, String hash) {
-		Path file = dir().resolve(name);
+		// with no SHA-1 only the address tells, and that is the waiting copy's, not the old file's
+		if (blank(hash) && Files.exists(waiting(name))) return false;
+		return matches(dir().resolve(name), name, url, hash);
+	}
+
+	private static boolean blank(String hash) {
+		return hash == null || hash.isBlank();
+	}
+
+	/** Where a new copy waits while the old one is held. */
+	private static Path waiting(String name) {
+		return dir().resolve(name + ".next");
+	}
+
+	/** Whether this file (the copy, or the one waiting to replace it) is the pack offered. */
+	private static boolean matches(Path file, String name, String url, String hash) {
 		if (!Files.isRegularFile(file)) return false;
 		try {
-			if (hash != null && !hash.isBlank()) return hash.strip().equalsIgnoreCase(sha1(file));
+			if (!blank(hash)) return hash.strip().equalsIgnoreCase(sha1(file));
 			JsonObject meta = GSON.fromJson(Files.readString(META), JsonObject.class);
 			return meta != null && meta.has(name) && url.equals(meta.getAsJsonObject(name).get("url").getAsString());
 		} catch (Exception e) {
@@ -217,16 +237,17 @@ public final class KeptPacks {
 	}
 
 	private static synchronized String sha1(Path file) throws Exception {
-		String key = file + "|" + Files.size(file) + "@" + Files.getLastModifiedTime(file).toMillis();
-		if (key.equals(checkedKey)) return checkedSha;
+		String key = Files.size(file) + "@" + Files.getLastModifiedTime(file).toMillis();
+		String[] known = checked.get(file);
+		if (known != null && known[0].equals(key)) return known[1];
 		MessageDigest md = MessageDigest.getInstance("SHA-1");
 		try (InputStream in = Files.newInputStream(file)) {
 			byte[] buf = new byte[1 << 16];
 			for (int n; (n = in.read(buf)) > 0;) md.update(buf, 0, n);
 		}
-		checkedKey = key;
-		checkedSha = HexFormat.of().formatHex(md.digest());
-		return checkedSha;
+		String sha = HexFormat.of().formatHex(md.digest());
+		checked.put(file, new String[] { key, sha });
+		return sha;
 	}
 
 	/**
@@ -275,36 +296,41 @@ public final class KeptPacks {
 	static void fetch(String name, String url, String hash, boolean keep) {
 		if (!fetching.add(name)) return;
 		Thread t = new Thread(() -> {
+			Path part = null;
 			try {
+				String pack = name + " " + (blank(hash) ? url : hash.strip().toLowerCase(Locale.ROOT));
+				// downloaded at an earlier join (or by the other game) and only waiting for the old file to be let go
+				if (matches(waiting(name), name, url, hash)) {
+					if (swapTried.add(pack)) swapInUse(name);
+					return;
+				}
 				HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build();
 				HttpResponse<InputStream> res = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(3))
 					.header("User-Agent", "SlashClient").GET().build(), HttpResponse.BodyHandlers.ofInputStream());
 				Path dir = dir();
 				Files.createDirectories(dir);
-				Path part = dir.resolve(name + ".part"), file = dir.resolve(name);
+				// a name of its own: another game sharing the folder may be downloading the same pack
+				part = dir.resolve(name + "." + java.util.UUID.randomUUID() + ".part");
+				Path file = dir.resolve(name);
 				if (res.statusCode() != 200) {
 					res.body().close();
 					throw new IllegalStateException("HTTP " + res.statusCode());
 				}
 				String got = save(res.body(), part, MAX_BYTES);
-				if (hash != null && !hash.isBlank()) {
-					if (!got.equalsIgnoreCase(hash.strip())) {
-						Files.deleteIfExists(part);
-						throw new IllegalStateException("SHA-1 " + got + " ≠ " + hash);
-					}
-				}
+				if (!blank(hash) && !got.equalsIgnoreCase(hash.strip())) throw new IllegalStateException("SHA-1 " + got + " ≠ " + hash);
 				boolean inUse = false;
 				try {
 					Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 				} catch (Exception locked) {
 					// the copy is loaded (Windows keeps it open): it is switched off, replaced and switched on below
-					Files.move(part, dir.resolve(name + ".next"), StandardCopyOption.REPLACE_EXISTING);
+					Files.move(part, waiting(name), StandardCopyOption.REPLACE_EXISTING);
 					inUse = true;
 				}
 				remember(name, url, hash);
-				Minecraft mc = Minecraft.getInstance();
+				// an older copy still waiting would take this one's place at the next start
+				if (!inUse) Files.deleteIfExists(waiting(name));
 				if (inUse) {
-					swapInUse(name);
+					if (swapTried.add(pack)) swapInUse(name);
 					return;
 				}
 				// kept for good: switched on now, so the next join needs nothing (quietly while the server's own is in use)
@@ -314,6 +340,11 @@ public final class KeptPacks {
 			} catch (Exception e) {
 				SlashHud.LOG.warn("SlashClient: keeping the server's pack {}: {}", name, e.toString());
 			} finally {
+				try {
+					if (part != null) Files.deleteIfExists(part);
+				} catch (java.io.IOException e) {
+					SlashHud.LOG.debug("SlashClient: {}: {}", part, e.toString());
+				}
 				fetching.remove(name);
 			}
 		}, "SlashClient kept pack");
@@ -358,7 +389,7 @@ public final class KeptPacks {
 
 	/** The new copy waiting beside the old one put in its place; false when the old file is still held. */
 	private static boolean replaceWaiting(String name) {
-		Path next = dir().resolve(name + ".next");
+		Path next = waiting(name);
 		try {
 			if (Files.isRegularFile(next)) Files.move(next, dir().resolve(name), StandardCopyOption.REPLACE_EXISTING);
 			return true;
@@ -378,17 +409,27 @@ public final class KeptPacks {
 		dev.slash3rss.slashclient.hud.config.SafeFiles.write(META, GSON.toJson(all));
 	}
 
-	/** At the start, before the packs load: new copies that waited take the old ones' places. */
+	/** At the start, before the packs load: new copies that waited take the old ones' places, and downloads a crash left behind go. */
 	public static void applyWaiting() {
 		try (var files = Files.list(dir())) {
-			for (Path next : files.filter(p -> p.getFileName().toString().endsWith(".zip.next")).toList()) {
-				String name = next.getFileName().toString();
-				Files.move(next, next.resolveSibling(name.substring(0, name.length() - ".next".length())), StandardCopyOption.REPLACE_EXISTING);
+			for (Path p : files.toList()) {
+				String name = p.getFileName().toString();
+				if (name.endsWith(".zip.next")) replaceWaiting(name.substring(0, name.length() - ".next".length()));
+				else if (name.endsWith(".part") && name.contains(".zip.")) dropStale(p);
 			}
 		} catch (java.nio.file.NoSuchFileException none) {
 			// no resource packs folder yet
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: kept packs waiting: {}", e.toString());
+		}
+	}
+
+	/** A download left behind deleted; a young one may be another game's, still running. */
+	private static void dropStale(Path part) {
+		try {
+			if (Files.getLastModifiedTime(part).toInstant().isBefore(java.time.Instant.now().minus(STALE))) Files.deleteIfExists(part);
+		} catch (java.io.IOException e) {
+			SlashHud.LOG.debug("SlashClient: {}: {}", part, e.toString());
 		}
 	}
 

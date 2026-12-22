@@ -320,6 +320,9 @@ public class GameSkyTasks implements FabricClientGameTest {
 			// an incubator's window: cocoa in its cost is the sugar cane one, at level 5 (its speed-up); no cactus one seen
 			String incubator = context.computeOnClient(mc -> TestHooks.skyIncubator());
 			check(incubator.equals("5 -1 dynia wodorosty null 5 -1"), "the incubator's level", incubator);
+			String numbers = context.computeOnClient(mc -> TestHooks.skyLongNumbers());
+			check(numbers.equals("job false 12 | grams 8090.31 1.0 -1.0 -1.0 | price 1250.5 -1.0 -1.0 | boost 7080000 -1 | points 10 0 | roman 4 12 true"
+				+ " | generator 3 | incubator 5 | 1 x Wiedźma campfire:stick/glass_bottle 0 {wheat=1128}"), "numbers longer than any real one", numbers);
 			// "… w każdym kolorze": the colour carried least; "Zjedz: Kura" is raw chicken
 			String colours = context.computeOnClient(mc -> TestHooks.skyEveryColour());
 			// and under it the colour short of 32, without the words every colour's name has, then how many are done

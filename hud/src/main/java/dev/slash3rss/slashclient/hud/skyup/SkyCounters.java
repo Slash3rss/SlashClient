@@ -588,7 +588,7 @@ public final class SkyCounters {
 	/** One boss bar's text: a job's level when it is a job's bar. */
 	public static void jobBar(String text) {
 		java.util.regex.Matcher m = JOB_BAR.matcher(SkyTaskParser.plain(text));
-		if (m.find()) job(m.group(1), Long.parseLong(m.group(2)));
+		if (m.find()) job(m.group(1), SkyTaskParser.number(m.group(2)));
 	}
 
 	/** The jobs' window ("Prace"): each job's head named "» Górnik (7) «", with its progress in the lore. */
@@ -602,7 +602,7 @@ public final class SkyCounters {
 			// a job, not something else with a number in its name: its lore has the level's progress
 			boolean job = false;
 			for (var line : SkyDump.lore(stack)) if (SkyTaskParser.plain(line.getString()).toLowerCase(Locale.ROOT).contains("postęp poziomu")) job = true;
-			if (job) job(m.group(1), Long.parseLong(m.group(2)));
+			if (job) job(m.group(1), SkyTaskParser.number(m.group(2)));
 		}
 	}
 
@@ -681,6 +681,28 @@ public final class SkyCounters {
 		if (!m.find()) return 1;
 		String n = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3);
 		return Math.max(1, Integer.parseInt(n));
+	}
+
+	/** For the test: real numbers and ones no server should send (thirty nines, only spaces), as each reader takes them. */
+	public static String numbersForTest() {
+		String nines = "9".repeat(30);
+		SkyTasks.Data d = SkyTasks.data();
+		jobBar("Testowa (poziom " + nines + ") 1/2 xp");
+		boolean overlong = d.jobs.containsKey("Testowa");
+		jobBar("Testowa (poziom 12) 1/2 xp");
+		StringBuilder out = new StringBuilder("job ").append(overlong).append(' ').append(d.jobs.remove("Testowa")).append(" | grams");
+		for (String g : new String[] { "8 090,31", "1", "  ", nines }) {
+			java.util.regex.Matcher m = SkyFish.WEIGHT.matcher("Waga » " + g + "g (ogromny)");
+			out.append(' ').append(m.find() ? SkyFish.number(m.group(1)) : -1);
+		}
+		out.append(" | price");
+		for (String p : new String[] { "1 250.5", "  ", nines }) {
+			java.util.regex.Matcher m = SkyFish.PRICE.matcher("Sprzedaj za " + p + " SC");
+			out.append(' ').append(m.find() ? SkyFish.number(m.group(1)) : -1);
+		}
+		return out + " | boost " + SkyBoosts.parse("1 godz 58 min") + " " + SkyBoosts.parse(nines + " min")
+			+ " | points " + SkyGenerator.needed("Generator kamienia z 10 zużytymi punktami ulepszeń") + " " + SkyGenerator.needed("Generator kamienia z " + nines + " zużytymi punktami ulepszeń")
+			+ " | roman " + SkyTasks.roman("IV") + " " + SkyTasks.roman("12") + " " + (SkyTasks.roman(nines) == Integer.MAX_VALUE);
 	}
 
 	/** For the test: a kill in a dungeon and one out of it, "counted in, counted out" (1 or 0 each). */
@@ -828,8 +850,6 @@ public final class SkyCounters {
 		SkyFish.caught(fish.get());
 	}
 
-	/** SkyUp's fish (cod with a name of their own): "Wyłowił » nick", "Waga » 8 090,31g (niewielki)". */
-	private static final java.util.regex.Pattern WEIGHT = java.util.regex.Pattern.compile("Waga\\s*(?:»|>>|:)\\s*([\\d  ]+(?:[.,]\\d+)?)\\s*g\\b\\s*(?:\\(([^)]+)\\))?");
 	/** SkyUp's fish sizes from the smallest; a word's start is enough ("ogromne" is "ogromny"). */
 	static final String[] SIZES = { "niewiel", "przeciętn", "wymiarow", "ogromn", "mamu" };
 
@@ -847,9 +867,9 @@ public final class SkyCounters {
 		for (var line : SkyDump.lore(stack)) {
 			String text = SkyTaskParser.plain(line.getString());
 			if (text.contains("Wyłowił")) caught = true;
-			java.util.regex.Matcher m = WEIGHT.matcher(text);
+			java.util.regex.Matcher m = SkyFish.WEIGHT.matcher(text);
 			if (m.find()) {
-				grams = Double.parseDouble(m.group(1).replaceAll("[  ]", "").replace(',', '.'));
+				grams = SkyFish.number(m.group(1));
 				if (m.group(2) != null) size = size(m.group(2));
 			}
 		}

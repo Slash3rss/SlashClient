@@ -128,6 +128,7 @@ public class GameServerPacks implements FabricClientGameTest {
 			boolean stillOn = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.selected());
 			boolean waiting = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.waiting());
 			if (stale || !swapped.equals("current") || !stillOn || waiting) throw new AssertionError("SkyUp's pack updated in use: " + stale + " " + updated + " → " + swapped + " on " + stillOn + " waiting " + waiting);
+			sharedPack(context, url);
 		} finally {
 			// switching the pack off reloads the resources: started here and waited for, not left to come by itself
 			// later, when it could meet the world being closed (the game then hangs: the closing waits for the
@@ -148,6 +149,68 @@ public class GameServerPacks implements FabricClientGameTest {
 			//#endif
 			context.waitTicks(10);
 		}
+	}
+
+	/**
+	 * Another game has the copy loaded too (one folder shared by several games): the new version waits beside it,
+	 * and later joins neither download it again nor load the packs again; once the other game has put it in place it
+	 * is current here as well. Only Windows keeps an open file from being replaced.
+	 */
+	private static void sharedPack(ClientGameTestContext context, String url) {
+		if (!System.getProperty("os.name").startsWith("Windows")) return;
+		int before = context.computeOnClient(mc -> {
+			try {
+				dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.serve("3");
+				dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.hold(true);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+			return dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.served();
+		});
+		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url));
+		waitFetched(context);
+		// the one try at the swap: switched off, not replaced, switched on again (two loads)
+		waitReload(context);
+		waitReload(context);
+		String first = context.computeOnClient(mc -> shared(before));
+		if (!first.equals("1 old waiting on")) throw new AssertionError("SkyUp's pack held by another game: " + first);
+		for (int i = 0; i < 2; i++) {
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url));
+			waitFetched(context);
+			context.waitTicks(10);
+			if (reloading(context)) throw new AssertionError("SkyUp's pack waiting: the packs loaded again at a later join");
+		}
+		String again = context.computeOnClient(mc -> shared(before));
+		if (!again.equals("1 old waiting on")) throw new AssertionError("SkyUp's pack waiting, at later joins: " + again);
+		// this game lets go of it and the other one starts again: the waiting copy is put in place there
+		context.runOnClient(mc -> {
+			dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.select(false);
+			mc.reloadResourcePacks();
+		});
+		waitReload(context);
+		String left = context.computeOnClient(mc -> {
+			try {
+				dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.hold(false);
+				return dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.otherGameStarts() + " " + dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.parts();
+			} catch (Exception e) {
+				return e.toString();
+			}
+		});
+		if (!left.equals("false,true false")) throw new AssertionError("Downloads left behind at a start: " + left);
+		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url));
+		waitFetched(context);
+		String replaced = context.computeOnClient(mc -> shared(before));
+		if (!replaced.equals("1 current off")) throw new AssertionError("SkyUp's pack replaced by the other game: " + replaced);
+	}
+
+	/** Downloads since `before`, the copy's state, whether a new one waits, and whether it is on. */
+	private static String shared(int before) {
+		return (dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.served() - before) + " " + copy() + (dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.waiting() ? " waiting" : "")
+			+ (dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.selected() ? " on" : " off");
+	}
+
+	private static boolean reloading(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> mc.gui.overlay() != null);
 	}
 
 	private static String copy() {

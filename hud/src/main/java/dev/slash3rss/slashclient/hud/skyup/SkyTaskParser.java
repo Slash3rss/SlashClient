@@ -294,6 +294,12 @@ public final class SkyTaskParser {
 		return r;
 	}
 
+	/** A small number (a level, a count): -1 when there is none or it is longer than any real one. */
+	static int small(String digits) {
+		long n = number(digits);
+		return n > 999_999_999 ? -1 : (int) n;
+	}
+
 	static long number(String digits) {
 		try {
 			String d = digits.replaceAll("[^\\d]", "");

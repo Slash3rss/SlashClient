@@ -29,6 +29,7 @@ public final class SkyPackTestHooks {
 	private static HttpServer server;
 	private static volatile byte[] pack = new byte[0];
 	private static volatile String sha = "";
+	private static volatile int served;
 
 	/** Serves a pack of this "version" (its description) at a local address; that address. */
 	public static String serve(String version) throws Exception {
@@ -43,6 +44,7 @@ public final class SkyPackTestHooks {
 		if (server == null) {
 			server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 			server.createContext("/skyup.zip", ex -> {
+				served++;
 				byte[] body = pack;
 				ex.sendResponseHeaders(200, body.length);
 				ex.getResponseBody().write(body);
@@ -82,6 +84,39 @@ public final class SkyPackTestHooks {
 	/** A new copy waiting for the next start (the old one in use). */
 	public static boolean waiting() {
 		return Files.isRegularFile(KeptPacks.dir().resolve(KeptPacks.SKYUP + ".next"));
+	}
+
+	/** How many times the pack was downloaded. */
+	public static int served() {
+		return served;
+	}
+
+	private static java.io.RandomAccessFile holder;
+
+	/** Another game with the copy loaded: its file open, which keeps Windows from replacing it. */
+	public static void hold(boolean on) throws Exception {
+		if (holder != null) holder.close();
+		holder = on ? new java.io.RandomAccessFile(KeptPacks.dir().resolve(KeptPacks.SKYUP).toFile(), "r") : null;
+	}
+
+	/** The start of another game sharing the folder, with a download left by a crash and one still running there: which of the two is left. */
+	public static String otherGameStarts() throws Exception {
+		var crashed = KeptPacks.dir().resolve(KeptPacks.SKYUP + ".crashed.part");
+		var running = KeptPacks.dir().resolve(KeptPacks.SKYUP + ".running.part");
+		Files.writeString(crashed, "x");
+		Files.writeString(running, "x");
+		Files.setLastModifiedTime(crashed, java.nio.file.attribute.FileTime.from(java.time.Instant.now().minus(java.time.Duration.ofDays(2))));
+		KeptPacks.applyWaiting();
+		String left = Files.exists(crashed) + "," + Files.exists(running);
+		Files.deleteIfExists(running);
+		return left;
+	}
+
+	/** Whether a download's temporary file is still in the folder. */
+	public static boolean parts() throws Exception {
+		try (var files = Files.list(KeptPacks.dir())) {
+			return files.anyMatch(p -> p.toString().endsWith(".part"));
+		}
 	}
 
 	/** SkyUp, kept "for good", offering its pack: whether the copy stands in for it (switched on when it was off). */
@@ -126,6 +161,11 @@ public final class SkyPackTestHooks {
 
 	/** Stops the local pack server (its thread would keep the game from closing); SkyUp asked about again. */
 	public static void stop() {
+		try {
+			hold(false);
+		} catch (Exception e) {
+			throw new RuntimeException(e);
+		}
 		ServerPacks.remember("skyup.pl", null, ServerPacks.Mode.PROMPT);
 		if (server != null) server.stop(0);
 		server = null;
