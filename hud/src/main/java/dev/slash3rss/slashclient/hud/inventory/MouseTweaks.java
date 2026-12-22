@@ -145,6 +145,8 @@ public final class MouseTweaks {
 		int side = side(menu, slot);
 		if (side < 0) return false;
 		ItemStack kind = slot.getItem();
+		// over a bundle the wheel is the game's: it goes through what is inside
+		if (InventorySort.bundle(kind)) return false;
 		if (amount < 0) {
 			// down: one of these to the other side
 			Slot to = target(menu, side, kind);
@@ -171,16 +173,19 @@ public final class MouseTweaks {
 	/**
 	 * Which side of the screen a slot is on: in a chest-like screen the container (0) or the player's
 	 * inventory (1); in the player's own inventory the hotbar (0) or the backpack (1). -1: neither
-	 * (armour, crafting, results), which the wheel leaves alone.
+	 * (armour, crafting, results, locked hotbar slots), which the wheel leaves alone.
 	 */
 	private static int side(AbstractContainerMenu menu, Slot slot) {
 		boolean player = slot.container instanceof Inventory;
+		// clicks on a locked slot are stopped, which would leave half of a move on the cursor
+		if (player && SlotLock.locked(slot.getContainerSlot())) return -1;
 		if (menu instanceof InventoryMenu) {
 			if (!player) return -1;
 			int i = slot.getContainerSlot();
 			return i < 9 ? 0 : i < 36 ? 1 : -1;
 		}
-		if (!player) return 0;
+		// a slot that would not take back what it holds is a result: a click there crafts, buys or repairs
+		if (!player) return slot.hasItem() && !slot.mayPlace(slot.getItem()) ? -1 : 0;
 		return slot.getContainerSlot() < 36 ? 1 : -1;
 	}
 
