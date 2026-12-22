@@ -27,7 +27,7 @@ public final class SkyGenerator {
 	/** The points a requirement asks to have spent in a generator; 0 when it is about something else. */
 	static int needed(String thing) {
 		Matcher m = NEEDED.matcher(SkyTaskParser.plain(thing));
-		return m.find() ? Integer.parseInt(m.group(1)) : 0;
+		return m.find() ? Math.max(0, SkyTaskParser.small(m.group(1))) : 0;
 	}
 
 	/** The most points seen spent in a generator; -1 before any generator's window was opened. */
@@ -60,7 +60,7 @@ public final class SkyGenerator {
 			Matcher m = LEVEL.matcher(lore(progress));
 			if (!m.find()) continue;
 			int base = lore(icon).toLowerCase(Locale.ROOT).contains("szansa na drop") ? 1 : 0;
-			spent += Math.max(0, Integer.parseInt(m.group(1)) - base);
+			spent += Math.max(0, SkyTaskParser.small(m.group(1)) - base);
 		}
 		return spent;
 	}

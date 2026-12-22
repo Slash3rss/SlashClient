@@ -52,6 +52,7 @@ public class GameWaypointKeys implements FabricClientGameTest {
 				migration(context);
 				singleplayer(context);
 				modes(context);
+				newLevel(context);
 				sharing(context);
 				screens(context);
 			} finally {
@@ -275,6 +276,41 @@ public class GameWaypointKeys implements FabricClientGameTest {
 			WaypointKeys.serverForTest = "skyup.pl";
 			in(mc, "S3 (Wyspy)");
 		});
+	}
+
+	/**
+	 * Another mode's level comes before its name on the tab list: its ground is drawn but not remembered into the
+	 * old mode's map, until the new mode shows, or after two seconds where none does; in singleplayer at once.
+	 */
+	private static void newLevel(ClientGameTestContext context) {
+		context.waitTicks(20);
+		context.runOnClient(mc -> WaypointKeysTestHooks.newLevel());
+		context.waitTicks(10);
+		context.runOnClient(mc -> {
+			same("true,false " + S3, WaypointKeysTestHooks.ground(mc) + " " + WaypointKeysTestHooks.exploredWorld(), "The new level's ground before its mode shows");
+			in(mc, "S0 (Spawn)");
+		});
+		context.waitTicks(5);
+		context.runOnClient(mc -> same("true,true " + S0, WaypointKeysTestHooks.ground(mc) + " " + WaypointKeysTestHooks.exploredWorld(), "Its ground once the mode shows"));
+		// a server without modes
+		context.runOnClient(mc -> WaypointKeys.serverForTest = "mc.example.com");
+		context.waitTicks(20);
+		context.runOnClient(mc -> WaypointKeysTestHooks.newLevel());
+		context.waitTicks(10);
+		context.runOnClient(mc -> same("true,false", WaypointKeysTestHooks.ground(mc), "A new level where no mode shows, at first"));
+		context.waitTicks(45);
+		context.runOnClient(mc -> same("true,true server:mc.example.com", WaypointKeysTestHooks.ground(mc) + " " + WaypointKeysTestHooks.exploredWorld(), "A new level where no mode shows, after two seconds"));
+		// singleplayer
+		context.runOnClient(mc -> WaypointKeys.serverForTest = null);
+		context.waitTicks(20);
+		context.runOnClient(mc -> WaypointKeysTestHooks.newLevel());
+		context.waitTicks(3);
+		context.runOnClient(mc -> {
+			same("true,true", WaypointKeysTestHooks.ground(mc), "A new level in singleplayer");
+			WaypointKeys.serverForTest = "skyup.pl";
+			in(mc, "S3 (Wyspy)");
+		});
+		context.waitTicks(5);
 	}
 
 	// ---------- shared points ----------

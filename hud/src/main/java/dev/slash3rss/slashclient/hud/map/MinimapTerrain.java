@@ -31,6 +31,10 @@ import java.util.Arrays;
  * the map shows all that was seen, not only the grid around the player. At most EXPLORED chunks a
  * layer (about 1 MB each 1000): the ones read longest ago go first. Saved on disk (MapStore) for the
  * next time, unless switched off.
+ *
+ * Moving to another mode of a server network brings a new level a moment before the tab list says which
+ * mode it is. Until then (HOLD ticks at most) the ground is drawn but not remembered, so one mode's
+ * chunks do not end up in another's map.
  */
 public final class MinimapTerrain {
 	private MinimapTerrain() {}
@@ -47,6 +51,8 @@ public final class MinimapTerrain {
 	private static final int NEAR = 25;
 	/** With nothing showing the ground, read chunks are looked at again only every this many ticks. */
 	private static final int IDLE = 4;
+	/** Ticks a server's new level waits for its mode: 2 seconds, and the half between two looks at the tab list. */
+	private static final int HOLD = 50;
 	private static final long EMPTY = Long.MIN_VALUE;
 	/** Water's colour is stored with this alpha: it is drawn flat, its depth already in the colour. */
 	static final int FLAT = 0xFE000000;
@@ -65,6 +71,8 @@ public final class MinimapTerrain {
 	private static int[] slotBase;
 	private static ClientLevel level;
 	private static int nearTurn, allTurn, idleTurn;
+	/** Ticks left of the wait for the mode (0: what is read is remembered). */
+	private static int held;
 	/** Goes up whenever a column changed, so the view knows to paint itself again. */
 	static int version;
 	/** The chunks seen in each layer (dimension, its caves apart) of this world, as drawn, the most recently read last. */
@@ -137,6 +145,9 @@ public final class MinimapTerrain {
 		boolean roof = mc.level.dimensionType().hasCeiling();
 		boolean nowCave = !roof && caveWanted(mc);
 		if (mc.level != level || !world.equals(seenWorld) || nowCave != cave) {
+			// the old mode may still be on the tab list, so only another one (or the time) ends the wait
+			if (mc.level != level) held = WaypointKeys.address(mc) == null ? 0 : HOLD;
+			else if (!world.equals(seenWorld)) held = 0;
 			level = mc.level;
 			cave = nowCave;
 			clear();
@@ -161,6 +172,8 @@ public final class MinimapTerrain {
 		}
 		MapStore.tick(mc);
 		boolean under = roof || cave;
+		// the same mode after all, or a server without modes: what was drawn meanwhile is remembered now
+		if (held > 0 && --held == 0) rememberDrawn(under);
 		int base = mc.player.getBlockY();
 		int pcx = mc.player.getBlockX() >> 4, pcz = mc.player.getBlockZ() >> 4;
 		// chunks not read yet (or read at another height underground), nearest first
@@ -258,6 +271,7 @@ public final class MinimapTerrain {
 			for (int lz = 0; lz < 16; lz++) shadeColumn(ex * 16, ez * 16 + lz);
 		}
 		if (changed) version++;
+		if (held > 0) return;
 		remember(cx, cz, biomes(chunk, cx, cz, under, base));
 		// the chunks south and east of it are shaded by this one's last row and column: drawn again for the full map
 		if (changed && seen.containsKey(key(cx, cz + 1)) && slotKey[slot(cx, cz + 1)] == key(cx, cz + 1)) remember(cx, cz + 1, null);
@@ -287,6 +301,23 @@ public final class MinimapTerrain {
 		return out;
 	}
 
+	/** Every chunk in the grid into the full map's memory; one no longer loaded without its biomes. */
+	private static void rememberDrawn(boolean under) {
+		for (int s = 0; s < slotKey.length; s++) {
+			long k = slotKey[s];
+			if (k == EMPTY) continue;
+			int cx = (int) (k >> 32), cz = (int) k;
+			remember(cx, cz, level.hasChunk(cx, cz) ? biomes(level.getChunk(cx, cz), cx, cz, under, slotBase[s]) : null);
+		}
+	}
+
+	/** For the test: as if the server had just moved the player to a new level, with nothing of it seen yet. */
+	static void newLevelForTest() {
+		level = null;
+		seen.clear();
+		lastKey = Long.MIN_VALUE;
+	}
+
 	/** A chunk as drawn into the full map's memory, now the newest (the oldest go when it is full); `biomes` null: as they were. */
 	private static void remember(int cx, int cz, short[] biomes) {
 		long k = key(cx, cz);
@@ -305,6 +336,8 @@ public final class MinimapTerrain {
 		if (biomes == null) biomes = old == null ? new short[16] : old.biomes();
 		else if (old != null && !Arrays.equals(old.biomes(), biomes)) changed = true;
 		seen.put(k, new Chunk(cols, biomes));
+		// looked up last as not seen yet: asked again
+		if (k == lastKey) lastKey = Long.MIN_VALUE;
 		while (seen.size() > EXPLORED) {
 			var it = seen.keySet().iterator();
 			it.next();

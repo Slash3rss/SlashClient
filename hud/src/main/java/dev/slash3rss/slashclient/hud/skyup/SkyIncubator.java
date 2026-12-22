@@ -59,7 +59,7 @@ public final class SkyIncubator {
 			String n = name(it);
 			if (n.equals("status")) for (String l : lore(it)) {
 				Matcher m = SPEED_UP.matcher(l);
-				if (m.find()) level = Integer.parseInt(m.group(1));
+				if (m.find()) level = SkyTaskParser.small(m.group(1));
 			}
 			if (n.equals("ulepsz")) {
 				boolean cost = false;

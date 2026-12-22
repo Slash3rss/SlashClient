@@ -3036,7 +3036,7 @@ public final class TestHooks {
 	}
 
 	/** A generator's window as SkyUp sends it (the owner's dump): the points read as spent in it. */
-	public static int skyGeneratorSpent(int timeLevel, int coalLevel) {
+	public static int skyGeneratorSpent(long timeLevel, long coalLevel) {
 		java.util.List<net.minecraft.world.item.ItemStack> items = new java.util.ArrayList<>();
 		for (int i = 0; i < 54; i++) items.add(net.minecraft.world.item.ItemStack.EMPTY);
 		items.set(1, task(net.minecraft.world.item.Items.PAPER, "Punkty ulepszeń", "▪ Dostępne punkty ulepszeń » 26 pkt", "▪ Wykopane bloki » 1 749 bloków"));
@@ -3069,6 +3069,16 @@ public final class TestHooks {
 			+ " " + SkyIncubator.kind("Inkubator wodorostów") + " " + SkyIncubator.kind("Inkubator kakao")
 			// the kind alone where the task counts what is on the island ("Posiadaj na wyspie co najmniej: trzcina 1 poz.")
 			+ " " + bareIncubator("trzcina") + " " + bareIncubator("wodorost");
+	}
+
+	/** Numbers longer than any real one, in every window and line SkyUp's readers take (one read as it is crashed the game). */
+	public static String skyLongNumbers() {
+		String nines = "9".repeat(30);
+		SkyIncubator.seen(java.util.List.of(task(net.minecraft.world.item.Items.PAPER, "Ulepsz", "▪ Koszt ulepszenia:", "» Ziarna kakaowe: 240/240"),
+			task(net.minecraft.world.item.Items.GLASS_PANE, "Status", "▪ Przyspieszenie » x" + nines + "/x500")));
+		String shaman = SkyShaman.readForTest(task(net.minecraft.world.item.Items.PLAYER_HEAD, nines + " x Wiedźma", "▪ Blok przywołujący » Ognisko", "▪ Różdżka » Patyk", "▪ Przedmiot główny » Szklana butelka",
+			"▪ Doświadczenie » " + nines + " poziom", "▪ Potrzebne materiały:", "» Kość: " + nines, "» Pszenica: 1 128"));
+		return SkyCounters.numbersForTest() + " | generator " + skyGeneratorSpent(99_999_999_999L, 4) + " | incubator " + SkyIncubator.level("Inkubator trzciny") + " | " + shaman;
 	}
 
 	private static long bareIncubator(String kind) {

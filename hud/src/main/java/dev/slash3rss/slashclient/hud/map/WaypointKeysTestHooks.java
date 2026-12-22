@@ -69,6 +69,17 @@ public final class WaypointKeysTestHooks {
 		return MinimapTerrain.exploredWorld();
 	}
 
+	/** As if the server had just moved the player to a new level, with nothing of it on the full map yet. */
+	public static void newLevel() {
+		MinimapTerrain.newLevelForTest();
+	}
+
+	/** Whether the ground under the player is on the minimap, and whether the full map remembers it ("true,false"). */
+	public static String ground(Minecraft mc) {
+		int x = mc.player.getBlockX(), z = mc.player.getBlockZ();
+		return (MinimapTerrain.sample(x, z) != 0) + "," + (MinimapTerrain.explored(x, z) != 0);
+	}
+
 	/** A line in the chat as the client shows a server's message (through the chat's own way in, so it gets marked). */
 	public static void chat(Minecraft mc, net.minecraft.network.chat.Component line) {
 		Compat.chat(mc).addClientSystemMessage(line);

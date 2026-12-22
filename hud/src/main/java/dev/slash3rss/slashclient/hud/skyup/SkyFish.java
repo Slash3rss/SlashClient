@@ -128,11 +128,12 @@ public final class SkyFish {
 		trip = new Tally();
 	}
 
-	private static final Pattern WEIGHT = Pattern.compile("Waga\\s*(?:»|>>|:)\\s*([\\d  ]+(?:[.,]\\d+)?)\\s*g\\b\\s*(?:\\(([^)]+)\\))?");
+	/** SkyUp's fish (cod with a name of their own): "Wyłowił » nick", "Waga » 8 090,31g (niewielki)". */
+	static final Pattern WEIGHT = Pattern.compile("Waga\\s*(?:»|>>|:)\\s*(\\d[\\d  ]{0,14}(?:[.,]\\d+)?)\\s*g\\b\\s*(?:\\(([^)]+)\\))?");
 	private static final Pattern QUALITY = Pattern.compile("Jakość\\s*(?:»|>>|:)\\s*[\\d.,]+\\s*%\\s*(?:\\(([^)]+)\\))?");
-	private static final Pattern PRICE = Pattern.compile("za\\s+([\\d  ]+(?:[.,]\\d+)?)\\s*SC");
+	static final Pattern PRICE = Pattern.compile("za\\s+(\\d[\\d  ]{0,14}(?:[.,]\\d+)?)\\s*SC");
 
-	private static double number(String s) {
+	static double number(String s) {
 		return Double.parseDouble(s.replaceAll("[  ]", "").replace(',', '.'));
 	}
 

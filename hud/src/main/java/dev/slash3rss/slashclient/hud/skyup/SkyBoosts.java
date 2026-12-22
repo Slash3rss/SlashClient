@@ -71,7 +71,8 @@ public final class SkyBoosts {
 		long ms = 0;
 		boolean any = false;
 		while (m.find()) {
-			long n = Long.parseLong(m.group(1));
+			long n = SkyTaskParser.small(m.group(1));
+			if (n < 0) return -1;
 			String unit = m.group(2).toLowerCase(Locale.ROOT);
 			ms += unit.startsWith("g") || unit.equals("h") ? n * 3_600_000 : unit.startsWith("m") ? n * 60_000 : n * 1_000;
 			any = true;
