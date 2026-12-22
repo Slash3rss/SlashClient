@@ -60,7 +60,7 @@ import {
   type LinkResolver, type PackPart, type PackSummary,
 } from './profilePack';
 import {
-  cleanShareTemp, deleteShare, downloadShare, formatCode, listShares, normalizeCode, scanSecrets, shareErrorText, shareInfo, uploadShare, type SharedProfile,
+  cleanShareTemp, deleteShare, downloadShare, formatCode, listShares, normalizeCode, refuseSecrets, scanSecrets, shareErrorText, shareInfo, uploadShare, type SharedProfile,
 } from './profileShare';
 import { getManifest } from './versions';
 import { newsArticle, newsPage, type NewsFilter } from './news';
@@ -1642,8 +1642,8 @@ handle('profile:shareScan', async (id: string, parts?: PackPart[]) => {
   return scanSecrets(profileGameDir(profile), validParts(parts), profile.jvmArgs);
 });
 
-/** Packs the profile without the files the player unticked, uploads it and answers with the code. */
-handle('profile:share', async (id: string, parts?: PackPart[], skip?: string[]) => {
+/** Packs the profile without the files the player unticked (`confirmed`: ticked in spite of a likely secret), uploads it and answers with the code. */
+handle('profile:share', async (id: string, parts?: PackPart[], skip?: string[], confirmed?: string[]) => {
   const profile = profileById(id);
   const session = shareSession();
   const task = startTask(t('Udostępnianie: {0}', profile.name));
@@ -1652,6 +1652,7 @@ handle('profile:share', async (id: string, parts?: PackPart[], skip?: string[]) 
   await cleanShareTemp(dir);
   const file = path.join(dir, `${randomUUID()}.mrpack`);
   try {
+    await refuseSecrets(profileGameDir(profile), validParts(parts), profile.jvmArgs, validSkip(skip), validSkip(confirmed));
     const res = await packProfile(profile, file, validParts(parts), task.progress, validSkip(skip));
     task.progress(t('Wysyłanie na serwer'), 0, 1);
     const share = await uploadShare({ ...session, file, name: profile.name, gameVersion: res.gameVersion, loader: profile.loader });

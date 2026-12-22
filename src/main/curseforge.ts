@@ -207,11 +207,18 @@ async function pickFile(projectId: string | number, gameVersion: string, loader?
   return files[0];
 }
 
+/** One file of a project by its id; a file of another project is refused. */
+async function getFile(projectId: string, fileId: string): Promise<CfFile> {
+  const file = await call<CfFile>(`/mods/${Number(projectId)}/files/${Number(fileId)}`);
+  if (file.modId !== Number(projectId)) throw new Error(t('Ta wersja nie należy do tego projektu.'));
+  return file;
+}
+
 // ---------- mods, resource packs, shaders into a profile ----------
 
 /** The file a resource pack install would take, for its preview; no `url` when the author keeps it on CurseForge's site. */
 export async function curseForgePackFile(projectId: string, gameVersion: string, fileId?: string) {
-  const file = fileId ? await call<CfFile>(`/mods/${Number(projectId)}/files/${Number(fileId)}`) : await pickFile(projectId, gameVersion);
+  const file = fileId ? await getFile(projectId, fileId) : await pickFile(projectId, gameVersion);
   return { url: file.downloadUrl ?? undefined, filename: path.basename(file.fileName), sha1: sha1Of(file), size: file.fileLength, versionNumber: file.displayName || file.fileName };
 }
 
@@ -247,7 +254,7 @@ export async function installCurseForgeProject(
     seen.add(id);
     const mod = await getMod(id);
     const file = id === projectId && fileId
-      ? await call<CfFile>(`/mods/${Number(id)}/files/${Number(fileId)}`)
+      ? await getFile(id, fileId)
       : await pickFile(id, gameVersion, loaderFor(type, loader));
     const filename = path.basename(file.fileName);
     const dest = contentFile(gameDir, type, filename);
@@ -538,7 +545,7 @@ export async function updateCurseForgePack(zipFile: string, gameDir: string, onS
 export async function downloadCurseForgePack(projectId: string, onProgress?: ProgressFn, fileId?: string): Promise<{ file: string; version: VersionInfo; iconUrl?: string }> {
   onProgress?.(0, 1, { bytes: 0, totalBytes: 0, speed: 0 });
   const mod = await getMod(projectId);
-  const file = fileId ? await call<CfFile>(`/mods/${Number(projectId)}/files/${Number(fileId)}`) : (await listFiles(projectId))[0];
+  const file = fileId ? await getFile(projectId, fileId) : (await listFiles(projectId))[0];
   if (!file) throw new Error(t('Ten modpack nie ma plików do pobrania.'));
   if (!file.downloadUrl) throw new Error(t('Autor tego modpacka pozwala go pobrać tylko ze strony CurseForge: {0}', filePage(mod, file.id)));
   const dest = path.join(os.tmpdir(), `slashclient-cf-${file.id}.zip`);
