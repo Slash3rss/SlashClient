@@ -5,16 +5,18 @@ import dev.slash3rss.slashclient.hud.ui.HudEditScreen;
 //#if MC >= 1.21.4
 import dev.slash3rss.slashclient.hud.inventory.InvToolsTestHooks;
 //#endif
+import dev.slash3rss.slashclient.hud.testing.MapSortTestHooks;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 
 /**
  * The inventory tools in a survival world: a shulker box's contents in its tooltip, the search
  * box framing what matches, Shift held and the mouse swept over slots moving each of them, a locked hotbar slot (its lock drawn, Q, the number keys and the
  * offhand key stopped on it, while an unlocked slot still drops), the inventory module on the
- * HUD and in the editor, and F2's screenshot with its caption drawn in.
+ * HUD and in the editor, F2's screenshot with its caption drawn in, and the wheel over slots.
  */
 public class GameInventoryTools implements FabricClientGameTest {
 	private static final String SHULKER = "minecraft:red_shulker_box[container=["
@@ -369,6 +371,75 @@ public class GameInventoryTools implements FabricClientGameTest {
 				throw new AssertionError("The screenshot's caption: " + caption);
 			context.runOnClient(mc -> InvToolsTestHooks.caption(false));
 			context.runOnClient(mc -> InvToolsTestHooks.reset());
+			wheel(context, server);
+			context.runOnClient(mc -> InvToolsTestHooks.reset());
 		}
+	}
+
+	/** The wheel over slots: a chest's items one by one, and what it leaves alone (locked slots, bundles, results). */
+	private static void wheel(ClientGameTestContext context, TestServerContext server) {
+		server.runCommand("clear @a");
+		server.runCommand("fill -3 99 -3 3 99 5 stone");
+		server.runCommand("fill -3 100 -3 3 103 5 air");
+		server.runCommand("setblock 0 100 2 minecraft:chest[facing=north]{Items:[{Slot:0b,id:\"minecraft:stone\",count:10},{Slot:1b,id:\"minecraft:dirt\",count:5}]}");
+		server.runCommand("setblock 2 100 2 minecraft:crafting_table");
+		server.runCommand("tp @a 0 100 0 0 30");
+		server.runCommand("item replace entity @p hotbar.1 with minecraft:dirt 32");
+		server.runCommand("item replace entity @p hotbar.2 with minecraft:red_bundle[minecraft:bundle_contents=[{id:\"minecraft:stick\",count:3},{id:\"minecraft:bone\",count:2}]]");
+		server.runCommand("item replace entity @p hotbar.3 with minecraft:oak_log 2");
+		context.runOnClient(mc -> InvToolsTestHooks.lock(1));
+		context.waitTicks(20);
+		open(context, 0);
+		// an ordinary slot: one stone out of the chest, and back
+		roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(0)), -1);
+		expect(context, "stone x9,dirt x5,", 9, "stone x1", "one stone out of the chest");
+		roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(0)), 1);
+		expect(context, "stone x10,dirt x5,", 9, "empty", "the stone back into the chest");
+		// the locked dirt: not from it, not taken for the chest's, and not added to
+		roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(1)), -1);
+		roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(1)), 1);
+		expect(context, "stone x10,dirt x5,", 1, "dirt x32", "the wheel with a locked slot");
+		roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(1)), -1);
+		expect(context, "stone x10,dirt x4,", 1, "dirt x32", "dirt out of the chest beside a locked slot");
+		// the bundle stays in its slot: the wheel is the game's there
+		roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(2)), -1);
+		expect(context, "stone x10,dirt x4,-,", 2, "red_bundle x1", "the wheel over a bundle");
+		context.runOnClient(mc -> MapSortTestHooks.closeWindow());
+		context.waitTicks(5);
+		// a crafting table: a log goes into the grid, and the planks offered for it are not crafted by the wheel
+		open(context, 2);
+		roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(3)), -1);
+		expect(context, "oak_planks x4,oak_log x1,", 3, "oak_log x1", "a log into the crafting table");
+		roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(0)), -1);
+		expect(context, "oak_planks x4,oak_log x1,", 3, "oak_log x1", "the wheel over a crafting result");
+		// nor taken as the other side's planks, with some of the player's own under the mouse
+		server.runCommand("item replace entity @p hotbar.4 with minecraft:oak_planks 5");
+		context.waitTicks(5);
+		roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(4)), 1);
+		expect(context, "oak_planks x4,oak_log x1,", 4, "oak_planks x5", "the wheel over planks beside a crafting result");
+		context.runOnClient(mc -> MapSortTestHooks.closeWindow());
+		context.waitTicks(5);
+	}
+
+	/** The block at x of the wheel's test opened. */
+	private static void open(ClientGameTestContext context, int x) {
+		context.runOnClient(mc -> MapSortTestHooks.use(x, 100, 2));
+		for (int i = 0; i < 100 && context.computeOnClient(mc -> MapSortTestHooks.chest()).isEmpty(); i++) context.waitTicks(2);
+		context.waitTicks(5);
+	}
+
+	private static void roll(ClientGameTestContext context, int[] at, int amount) {
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(3);
+		context.getInput().scroll(amount);
+		context.waitTicks(10);
+	}
+
+	/** The open window's own slots (their beginning), one of the player's, and nothing left on the cursor. */
+	private static void expect(ClientGameTestContext context, String window, int slot, String item, String what) {
+		String got = context.computeOnClient(mc -> MapSortTestHooks.chest());
+		String own = context.computeOnClient(mc -> InvToolsTestHooks.item(slot));
+		if (!got.startsWith(window) || !own.equals(item) || context.computeOnClient(mc -> MapSortTestHooks.carrying()))
+			throw new AssertionError(what + ": " + got + " | " + own + " | carrying " + context.computeOnClient(mc -> MapSortTestHooks.carrying()));
 	}
 }

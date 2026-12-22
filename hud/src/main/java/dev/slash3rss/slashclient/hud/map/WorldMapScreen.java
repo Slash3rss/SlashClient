@@ -292,8 +292,8 @@ public class WorldMapScreen extends Screen {
 		// a height on the Nether's roof is the roof's, not the ground under it
 		boolean known = h != Integer.MIN_VALUE && !(roof && h >= 120);
 		String cmd;
-		if (known && has(mc, "tp")) cmd = String.format(java.util.Locale.ROOT, "tp @s %d.5 %d %d.5", x, h + 1, z);
-		else if (has(mc, "spreadplayers")) cmd = String.format(java.util.Locale.ROOT, "spreadplayers %d.5 %d.5 0 1 %sfalse @s", x, z, roof ? "under 120 " : "");
+		if (known && has(mc, "tp")) cmd = String.format(java.util.Locale.ROOT, "tp @s %.1f %d %.1f", x + 0.5, h + 1, z + 0.5);
+		else if (has(mc, "spreadplayers")) cmd = String.format(java.util.Locale.ROOT, "spreadplayers %.1f %.1f 0 1 %sfalse @s", x + 0.5, z + 0.5, roof ? "under 120 " : "");
 		else return;
 		mc.player.connection.sendCommand(cmd);
 		teleported = cmd;

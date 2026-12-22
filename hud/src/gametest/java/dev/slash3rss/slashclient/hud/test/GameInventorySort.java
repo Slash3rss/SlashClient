@@ -12,13 +12,13 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 
 /**
  * Sorting in a survival world: a chest of mixed items sorted with the window's button (tools
- * first, then blocks, food, the rest, by name; half stacks put together), the player's backpack
+ * first, then blocks, food, the rest, by name; half stacks put together; a bundle left alone), the player's backpack
  * sorted with R (the hotbar left alone), a sort stopped by closing the window, and the list of
  * servers it stays off on.
  */
 public class GameInventorySort implements FabricClientGameTest {
 	private static final String CHEST = "minecraft:chest[facing=north]{Items:["
-		+ "{Slot:0b,id:\"minecraft:dirt\",count:10},{Slot:2b,id:\"minecraft:bread\",count:5},{Slot:3b,id:\"minecraft:stone\",count:40},"
+		+ "{Slot:0b,id:\"minecraft:dirt\",count:10},{Slot:1b,id:\"minecraft:bundle\",count:1},{Slot:2b,id:\"minecraft:bread\",count:5},{Slot:3b,id:\"minecraft:stone\",count:40},"
 		+ "{Slot:5b,id:\"minecraft:dirt\",count:20},{Slot:7b,id:\"minecraft:diamond_sword\",count:1},{Slot:9b,id:\"minecraft:apple\",count:3},"
 		+ "{Slot:12b,id:\"minecraft:dirt\",count:64},{Slot:13b,id:\"minecraft:stone\",count:30},{Slot:15b,id:\"minecraft:diamond\",count:7},"
 		+ "{Slot:18b,id:\"minecraft:bread\",count:2},{Slot:20b,id:\"minecraft:oak_log\",count:16},{Slot:26b,id:\"minecraft:iron_pickaxe\",count:1}]}";
@@ -69,14 +69,15 @@ public class GameInventorySort implements FabricClientGameTest {
 			String after = context.computeOnClient(mc -> MapSortTestHooks.chest());
 			String last = context.computeOnClient(mc -> MapSortTestHooks.lastSort());
 			System.out.println("SlashClient test: chest sorted (" + last + ") " + after);
-			String want = "diamond_sword x1,iron_pickaxe x1,dirt x64,dirt x30,oak_log x16,stone x64,stone x6,apple x3,bread x7,diamond x7,";
+			// the bundle stays in its slot, and nothing went into it
+			String want = "diamond_sword x1,bundle x1,iron_pickaxe x1,dirt x64,dirt x30,oak_log x16,stone x64,stone x6,apple x3,bread x7,diamond x7,";
 			if (!after.startsWith(want) || !after.substring(want.length()).replace("-,", "").isEmpty()) throw new AssertionError("The chest sorted: " + after);
 			check(!context.computeOnClient(mc -> MapSortTestHooks.carrying()), "something left in hand");
 			context.getInput().setCursorPos(4, 4);
 			context.waitTicks(3);
 			context.takeScreenshot("sort-chest-after");
 			// the tooltip of the apple next to the button covers the button, not the other way round
-			int[] apple = context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(7));
+			int[] apple = context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(8));
 			context.getInput().setCursorPos(apple[0], apple[1]);
 			context.waitTicks(3);
 			context.takeScreenshot("sort-chest-tooltip");

@@ -979,7 +979,19 @@ public final class HudConfig {
 		return read;
 	}
 
-	/** Takes over everything from `other` (a pasted code) and saves. */
+	/**
+	 * Takes over a pasted code. The helpers servers may ban for stay as this player has them: a friend's code
+	 * must not switch them on without the warning (Assist.enableRisky).
+	 */
+	public void pasteFrom(HudConfig other) {
+		other.assistWarned = assistWarned;
+		other.autoClicker = autoClicker;
+		other.autoTool = autoTool;
+		other.autoRefill = autoRefill;
+		copyFrom(other);
+	}
+
+	/** Takes over everything from `other` and saves. */
 	public void copyFrom(HudConfig other) {
 		modules = other.modules;
 		chatTabs = other.chatTabs;
