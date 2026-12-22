@@ -431,7 +431,7 @@ public class SlashHud implements ClientModInitializer {
 			dev.slash3rss.slashclient.hud.skyup.SkyPlan.tick(mc);
 			dev.slash3rss.slashclient.hud.skyup.SkyWiki.tick(mc);
 			//#endif
-			if (mc.level != null && mc.level.getGameTime() % 20 == 0) dev.slash3rss.slashclient.hud.social.Social.watchLan(mc);
+			dev.slash3rss.slashclient.hud.social.Social.watchLan(mc);
 			// what the server's tab list says ("S3 (Wyspy)"), for friends and Discord
 			TabStatus.tick(mc);
 			WaypointKeys.tick(mc);
@@ -470,7 +470,10 @@ public class SlashHud implements ClientModInitializer {
 				if (Compat.screen(mc) == null && config.waypoints) mc.setScreenAndShow(new WaypointsScreen());
 			}
 			while (friends.consumeClick()) {
-				if (Compat.screen(mc) == null) mc.setScreenAndShow(new dev.slash3rss.slashclient.hud.social.FriendsScreen(null));
+				if (Compat.screen(mc) != null) continue;
+				// a friend asks to join the open world: the same key opens the answer
+				mc.setScreenAndShow(dev.slash3rss.slashclient.hud.social.LanWorlds.asking().isEmpty() ? new dev.slash3rss.slashclient.hud.social.FriendsScreen(null)
+					: new dev.slash3rss.slashclient.hud.social.LanScreen(null));
 			}
 			MoreModules.Combat.tick(mc);
 			ExtraModules.Stats.tick(mc);
@@ -536,6 +539,7 @@ public class SlashHud implements ClientModInitializer {
 			Shots.draw(g);
 			SlotLock.drawHotbar(g, mc);
 			dev.slash3rss.slashclient.hud.gamehud.PotionEnd.draw(g, mc);
+			dev.slash3rss.slashclient.hud.social.LanWorlds.draw(g, mc);
 			dev.slash3rss.slashclient.hud.skyup.DungeonRun.draw(g, mc);
 			//#if MC >= 26.3
 			dev.slash3rss.slashclient.hud.skyup.SkyReminder.draw(g, mc);

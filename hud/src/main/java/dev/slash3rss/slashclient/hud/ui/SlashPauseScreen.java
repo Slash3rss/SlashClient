@@ -49,6 +49,9 @@ public class SlashPauseScreen extends MenuScreen {
 		//$ if (minecraft.hasSingleplayerServer() && !minecraft.getSingleplayerServer().isPublished())
 		//$ 	items.add(new Nav(Ui.tr("menu.shareToLan"), "world", () -> minecraft.setScreenAndShow(new net.minecraft.client.gui.screens.ShareToLanScreen(this))));
 		//#endif
+		// the player's own world: who may join it, and the friends asking to (not with a server that has no such rules)
+		if (minecraft.isLocalServer() && dev.slash3rss.slashclient.hud.social.LanWorlds.rules() != null)
+			items.add(new Nav(Ui.tr("slashclient-hud.lan.title"), "m-friends", () -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.social.LanScreen(this))));
 		serverExtras(items);
 		items.add(new Nav(CommonComponents.disconnectButtonLabel(minecraft.isLocalServer()), "power", this::leave, true));
 		return items;

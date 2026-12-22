@@ -409,6 +409,7 @@ public final class Social {
 			friends = List.of();
 			playing.clear();
 			FriendStreams.clear();
+			LanWorlds.clear();
 		}
 	}
 
@@ -426,6 +427,8 @@ public final class Social {
 			if (!str(o, "id").isEmpty()) asking.add(new Request(str(o, "id"), str(o, "name"), str(o, "handle")));
 		}
 		incoming = List.copyOf(asking);
+		// who may join the player's world, and their own world open in another game
+		if (bridged()) LanWorlds.fetch();
 		// whoever is online or playing now is not news
 		long now = System.currentTimeMillis();
 		for (Friend f : list) playing.know(f.id(), f.status(), f.activity(), now);
@@ -440,7 +443,7 @@ public final class Social {
 
 	private static Friend friendFrom(JsonObject o) {
 		JsonObject p = o.has("presence") && o.get("presence").isJsonObject() ? o.getAsJsonObject("presence") : new JsonObject();
-		lanFrom(str(o, "id"), p);
+		LanWorlds.from(str(o, "id"), p);
 		// live on Twitch or Kick (servers 0.9.24+): the LIVE badge
 		FriendStreams.fromFriend(str(o, "id"), o);
 		// their face next to the server they play on, in the server list
@@ -547,7 +550,7 @@ public final class Social {
 			case "presence" -> {
 				String id = str(e, "id");
 				JsonObject p = e.getAsJsonObject("presence");
-				lanFrom(id, p);
+				LanWorlds.from(id, p);
 				JsonObject a = p.has("activity") && p.get("activity").isJsonObject() ? p.getAsJsonObject("activity") : null;
 				String status = str(p, "status"), kind = a != null ? str(a, "kind") : "", server = a != null ? str(a, "server") : "";
 				detailFrom(id, "offline".equals(status) ? null : a);
@@ -561,6 +564,7 @@ public final class Social {
 			}
 			// a friend's position on the same server (the minimap), or that they stopped sharing it
 			case "friend-position" -> FriendPositions.onEvent(e);
+			case "lan-own", "lan-ask", "lan-failed" -> LanWorlds.onEvent(e);
 			case "party" -> {
 				if (e.has("party") && e.get("party").isJsonObject()) Party.onEvent(e.getAsJsonObject("party"));
 			}
@@ -870,7 +874,7 @@ public final class Social {
 	}
 
 	/** The notifications' sound, when one is set (none by default), at their volume. */
-	private static void ring(Minecraft mc) {
+	static void ring(Minecraft mc) {
 		var c = dev.slash3rss.slashclient.hud.SlashHud.config;
 		if (c == null || "none".equals(c.toastSound)) return;
 		mc.execute(() -> dev.slash3rss.slashclient.hud.chat.ChatTabs.playSound(mc, c.toastSound, c.toastVolume));
@@ -1063,39 +1067,52 @@ public final class Social {
 
 	// ---------- worlds opened to LAN, for friends anywhere ----------
 
-	/** Friends whose world is open to LAN (their presence says "lan"). */
-	private static final java.util.Set<String> lanOpen = ConcurrentHashMap.newKeySet();
-	/** The LAN port this game told the launcher, or -1. */
-	private static int lanPort = -1;
-
-	private static void lanFrom(String id, JsonObject presence) {
-		if (presence != null && presence.has("lan") && presence.get("lan").isJsonPrimitive() && presence.get("lan").getAsBoolean()) lanOpen.add(id);
-		else lanOpen.remove(id);
-	}
+	/** The LAN port this game told the launcher, or -1; with what it said about the world, and when it last looked. */
+	private static volatile int lanPort = -1;
+	private static String lanSaid = "";
+	private static long lanLooked;
 
 	/** The friend's world is open: they can be joined from the friends list. */
 	public static boolean lanOpen(String friendId) {
-		return lanOpen.contains(friendId);
+		return LanWorlds.open(friendId);
+	}
+
+	/** This game's own world is open to friends. */
+	public static boolean hosting() {
+		return lanPort > 0;
 	}
 
 	/**
 	 * Each second: is this game's world open to LAN ("Open to LAN" in the pause menu)? The
-	 * launcher is told the port, and friends can join through SlashClient from anywhere.
+	 * launcher is told the port, the world's name and its players, and friends can join through SlashClient
+	 * from anywhere. Also in the menus, so a world just left is closed for them at once.
 	 */
 	public static void watchLan(Minecraft mc) {
-		if (!bridged()) return;
+		long now = System.currentTimeMillis();
+		if (!bridged() || now - lanLooked < 1000) return;
+		lanLooked = now;
 		var server = mc.getSingleplayerServer();
 		int port = server != null && server.isPublished() ? server.getPort() : -1;
-		if (port == lanPort) return;
+		JsonObject body = new JsonObject();
+		if (port > 0) {
+			body.addProperty("port", port);
+			body.addProperty("name", server.getWorldData().getLevelName());
+			body.addProperty("players", server.getPlayerCount());
+			body.addProperty("max", server.getMaxPlayers());
+			body.addProperty("version", LanWorlds.gameVersion());
+		} else body.add("port", com.google.gson.JsonNull.INSTANCE);
+		if (port == lanPort && (port <= 0 || body.toString().equals(lanSaid))) return;
 		boolean opened = port > 0 && lanPort <= 0;
 		lanPort = port;
-		JsonObject body = new JsonObject();
-		if (port > 0) body.addProperty("port", port);
-		else body.add("port", com.google.gson.JsonNull.INSTANCE);
+		lanSaid = body.toString();
+		if (port <= 0) LanWorlds.closed();
 		Thread.ofVirtual().start(() -> {
 			try {
 				request("POST", "/lan/host", body, 5);
-				if (opened && signedIn) toast(Component.translatable("slashclient-hud.lan.open").getString(), Component.translatable("slashclient-hud.lan.openHint").getString(), "world");
+				if (!opened || !signedIn) return;
+				// nobody may join: nothing to say
+				if (LanWorlds.fetchNow() && "off".equals(LanWorlds.rules().mode())) return;
+				toast(Component.translatable("slashclient-hud.lan.open").getString(), Component.translatable("slashclient-hud.lan.openHint").getString(), "world");
 			} catch (Exception e) {
 				SlashHud.LOG.info("SlashClient: LAN for friends: {}", e.toString());
 			}
@@ -1104,12 +1121,17 @@ public final class Social {
 
 	/** Joins a friend's LAN world: the launcher opens a way there on this computer. */
 	public static void joinLan(String friendId) {
+		joinLan(friendId, "");
+	}
+
+	/** `name`: the world's, for the loading screen ("" when not known). */
+	static void joinLan(String friendId, String name) {
 		JsonObject body = new JsonObject();
 		body.addProperty("host", friendId);
 		Thread.ofVirtual().start(() -> {
 			try {
 				JsonObject res = request("POST", "/lan/join", body, 10);
-				join("127.0.0.1:" + res.get("port").getAsInt());
+				join("127.0.0.1:" + res.get("port").getAsInt(), name);
 			} catch (Exception e) {
 				toast(Component.translatable("slashclient-hud.lan.failed").getString(), errorText(e), "info");
 			}
@@ -1181,13 +1203,17 @@ public final class Social {
 
 	/** Leaves the world or server this game is in and joins `address`, as the server list would. */
 	public static void join(String address) {
+		join(address, "");
+	}
+
+	private static void join(String address, String name) {
 		if (address == null || !address.matches("[\\w.-]{1,253}(:\\d{1,5})?")) return;
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
 			if (address.equalsIgnoreCase(currentServer())) return;
 			if (mc.level != null) dev.slash3rss.slashclient.hud.Compat.leaveWorld(mc, Component.translatable("slashclient-hud.invite.leaving"));
 			var parent = new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(new net.minecraft.client.gui.screens.TitleScreen());
-			var data = new net.minecraft.client.multiplayer.ServerData(address, address, net.minecraft.client.multiplayer.ServerData.Type.OTHER);
+			var data = new net.minecraft.client.multiplayer.ServerData(name.isEmpty() ? address : name, address, net.minecraft.client.multiplayer.ServerData.Type.OTHER);
 			//#if MC >= 1.20.5
 			net.minecraft.client.gui.screens.ConnectScreen.startConnecting(parent, mc, net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address), data, false, null);
 			//#else

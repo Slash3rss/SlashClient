@@ -12,6 +12,8 @@ import dev.slash3rss.slashclient.hud.mixin.ServerSelectionListAccessor;
 import net.minecraft.ChatFormatting;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import dev.slash3rss.slashclient.hud.social.LanWorlds;
+import dev.slash3rss.slashclient.hud.social.Social;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -37,7 +39,7 @@ import java.util.Map;
  * The SlashClient server list, in the look of our main and pause menus: one panel with a search
  * box on top, every server as a card (icon, name, the server's message in its colours, players
  * with a small bar, the ping as coloured bars, another game version marked in red, partners with
- * their picture and gold badge, pinned ones with a pin), the LAN games below, and the game's
+ * their picture and gold badge, pinned ones with a pin), friends' worlds and the LAN games below, and the game's
  * actions at the bottom. Keys: arrows choose, Shift+arrows move a server, Enter joins, Delete
  * removes (after asking), F5 refreshes, typing searches.
  *
@@ -68,7 +70,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 	private float scroll, maxScroll;
 	/** How high the list's content was last drawn, for the panel's height. */
 	private int contentH = 160;
-	/** The chosen server (ServerData) or LAN game (LanServer), or null. */
+	/** The chosen server (ServerData), friend's world (LanWorlds.World) or LAN game (LanServer), or null. */
 	private Object selected;
 	/** The server asked about before it is deleted, or null. */
 	private ServerData confirm;
@@ -93,6 +95,13 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 
 	public SlashServerScreen(Screen parent) {
 		super(parent);
+		// the player's own world open in another game, and who may join theirs
+		if (friendWorlds()) LanWorlds.fetch();
+	}
+
+	/** Friends' worlds show with a SlashClient account, unless friends are switched off in this list. */
+	private static boolean friendWorlds() {
+		return SlashHud.config != null && SlashHud.config.serverFriends && Social.available() && Social.signedIn();
 	}
 
 	/**
@@ -330,6 +339,11 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		for (ServerData d : all) if (matches(d.name, d.ip)) online.add(d);
 		List<LanServer> lan = new ArrayList<>();
 		for (LanServer l : lanServers()) if (matches(l.getMotd(), l.getAddress())) lan.add(l);
+		boolean worldsOn = friendWorlds();
+		List<LanWorlds.World> worlds = new ArrayList<>();
+		if (worldsOn) for (LanWorlds.World w0 : LanWorlds.list()) if (matches(w0.name(), LanWorlds.owner(w0).getString())) worlds.add(w0);
+		// the chosen world as it is now (its players change), or gone
+		if (selected instanceof LanWorlds.World s) selected = worlds.stream().filter(n -> n.id().equals(s.id())).findFirst().orElse(null);
 		if (selected instanceof ServerData d && !all.contains(d)) selected = null;
 		if (selected instanceof LanServer l && !lanServers().contains(l)) selected = null;
 
@@ -346,6 +360,16 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		boolean emptyLine = online.isEmpty();
 		int emptyAt = cy;
 		if (emptyLine) cy += 22;
+		int worldsAt = cy + 4;
+		if (worldsOn) {
+			cy += 4 + HEADER_H;
+			for (LanWorlds.World n : worlds) {
+				shown.add(n);
+				shownY.put(n, cy);
+				cy += CARD_H + CARD_GAP;
+			}
+			if (worlds.isEmpty()) cy += 18;
+		}
 		int lanHeaderAt = cy + 4;
 		cy += 4 + HEADER_H;
 		for (LanServer l : lan) {
@@ -392,6 +416,24 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		if (emptyLine) {
 			Component text = query.isBlank() ? Ui.tr("slashclient-hud.serverList.empty") : Ui.tr("slashclient-hud.serverList.noMatch", query.trim());
 			Ui.draw(g, Ui.fit(text, w - 16), x + 8, top + emptyAt + 6, Ui.MUTED);
+		}
+		if (worldsOn) {
+			// the heading's line ends before the button with who may join the player's own world
+			boolean rules = LanWorlds.rules() != null;
+			section(g, x, top + worldsAt, rules ? w - 16 : w, Ui.tr("slashclient-hud.lan.worlds"));
+			int gy = top + worldsAt;
+			if (rules && gy >= y && gy + 13 <= y + h) iconAction(g, "gear", x + w - 13, gy, 13, "slashclient-hud.lan.title", true, overList ? mx : -1, overList ? my : -1,
+				() -> minecraft.setScreenAndShow(new dev.slash3rss.slashclient.hud.social.LanScreen(this)));
+			for (LanWorlds.World n : worlds) {
+				int ry = top + shownY.get(n);
+				if (ry + CARD_H <= y || ry >= y + h) continue;
+				worldCard(g, n, x, ry, w, CARD_H, overList ? mx : -1, overList ? my : -1);
+				clickable(x, ry, w, CARD_H, y, h, n, () -> clicked(n));
+			}
+			if (worlds.isEmpty()) {
+				Ui.icon(g, "m-friends", x + 8, top + worldsAt + HEADER_H + 3, 9, Ui.MUTED);
+				Ui.draw(g, Ui.fit(Ui.tr("slashclient-hud.lan.noWorlds"), w - 30), x + 22, top + worldsAt + HEADER_H + 4, Ui.MUTED);
+			}
 		}
 		section(g, x, top + lanHeaderAt, w, Ui.tr("slashclient-hud.serverList.lan"));
 		for (LanServer l : lan) {
@@ -562,6 +604,32 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		}
 	}
 
+	/** A friend's world (or the player's own, from another game): the owner's face, the world, who it is, and its players. */
+	private void worldCard(GuiGraphicsExtractor g, LanWorlds.World n, int x, int y, int w, int h, int mx, int my) {
+		boolean ok = n.joinable();
+		cardBase(g, "w" + n.id(), false, null, x, y, w, h, Ui.inside(mx, my, x, y, w, h), selected == n, 0);
+		Ui.begin("world card", x, y, w, h);
+		Social.Friend f = n.own() ? null : Social.friend(n.id());
+		if (f != null) ServerFriends.draw(g, List.of(f), x + 4, y + 2, 32);
+		else {
+			Ui.round(g, x + 4, y + 2, 32, 32, 4, Ui.withAlpha(Ui.ACCENT_DARK, 0x33));
+			Ui.icon(g, "world", x + 12, y + 10, 16, Ui.ACCENT_LIGHT);
+		}
+		int tx = x + 42, right = x + w - 6;
+		// an older launcher does not say how many play there
+		Component count = n.max() > 0 ? Ui.text(n.players() + "/" + n.max()) : Component.empty();
+		int cw = n.max() > 0 ? Ui.width(count) + 11 : 0;
+		if (cw > 0) {
+			Ui.icon(g, "user", right - cw, y + 4, 8, Ui.MUTED);
+			Ui.draw(g, count, right - Ui.width(count), y + 4, Ui.TEXT_2);
+		}
+		Ui.draw(g, Ui.fit(n.title(), right - cw - 6 - tx), tx, y + 4, ok ? Ui.TEXT : Ui.MUTED);
+		Ui.draw(g, Ui.fit(LanWorlds.owner(n), right - tx), tx, y + 15, ok ? Ui.TEXT_2 : Ui.MUTED);
+		Component note = !ok ? Ui.tr("slashclient-hud.lan.needsVersion", n.version()) : n.ask() ? Ui.tr("slashclient-hud.lan.ownerAsked") : Ui.text(n.version());
+		Ui.draw(g, Ui.fit(note, right - tx), tx, y + 25, ok ? Ui.MUTED : 0xFFF87171);
+		Ui.end();
+	}
+
 	private void lanCard(GuiGraphicsExtractor g, LanServer l, int x, int y, int w, int h, int mx, int my) {
 		boolean over = Ui.inside(mx, my, x, y, w, h);
 		cardBase(g, "l" + l.getAddress(), false, null, x, y, w, h, over, selected == l, 0);
@@ -591,7 +659,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 			{ "edit", "pen", "slashclient-hud.serverList.edit" },
 			{ "delete", "trash", "slashclient-hud.serverList.delete" },
 		};
-		boolean[] on = { selected != null, true, true, server != null, canDelete };
+		boolean[] on = { selected != null && !(selected instanceof LanWorlds.World n && !n.joinable()), true, true, server != null, canDelete };
 		Runnable[] actions = { this::joinSelected, () -> press("selectServer.direct"), () -> press("selectServer.add"), this::editSelected, this::askDelete };
 		int gap = 4, avail = ax - 8 - x;
 		int bw = (avail - gap * (named.length - 1)) / named.length;
@@ -712,6 +780,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 
 	private void joinSelected() {
 		if (selected instanceof ServerData d) game().slashclient$join(d);
+		else if (selected instanceof LanWorlds.World n) LanWorlds.join(n);
 		else if (selected instanceof LanServer l) {
 			//#if MC >= 1.20.2
 			game().slashclient$join(new ServerData(l.getMotd(), l.getAddress(), ServerData.Type.LAN));
@@ -978,12 +1047,12 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 	/** The names (or LAN addresses) shown now, in order. */
 	public List<String> shownForTest() {
 		List<String> out = new ArrayList<>();
-		for (Object o : shown) out.add(o instanceof ServerData d ? d.name : ((LanServer) o).getMotd());
+		for (Object o : shown) out.add(o instanceof ServerData d ? d.name : o instanceof LanWorlds.World n ? n.name() : ((LanServer) o).getMotd());
 		return out;
 	}
 
 	public String selectedForTest() {
-		return selected instanceof ServerData d ? d.name : selected instanceof LanServer l ? l.getMotd() : "";
+		return selected instanceof ServerData d ? d.name : selected instanceof LanWorlds.World n ? n.name() : selected instanceof LanServer l ? l.getMotd() : "";
 	}
 
 	public boolean confirmingForTest() {
@@ -1022,6 +1091,10 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 	/** Scrolls the list so a server's card is at its top (room below it to drag). */
 	public void scrollToForTest(String name) {
 		for (Object o : shown) if (o instanceof ServerData d && name.equals(d.name)) scroll = Math.max(0, Math.min(maxScroll, shownY.get(d) - HEADER_H));
+	}
+
+	public void scrollToEndForTest() {
+		scroll = maxScroll;
 	}
 
 	public boolean draggingForTest() {

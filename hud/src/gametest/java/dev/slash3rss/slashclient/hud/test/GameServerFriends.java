@@ -5,6 +5,8 @@ import dev.slash3rss.slashclient.hud.servers.PartnerServers;
 import dev.slash3rss.slashclient.hud.servers.ServerFriends;
 import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
+import dev.slash3rss.slashclient.hud.social.LanScreen;
+import dev.slash3rss.slashclient.hud.social.LanWorlds;
 import dev.slash3rss.slashclient.hud.social.Social;
 import dev.slash3rss.slashclient.hud.ui.SlashServerScreen;
 import dev.slash3rss.slashclient.hud.ui.Ui;
@@ -23,7 +25,8 @@ import java.util.List;
  * the faces show on the server each friend plays on however the address was typed (case, :25565,
  * a trailing dot) and under a partner's other address, not on another port; a friend who hides
  * where they play, a muted one and an offline one never show; the names come on hover; the setting
- * hides it all. Both lists, ours and the game's, with screenshots. Other tests may leave servers in
+ * hides it all. Friends' worlds open to LAN in the same list, the window with who may join, and a
+ * friend asking to join over the game. Both lists, ours and the game's, with screenshots. Other tests may leave servers in
  * the list, so ours are found by name (a search narrows the list to them), never by position.
  */
 public class GameServerFriends implements FabricClientGameTest {
@@ -91,6 +94,7 @@ public class GameServerFriends implements FabricClientGameTest {
 				SlashHud.config.serverFriends = true;
 				TestHooks.audit(false);
 				Social.friendsForTest(List.of());
+				LanWorlds.sampleForTest(List.of(), null, null, null);
 				ServerList list = new ServerList(mc);
 				list.load();
 				for (String[] s : SERVERS) {
@@ -143,6 +147,8 @@ public class GameServerFriends implements FabricClientGameTest {
 		context.runOnClient(mc -> TestHooks.audit(false));
 		if (!problems.isEmpty()) throw new AssertionError("Server list layout:\n" + problems);
 
+		worlds(context);
+
 		// switched off: no faces anywhere
 		context.runOnClient(mc -> SlashHud.config.serverFriends = false);
 		context.waitTicks(3);
@@ -158,5 +164,90 @@ public class GameServerFriends implements FabricClientGameTest {
 		if (!vanilla.equals(JoinMultiplayerScreen.class.getName())) throw new AssertionError("With the setting off the game's list should show, not " + vanilla);
 		context.waitTicks(10);
 		context.takeScreenshot("server-friends-vanilla");
+	}
+
+	private void worlds(ClientGameTestContext context) {
+		String version = context.computeOnClient(mc -> net.minecraft.SharedConstants.getCurrentVersion().name());
+		context.runOnClient(mc -> {
+			TestHooks.audit(true);
+			LanWorlds.sampleForTest(List.of(new LanWorlds.World("me", "", "Mój drugi świat", 1, 8, version, false, true)),
+				new LanWorlds.Rules("some", List.of("ala", "ewa"), true, 3), null, null);
+			LanWorlds.presenceForTest("ala", "{\"lan\":true,\"world\":{\"name\":\"Wyspa Ali\",\"players\":2,\"max\":8,\"version\":\"" + version + " · Fabric\",\"ask\":true}}");
+			LanWorlds.presenceForTest("bartek", "{\"lan\":true,\"world\":{\"name\":\"Stary świat Bartka\",\"players\":1,\"max\":8,\"version\":\"1.8.9\",\"ask\":false}}");
+			// an older launcher says only that the world is open
+			LanWorlds.presenceForTest("hania", "{\"lan\":true}");
+			// offline, and closed again
+			LanWorlds.presenceForTest("franek", "{\"lan\":true}");
+			LanWorlds.presenceForTest("igor", "{\"lan\":true}");
+			LanWorlds.presenceForTest("igor", "{\"lan\":false}");
+		});
+		open(context);
+		String listed = context.computeOnClient(mc -> LanWorlds.list().stream().map(w -> w.id() + (w.joinable() ? "+" : "-")).sorted().toList().toString());
+		if (!listed.equals("[ala+, bartek-, hania+, me+]")) throw new AssertionError("Worlds to join: " + listed);
+		// a search finds a world by its name or its owner's
+		for (String[] q : new String[][] { { "wyspa", "Wyspa Ali" }, { "Bartek", "Stary świat Bartka" } }) {
+			context.runOnClient(mc -> screen().searchForTest(q[0]));
+			context.waitTicks(3);
+			List<String> shown = context.computeOnClient(mc -> screen().shownForTest());
+			if (!shown.contains(q[1])) throw new AssertionError("Searching \"" + q[0] + "\" shows " + shown);
+			if (q[0].equals("wyspa")) context.takeScreenshot("server-worlds-search");
+		}
+		context.runOnClient(mc -> screen().searchForTest("świat"));
+		context.waitTicks(3);
+		context.takeScreenshot("server-worlds");
+		context.runOnClient(mc -> screen().searchForTest(""));
+		context.waitTicks(3);
+		context.runOnClient(mc -> screen().scrollToEndForTest());
+		context.waitTicks(3);
+		context.takeScreenshot("server-worlds-all");
+
+		context.setScreen(() -> new LanScreen(null));
+		context.waitTicks(5);
+		context.takeScreenshot("lan-rules");
+		context.runOnClient(mc -> LanWorlds.sampleForTest(List.of(), new LanWorlds.Rules("all", List.of(), false, 0), "ala", "Ala"));
+		context.setScreen(() -> new LanScreen(null));
+		context.waitTicks(5);
+		context.takeScreenshot("lan-rules-asking");
+		// a click on "Nikt" is kept once the window closes
+		int[] off = context.computeOnClient(mc -> ((LanScreen) Compat.screen(mc)).buttonForTest("off"));
+		context.getInput().setCursorPos(2 * off[0], 2 * off[1]);
+		context.waitTicks(2);
+		context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.setScreen(() -> null);
+		context.waitTicks(2);
+		String mode = context.computeOnClient(mc -> LanWorlds.rules().mode());
+		if (!mode.equals("off")) throw new AssertionError("Who may join after a click on nobody: " + mode);
+		String problems = context.computeOnClient(mc -> String.join("\n", Ui.PROBLEMS));
+		context.runOnClient(mc -> TestHooks.audit(false));
+		if (!problems.isEmpty()) throw new AssertionError("Worlds' layout:\n" + problems);
+
+		// over the game: who asks, and the key that opens the answer
+		try (var world = context.worldBuilder().create()) {
+			context.waitTicks(20);
+			// the game's own friends key (also O) unbound, as it is for a player
+			context.computeOnClient(mc -> TestHooks.openGameControls(0));
+			context.setScreen(() -> null);
+			context.runOnClient(mc -> LanWorlds.sampleForTest(List.of(), new LanWorlds.Rules("all", List.of(), true, 0), "ala", "Ala"));
+			context.waitTicks(3);
+			context.takeScreenshot("lan-ask-hud");
+			context.getInput().pressKey(SlashHud.friendsKey);
+			context.waitTicks(3);
+			if (!context.computeOnClient(mc -> Compat.screen(mc) instanceof LanScreen)) throw new AssertionError("The friends key does not open the answer");
+			int[] yes = context.computeOnClient(mc -> ((LanScreen) Compat.screen(mc)).buttonForTest("yes"));
+			context.getInput().setCursorPos(2 * yes[0], 2 * yes[1]);
+			context.waitTicks(2);
+			context.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(3);
+			if (context.computeOnClient(mc -> Compat.screen(mc) != null || !LanWorlds.asking().isEmpty())) throw new AssertionError("The answer did not close the window");
+			context.setScreen(() -> new dev.slash3rss.slashclient.hud.ui.SlashPauseScreen());
+			context.waitTicks(5);
+			context.takeScreenshot("lan-pause");
+			context.setScreen(() -> null);
+		}
+		context.runOnClient(mc -> LanWorlds.sampleForTest(List.of(), null, null, null));
+		open(context);
+		context.runOnClient(mc -> screen().searchForTest("Znajomi"));
+		context.waitTicks(3);
 	}
 }
