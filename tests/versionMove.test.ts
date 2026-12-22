@@ -136,7 +136,10 @@ describe('moving a profile to another Minecraft version: the files', () => {
     assert.deepEqual(asked.slice(-2), [['release'], ['release', 'beta', 'alpha']]);
     assert.deepEqual(moveCounts(checked.plan.items), { ready: 2, same: 0, missing: 1, unknown: 1 });
     const deps: string[] = [];
-    const report = await applyMove({ gameDir: game, checked, disableUnknown: true, download, installDependency: async (id) => (deps.push(id), id) });
+    const renamed: string[] = [];
+    const report = await applyMove({ gameDir: game, checked, disableUnknown: true, download, installDependency: async (id) => (deps.push(id), id), onRenamed: (from, to) => renamed.push(`${from} → ${to}`) });
+    // told by name, so the account copy goes on leaving out a mod under its new file
+    assert.deepEqual(renamed.sort(), ['off-1.jar → off-2.jar', 'sodium-1.jar → sod-2.jar']);
     const mods = (await fs.readdir(path.join(game, 'mods'))).sort();
     assert.deepEqual(mods, ['mine.jar.disabled', 'off-2.jar.disabled', 'old.jar.disabled', 'sod-2.jar']);
     assert.equal(report.moved, 2);

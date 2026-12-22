@@ -45,7 +45,7 @@ import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secre
 import { LOADER_NAMES, loaderVersions, type Loader } from './loaders';
 import {
   checkUpdates, contentFile, datapackFile, downloadModpack, identifyModpack, installMrpack, installProject, latestModpackVersion, listContentVersions,
-  findFitting, installedProjectIds, listInstalled, modrinthLinks, projectGallery, projectsByIds, readManifest, search, setEnabled, updateMrpack,
+  findFitting, installedProjectIds, listInstalled, modrinthLinks, projectGallery, projectsByIds, readManifest, search, setEnabled, updateMrpack, type ManifestEntry,
   type ContentType, type InstallRole, type ModpackInfo, type ProjectType, type UpdateInfo, type VersionInfo,
   shareManifest,
 } from './modrinth';
@@ -129,7 +129,7 @@ import { getLang, t } from '../shared/i18n';
 import { APP_USER_MODEL_ID, cleanTarget, Notifier } from './notifications';
 import { registerMaintenance } from './maintenance';
 import { applyToolSettings, gpuLaunchOptions, registerLauncherTools } from './launcherTools';
-import { registerCloudProfiles } from './cloudProfiles';
+import { registerCloudProfiles, skipAfterUpdate } from './cloudProfiles';
 import { modrinthSource, registerVersionMove } from './versionMove';
 
 let win: BrowserWindow | undefined;
@@ -921,6 +921,7 @@ handle('content:update', async (profileId: string, items: Pick<UpdateInfo, 'type
   const { profile, gameDir, gameVersion } = await profileTarget(profileId);
   // Windows does not let go of a jar the game runs from: the old version would stay next to the new one
   if (profileBusy(profileId) && items.some((i) => i.type === 'mod')) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
+  const before = await readManifest(gameDir);
   const task = startTask(items.length === 1 ? t('Aktualizowanie: {0}', items[0].title) : t('Aktualizowanie {0} elementów', items.length));
   try {
     for (const [i, item] of items.entries()) {
@@ -934,6 +935,8 @@ handle('content:update', async (profileId: string, items: Pick<UpdateInfo, 'type
   } catch (err) {
     task.finish(false, (err as Error).message);
     throw err;
+  } finally {
+    await keepSkipped(profile, gameDir, before);
   }
 });
 // ---------- statistics ----------
@@ -1142,6 +1145,7 @@ handle('content:install', async (profileId: string, projectId: string, type: Con
   if (type === 'mod' && profile.loader === 'vanilla') throw new Error('Ten profil nie ma mod loadera. Ustaw Fabric w ustawieniach profilu.');
   // the same when this replaces the version there is
   if (type === 'mod' && profileBusy(profileId) && (await installedProjectIds(gameDir)).has(projectId)) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
+  const before = await readManifest(gameDir);
   const task = startTask(t('Instalowanie: {0}', title ?? ''), icon);
   try {
     const progress = (done: number, total: number, stats: { bytes: number; totalBytes: number; speed: number }) => task.progress(t('Pobieranie'), done, total, stats);
@@ -1159,8 +1163,18 @@ handle('content:install', async (profileId: string, projectId: string, type: Con
   } catch (err) {
     task.finish(false, (err as Error).message);
     throw err;
+  } finally {
+    await keepSkipped(profile, gameDir, before);
   }
 });
+/** What the account copy leaves out ("Co pomijać") goes by file names: an update's new name takes the old one's place. */
+async function keepSkipped(profile: Profile, gameDir: string, before: ManifestEntry[]) {
+  if (!profile.cloudSkip?.length) return;
+  const next = skipAfterUpdate(profile.cloudSkip, before, await readManifest(gameDir));
+  if (next.join('\n') === profile.cloudSkip.join('\n')) return;
+  profile.cloudSkip = next;
+  await persist();
+}
 /** Adds files to download by hand to the profile's list (shown on the Mods page until they are in place). */
 async function rememberManual(profile: Profile, files: ManualFile[]) {
   const known = new Map((profile.manualFiles ?? []).map((f) => [manualKey(f), f]));
@@ -2369,6 +2383,8 @@ async function startGame(profileId: string, accountId: string, server: string | 
     hud.jvmArgs.push(`-Dslashclient.version=${app.getVersion()}`);
     // the game window's title starts with the profile's name: two games side by side tell apart on the taskbar
     hud.jvmArgs.push(`-Dslashclient.profileName=${encodeURIComponent(profile.name)}`);
+    const world = friendWorld(server);
+    if (world) hud.jvmArgs.push(`-Dslashclient.lan=${server}/${world.host}/${encodeURIComponent(world.name)}`);
     // the launcher makes each new clip a WebM and trashes the AVI: the game's chat names and opens the WebM
     if (autoWebm()) hud.jvmArgs.push('-Dslashclient.clipsWebm=true');
     // an offline account's skin for SlashClient players: the player sees it on themselves too, in the
@@ -3008,8 +3024,15 @@ handle('social:features', () => socialCall(() => social.call('GET', '/v1/feature
 })));
 /** The page's requests; only the parts of the API that work on the player's own data. */
 // joining a friend's world open to LAN from the launcher: a local port through the relay, as the game's friends list does
-handle('lan:join', (friendId: string) => {
+const lanNames = new Map<string, string>();
+/** Whose world an address of ours leads to, for the game: it joins those as LAN worlds and keeps their map by the friend, not by the port. */
+function friendWorld(address: string | undefined): { host: string; name: string } | undefined {
+  const host = lan.hostAt(address);
+  return host ? { host, name: lanNames.get(host) ?? '' } : undefined;
+}
+handle('lan:join', (friendId: string, name?: string) => {
   if (typeof friendId !== 'string' || !/^[\w-]{1,64}$/.test(friendId)) throw new Error('social:bad_request');
+  lanNames.set(friendId, typeof name === 'string' ? name.slice(0, 64) : '');
   return lan.join(friendId);
 });
 
@@ -3494,7 +3517,7 @@ async function chatCall(method: string, apiPath: string, body?: unknown) {
 /** A friend's invite while the game runs: the HUD leaves where it is and joins that server. */
 handle('game:join', (address: string) => {
   if (![...games.values()].some((g) => g.hasHud) || !/^[\w.-]{1,253}(:\d{1,5})?$/.test(address)) return false;
-  bridge.push({ type: 'join', server: address });
+  bridge.push({ type: 'join', server: address, ...(friendWorld(address) ? { lan: friendWorld(address) } : {}) });
   return true;
 });
 handle('social:activity', () => social.currentActivity());

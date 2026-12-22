@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  changedSince, cleanSkip, CLOUD_PARTS, cloudAction, cloudFiles, cloudErrorText, CloudLinks, installInto, newestChange, registerCloudProfiles, settingsHash, uploadCloud, validCloudId,
+  changedSince, cleanSkip, CLOUD_PARTS, cloudAction, cloudFiles, cloudErrorText, CloudLinks, installInto, newestChange, registerCloudProfiles, settingsHash, skipAfterUpdate, uploadCloud, validCloudId,
   type CloudLink, type CloudProfile,
 } from '../src/main/cloudProfiles';
 import { settingsOf, writeProfilePack } from '../src/main/profilePack';
@@ -178,6 +178,17 @@ describe('what the copy leaves alone', () => {
     await fs.rm(game, { recursive: true, force: true });
   });
 
+  it('follows a mod to its new file name', () => {
+    const entry = (filename: string, projectId: string, source?: 'curseforge') => ({ type: 'mod' as const, filename, projectId, versionId: '1', versionNumber: '1', title: projectId, ...(source ? { source } : {}) });
+    const skip = ['config/a.json', 'mods/big-0.5.jar', 'mods/other.jar'];
+    const before = [entry('big-0.5.jar', 'big'), entry('other.jar', 'other')];
+    assert.deepEqual(skipAfterUpdate(skip, before, [entry('big-0.6.jar', 'big'), entry('other.jar', 'other')]), ['config/a.json', 'mods/big-0.6.jar', 'mods/other.jar']);
+    // an old file kept next to the new one: both
+    assert.deepEqual(skipAfterUpdate(skip, before, [...before, entry('big-0.6.jar', 'big')]), ['config/a.json', 'mods/big-0.5.jar', 'mods/big-0.6.jar', 'mods/other.jar']);
+    // removed, or another site's project of the same number: nothing to hand over to
+    assert.deepEqual(skipAfterUpdate(skip, before, [entry('x.jar', 'big', 'curseforge')]), skip);
+  });
+
   it('stays when the account copy is downloaded, also what the other computer chose', async () => {
     const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-skipdl-'));
     await put(game, { 'mods/mine.jar': 'mine', 'mods/off.jar.disabled': 'off', 'mods/old.jar': 'old', 'config/keep/a.json': 'local', 'config/old.json': 'old' });
@@ -197,10 +208,12 @@ describe('what the copy leaves alone', () => {
     assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['mine.jar', 'new.jar', 'off.jar.disabled']);
     assert.deepEqual(await fs.readdir(path.join(game, 'config')), ['keep']);
     assert.equal(await fs.readFile(path.join(game, 'config', 'keep', 'a.json'), 'utf8'), 'local');
-    assert.deepEqual(profile.cloudSkip, ['mods/off.jar']);
+    // mine.jar stayed and the account has no such file: it is not sent there next time either
+    assert.deepEqual(profile.cloudSkip, ['mods/mine.jar', 'mods/off.jar']);
     // a copy made by an older launcher does not clear the choice
     await installInto(profile, game, pack({}));
-    assert.deepEqual(profile.cloudSkip, ['mods/off.jar']);
+    // mine.jar stayed and the account has no such file: it is not sent there next time either
+    assert.deepEqual(profile.cloudSkip, ['mods/mine.jar', 'mods/off.jar']);
     await fs.rm(game, { recursive: true, force: true });
   });
 

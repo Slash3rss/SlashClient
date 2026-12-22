@@ -214,7 +214,7 @@ const api = {
   socialHealth: () => invoke('social:health'),
   socialFeatures: () => invoke('social:features'),
   socialApi: (method: string, path: string, body?: unknown) => invoke('social:api', method, path, body),
-  lanJoin: (friendId: string) => invoke('lan:join', friendId),
+  lanJoin: (friendId: string, name?: string) => invoke('lan:join', friendId, name),
   socialProfileUrl: (handle: string, open = false) => invoke('social:profileUrl', handle, open),
   socialProfileAsset: (path: string) => invoke('social:profileAsset', path),
   socialProfile: (handle: string) => invoke('social:profile', handle),

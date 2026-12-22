@@ -1008,6 +1008,7 @@ const EN: Record<string, string> = {
   'Kod ważny do {0}.': 'The code is valid until {0}.',
   'Zaloguj się do SlashClient (zakładka Znajomi), żeby udostępniać profile.': 'Sign in to SlashClient (Friends tab) to share profiles.',
   'To konto SlashClient jest zablokowane.': 'This SlashClient account is banned.',
+  'Paczka jest za duża. Odznacz światy albo duże pliki.': 'The pack is too big. Untick worlds or large files.',
   'Paczka jest za duża (do {0} MB). Odznacz światy albo duże pliki.': 'The pack is too big (up to {0} MB). Untick worlds or large files.',
   'Masz już za dużo udostępnionych profili. Usuń któryś kod i spróbuj ponownie.': 'You already have too many shared profiles. Delete a code and try again.',
   'Twoje udostępnione profile zajmują już cały limit miejsca. Usuń któryś kod i spróbuj ponownie.': 'Your shared profiles already use all of your space. Delete a code and try again.',

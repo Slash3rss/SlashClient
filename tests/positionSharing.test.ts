@@ -84,6 +84,8 @@ describe('friends on the minimap', () => {
     lan.setHost(5000, { name: 'Świat', players: 1, max: 8 }, 'a');
     lan.setHost(5000, { name: 'Świat', players: 1, max: 8 }, 'a');
     lan.gameEnded('b');
+    // the other game closes a world of its own, opened before
+    lan.setHost(undefined, undefined, 'b');
     assert.deepEqual(sent, [{ type: 'lan', open: true, world: { name: 'Świat', players: 1, max: 8, port: 5000 } }]);
     lan.gameEnded('a');
     assert.deepEqual(sent.at(-1), { type: 'lan', open: false });

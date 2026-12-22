@@ -33,6 +33,8 @@ type Status = 'online' | 'away' | 'busy' | 'invisible';
 interface Activity { kind: 'launcher' | 'menu' | 'singleplayer' | 'server'; version?: string; server?: string; detail?: string; serverName?: string; since?: number }
 interface Presence {
   status: 'online' | 'away' | 'busy' | 'offline'; activity?: Activity; lastSeen?: number; /** their world is open to LAN: joinable through SlashClient */ lan?: boolean;
+  /** that world, as its game describes it (server and launcher 0.9.89+) */
+  world?: { name?: string };
   /** only the phone app is on (servers with the phone app; older ones never send it): a small phone instead of the dot */
   mobile?: boolean;
 }
@@ -1215,7 +1217,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
   /** Their world open to LAN: the same relay the game uses, then the game started on it. */
   async function joinLan(f: Friend) {
     try {
-      const port = await api.lanJoin(f.id);
+      const port = await api.lanJoin(f.id, f.presence.world?.name);
       deps.join(`127.0.0.1:${port}`, f.presence.activity?.version?.split(' · ')[0]);
     } catch (err) {
       deps.toast(t('Nie udało się dołączyć do świata: {0}', deps.errorText(err)), true);

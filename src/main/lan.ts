@@ -54,6 +54,8 @@ export class LanTunnels {
 
   /** The game opened its world to LAN on `port` (or its players changed), or closed it (undefined). */
   setHost(port: number | undefined, world?: LanWorld, game?: string) {
+    // another game closed its own world: the one friends see stays
+    if (port === undefined && game && this.hostGame && game !== this.hostGame) return;
     if (port === this.hostPort && JSON.stringify(world) === JSON.stringify(this.world)) return;
     this.hostPort = port;
     this.world = world;
@@ -90,6 +92,12 @@ export class LanTunnels {
   }
 
   // ---------- joining ----------
+
+  /** Whose world a game's address leads to, when it is one of these ports. */
+  hostAt(address: string | undefined): string | undefined {
+    for (const [host, server] of this.proxies) if (address === `127.0.0.1:${(server.address() as AddressInfo | null)?.port}`) return host;
+    return undefined;
+  }
 
   /** A port on this computer the game connects to, to play in `host`'s world. */
   async join(host: string): Promise<number> {

@@ -99,6 +99,7 @@ describe('sending and getting a pack by code', () => {
   let server: http.Server;
   let base = '';
   const kept = new Map<string, Buffer>();
+  let limit = 1024 * 1024;
   const seen: { auth?: string; client?: string; query?: string }[] = [];
 
   before(async () => {
@@ -114,6 +115,7 @@ describe('sending and getting a pack by code', () => {
         kept.set('ABCDEFGH', Buffer.concat(chunks));
         return json(200, { share: { code: 'ABCDEFGH', name: url.searchParams.get('name'), size: Buffer.concat(chunks).length, expiresAt: Date.now() + 1000 } });
       }
+      if (url.pathname === '/v1/profile-shares') return json(200, { shares: [], limits: { maxBytes: limit } });
       const m = /^\/v1\/profile-shares\/(\w+)(\/file)?$/.exec(url.pathname);
       const data = m && kept.get(m[1]);
       if (!data) return json(404, { error: 'not_found' });
@@ -144,5 +146,14 @@ describe('sending and getting a pack by code', () => {
     assert.deepEqual(await fs.readFile(back), await fs.readFile(out));
     assert.equal(readPackSummary(back).gameVersion, '1.21.1');
     await assert.rejects(shareInfo(base, 'ZZZZZZZZ'), /Nie ma takiego kodu/);
+
+    // the limit is the server's (set in the admin panel): a pack above it is not sent, one the panel allows is
+    const big = path.join(game, '..', `${path.basename(game)}-big.mrpack`);
+    await fs.writeFile(big, Buffer.alloc(60 * 1024 * 1024, 1));
+    const send = () => uploadShare({ server: base, token: 'good', file: big, name: 'Duży', gameVersion: '1.21.1', loader: 'fabric' });
+    await assert.rejects(send(), /do 1 MB/);
+    limit = 200 * 1024 * 1024;
+    assert.equal((await send()).size, 60 * 1024 * 1024);
+    await fs.rm(big);
   });
 });

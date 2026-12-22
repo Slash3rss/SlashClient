@@ -1,3 +1,4 @@
+import { openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { netFetch } from './download';
@@ -13,8 +14,8 @@ import { t } from '../shared/i18n';
  * searched for things that look like passwords or tokens, so the player can leave them out.
  */
 
-/** The server's limit; checked here first so a too big pack is not sent at all. */
-export const SHARE_MAX_BYTES = 50 * 1024 * 1024;
+/** The most a download may take: the highest limit the admin panel ever allowed. */
+const DOWNLOAD_MAX_BYTES = 2048 * 1024 * 1024;
 
 export interface SharedProfile {
   code: string;
@@ -130,11 +131,11 @@ export async function refuseSecrets(gameDir: string, parts: PackPart[], jvmArgs:
 // ---------- talking to the server ----------
 
 /** The server's error codes in words. */
-export function shareErrorText(code: string | undefined, status: number): string {
+export function shareErrorText(code: string | undefined, status: number, limit?: number): string {
   const texts: Record<string, string> = {
     unauthorized: t('Zaloguj się do SlashClient (zakładka Znajomi), żeby udostępniać profile.'),
     banned: t('To konto SlashClient jest zablokowane.'),
-    too_large: t('Paczka jest za duża (do {0} MB). Odznacz światy albo duże pliki.', SHARE_MAX_BYTES / 1024 / 1024),
+    too_large: limit ? t('Paczka jest za duża (do {0} MB). Odznacz światy albo duże pliki.', Math.round((limit / 1024 / 1024) * 10) / 10) : t('Paczka jest za duża. Odznacz światy albo duże pliki.'),
     share_limit: t('Masz już za dużo udostępnionych profili. Usuń któryś kod i spróbuj ponownie.'),
     share_quota: t('Twoje udostępnione profile zajmują już cały limit miejsca. Usuń któryś kod i spróbuj ponownie.'),
     not_a_pack: t('Serwer nie przyjął paczki profilu.'),
@@ -154,13 +155,17 @@ async function failed(res: Response): Promise<never> {
 
 /** Sends a pack file; the answer is the new code. */
 export async function uploadShare(opts: { server: string; token: string; file: string; name: string; gameVersion: string; loader: string }): Promise<SharedProfile> {
-  const data = await fs.readFile(opts.file);
-  if (data.length > SHARE_MAX_BYTES) throw new Error(shareErrorText('too_large', 413));
+  // asked each time: the limit is set in the admin panel. Checked here so a too big pack is not sent at all;
+  // when the answer does not come, the server decides about the upload itself
+  const limit = await netFetch(`${base(opts.server)}/v1/profile-shares`, { headers: headers(opts.token), signal: AbortSignal.timeout(15_000) })
+    .then(async (r) => (r.ok ? ((await r.json()) as { limits?: { maxBytes?: number } }).limits?.maxBytes : undefined)).catch(() => undefined);
+  if (limit && (await fs.stat(opts.file)).size > limit) throw new Error(shareErrorText('too_large', 413, limit));
   const query = new URLSearchParams({ name: opts.name, game: opts.gameVersion, loader: opts.loader });
   const res = await netFetch(`${base(opts.server)}/v1/profile-shares?${query}`, {
     method: 'POST',
     headers: { ...headers(opts.token), 'Content-Type': 'application/x-modrinth-modpack+zip' },
-    body: new Uint8Array(data),
+    // read from the disk as it goes, not held in memory
+    body: await openAsBlob(opts.file),
     signal: AbortSignal.timeout(10 * 60_000),
   });
   if (!res.ok) await failed(res);
@@ -189,12 +194,12 @@ export async function shareInfo(server: string, code: string): Promise<SharedPro
 export async function downloadShare(server: string, code: string, dest: string): Promise<void> {
   const res = await netFetch(`${base(server)}/v1/profile-shares/${code}/file`, { headers: headers(), signal: AbortSignal.timeout(10 * 60_000) });
   if (!res.ok) await failed(res);
-  if (Number(res.headers.get('content-length')) > SHARE_MAX_BYTES) throw new Error(shareErrorText('too_large', 413));
+  if (Number(res.headers.get('content-length')) > DOWNLOAD_MAX_BYTES) throw new Error(shareErrorText('too_large', 413));
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of throttled(res.body as unknown as AsyncIterable<Uint8Array>)) {
     size += chunk.length;
-    if (size > SHARE_MAX_BYTES) throw new Error(shareErrorText('too_large', 413));
+    if (size > DOWNLOAD_MAX_BYTES) throw new Error(shareErrorText('too_large', 413));
     chunks.push(chunk);
   }
   await fs.mkdir(path.dirname(dest), { recursive: true });

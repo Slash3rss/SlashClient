@@ -1,12 +1,12 @@
 import AdmZip from 'adm-zip';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { netFetch } from './download';
-import { installMrpack, packSnapshot } from './modrinth';
-import { applySettings, CONFIG_ITEMS, includePath, manualFilesOf, OPTION_FILES, readPackSummary, settingsOf, uniqueName, type PackPart } from './profilePack';
+import { FOLDERS, installMrpack, packSnapshot, type ManifestEntry } from './modrinth';
+import { applySettings, CONFIG_ITEMS, includePath, manualFilesOf, OPTION_FILES, packedPaths, readPackSummary, settingsOf, uniqueName, type PackPart } from './profilePack';
 import { inGame } from './sharedPacks';
 import { shareErrorText } from './profileShare';
 import { brokenName, newProfile, type Profile } from './store';
@@ -25,7 +25,7 @@ import { t } from '../shared/i18n';
 /** What goes to the account: everything but the worlds. */
 export const CLOUD_PARTS: PackPart[] = ['mods', 'resourcepacks', 'shaderpacks', 'config', 'options', 'servers', 'settings'];
 /**
- * The most a download may take: the highest limit the admin panel allows. Not the limit of the moment,
+ * The most a download may take: the highest limit the admin panel ever allowed. Not the limit of the moment,
  * so a profile saved before the limit was lowered can still be downloaded.
  */
 const DOWNLOAD_MAX_BYTES = 2048 * 1024 * 1024;
@@ -94,6 +94,17 @@ export function cleanSkip(raw: unknown): string[] {
 export function isSkipped(rel: string, skip: Set<string>): boolean {
   const parts = rel.replace(/\\/g, '/').replace(/\.disabled$/, '').split('/');
   return parts.some((_, i) => skip.has(parts.slice(0, i + 1).join('/')));
+}
+
+/** The list after an update: a file on it that was replaced by its project's new file hands its place over (a pack kept next to the new one: both). */
+export function skipAfterUpdate(skip: string[], before: ManifestEntry[], after: ManifestEntry[]): string[] {
+  const rel = (m: ManifestEntry) => `${FOLDERS[m.type]}/${m.filename}`;
+  const now = new Set(after.map(rel)), known = new Set(before.map(rel));
+  return cleanSkip(skip.flatMap((s) => {
+    const old = before.find((m) => rel(m) === s);
+    const next = old && after.find((m) => m.type === old.type && m.projectId === old.projectId && m.source === old.source && !known.has(rel(m)));
+    return next ? [...(now.has(s) ? [s] : []), rel(next)] : [s];
+  }));
 }
 
 /** Removes a folder of the profile, all but what the copy leaves alone. */
@@ -309,14 +320,14 @@ export async function uploadCloud(opts: {
   const limit = await listCloud(opts.server, opts.token).then((r) => r.limits?.maxBytes, () => undefined);
   const { size } = await fs.stat(opts.file);
   if (limit && size > limit) throw tooLarge(opts.file, size, limit);
-  const data = await fs.readFile(opts.file);
   const query = new URLSearchParams({
     name: opts.name, game: opts.gameVersion, loader: opts.loader, device: os.hostname().slice(0, 60), base: String(opts.base), ...(opts.force ? { force: '1' } : {}),
   });
   const res = await netFetch(`${base(opts.server)}/v1/cloud-profiles/${opts.id}?${query}`, {
     method: 'PUT',
     headers: { ...headers(opts.token), 'Content-Type': 'application/x-modrinth-modpack+zip' },
-    body: new Uint8Array(data),
+    // read from the disk as it goes, not held in memory
+    body: await openAsBlob(opts.file),
     signal: AbortSignal.timeout(10 * 60_000),
   });
   if (res.status === 413) throw tooLarge(opts.file, size);
@@ -377,7 +388,13 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
     if (profile.icon === 'custom') profile.iconVersion = Date.now();
   }
   // a copy from an older launcher says nothing about it: the choice made here stays
-  if (sent) profile.cloudSkip = cleanSkip(sent);
+  if (sent) {
+    // what stayed here because of this computer's own list, and the copy does not have (the other one's file of the mod
+    // may be another version): still left out, or the next copy would carry it there next to that version
+    const packed = packedPaths(file);
+    const own = (profile.cloudSkip ?? []).filter((s) => ['', '.disabled'].some((end) => existsSync(path.join(gameDir, s + end))) && !packed.some((p) => p === s || p.startsWith(`${s}/`)));
+    profile.cloudSkip = cleanSkip([...cleanSkip(sent), ...own]);
+  }
   if (!summary.settings?.name) profile.name = summary.name.slice(0, 40);
   // a custom icon whose picture was not in the pack falls back to the default one
   if (profile.icon === 'custom' && !['png', 'webp', 'gif'].some((ext) => existsSync(path.join(gameDir, '.slashclient', `icon.${ext}`)))) profile.icon = '';

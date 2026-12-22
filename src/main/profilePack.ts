@@ -305,6 +305,13 @@ interface MrIndex {
 
 const OVERRIDES = /^(overrides|client-overrides)\/(.+)$/;
 
+/** Every file a pack puts into the profile, linked or inside it (a mod switched off by its own name). */
+export function packedPaths(file: string): string[] {
+  const zip = new AdmZip(file);
+  const index = JSON.parse(zip.getEntry('modrinth.index.json')!.getData().toString('utf8')) as MrIndex;
+  return [...(index.files ?? []).map((f) => f.path ?? ''), ...zip.getEntries().map((e) => e.entryName.match(OVERRIDES)?.[2] ?? '')].map((p) => p.replace(/\.disabled$/, ''));
+}
+
 /** Reads what a .mrpack holds without installing it. */
 export function readPackSummary(file: string): PackSummary {
   const zip = new AdmZip(file);

@@ -227,6 +227,8 @@ export interface ApplyOptions {
   enable?: Set<string>;
   /** Installs a required dependency the new versions need; answers its title. */
   installDependency: (projectId: string) => Promise<string>;
+  /** A mod's file was replaced by one of another name. */
+  onRenamed?: (from: string, to: string) => void;
   onProgress?: (stage: string, done: number, total: number) => void;
   /** Downloads, replaceable in tests. */
   download?: (tasks: { url: string; dest: string; sha1: string; size: number }[], onProgress?: ProgressFn) => Promise<void>;
@@ -290,6 +292,7 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
       // on when any of the old files it replaces was on
       const on = swaps.some((s) => s.tmp === tmp && (s.f.enabled || !!opts.enable?.has(s.item.filename)));
       await fs.rename(tmp, on ? dest : `${dest}.disabled`);
+      opts.onRenamed?.(item.filename, filename);
       const entry: ManifestEntry = {
         type: 'mod', filename, projectId: next.project_id.replace(/^cf:/, ''), versionId: next.id, versionNumber: next.version_number,
         title: item.title, ...(item.iconUrl ? { iconUrl: item.iconUrl } : {}), ...(next.source ? { source: next.source } : {}),
@@ -400,6 +403,10 @@ export function registerVersionMove(deps: MoveDeps): void {
       deps.hold?.(profileId, false);
     }
   }
+  /** What the account copy leaves out goes by file names: the new one takes the old one's place. */
+  const renamed = (profile: Profile) => (from: string, to: string) => {
+    profile.cloudSkip = profile.cloudSkip?.map((s) => (s === `mods/${from}` ? `mods/${to}` : s));
+  };
   /** The report of the last move, as long as the profile is still on that version. */
   async function currentReport(profile: Profile): Promise<MoveReport | undefined> {
     const report = await readMoveReport(deps.gameDir(profile));
@@ -443,6 +450,7 @@ export function registerVersionMove(deps: MoveDeps): void {
           gameDir, checked: entry.check, disableUnknown: opts?.disableUnknown !== false,
           installDependency: async (id) => (await deps.installMod(gameDir, id, to, profile.loader)).join(', '),
           onProgress: task.progress,
+          onRenamed: renamed(profile),
         });
         profile.versionId = to;
         // loader builds are made per game version: the newest stable one for the new version
@@ -478,7 +486,9 @@ export function registerVersionMove(deps: MoveDeps): void {
       const next = await applyMove({
         gameDir, checked: check, disableUnknown: true, enable: still,
         installDependency: async (id) => (await deps.installMod(gameDir, id, report.to, profile.loader)).join(', '),
+        onRenamed: renamed(profile),
       });
+      await deps.persist();
       const saved = await saveMoveReport(gameDir, next, report);
       return { report: saved.pending.length || saved.failedDeps?.length ? saved : undefined, enabled: still.size - next.pending.length };
     });
