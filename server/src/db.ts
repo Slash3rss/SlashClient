@@ -155,8 +155,15 @@ const toAdminUser = (row: AdminUserRow): AdminUser => ({
 });
 
 /** A bug report as the tracker lists it; `authorHandle` is null once the account is gone. */
-export interface Bug { id: number; author: string; authorHandle: string | null; title: string; body: string; logId: string; version: string; os: string; status: string; createdAt: number; updatedAt: number; comments: number }
-export interface BugComment { id: number; author: string; authorHandle: string | null; authorRole: string | null; body: string; createdAt: number }
+export interface Bug { id: number; author: string; authorHandle: string | null; title: string; body: string; logId: string; version: string; os: string; status: string; createdAt: number; updatedAt: number; comments: number;
+  /** Seen only by its author and the team (every report since the Discord tickets; older ones stay public). */
+  private: number;
+  /** What the launcher said about the computer and the game (BugDetails as JSON). */
+  details: string;
+  /** Its ticket on Discord (bugTickets.ts): the channel and the newest message taken from it. */
+  channel: string; ticketLast: string }
+/** `author` is empty for someone who wrote on Discord without a linked account: then `name` says who. */
+export interface BugComment { id: number; author: string; authorHandle: string | null; authorRole: string | null; body: string; createdAt: number; name: string; staff: number; discordId: string }
 
 /** A profile pack shared by code: what the lists show, the file itself is on disk. */
 export interface ProfileShare { code: string; owner: string; ownerHandle: string | null; name: string; gameVersion: string; loader: string; size: number; downloads: number; createdAt: number; expiresAt: number }
@@ -270,6 +277,13 @@ CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at I
 CREATE TABLE IF NOT EXISTS profile_shares (code TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', game_version TEXT NOT NULL DEFAULT '', loader TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, downloads INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS profile_shares_owner ON profile_shares(owner, created_at);
 `);
+    // private reports with a ticket on Discord (bugTickets.ts): reports from before stay public
+    const bugColumns = (this.db.prepare('PRAGMA table_info(bugs)').all() as { name: string }[]).map((c) => c.name);
+    if (!bugColumns.includes('private')) this.db.exec('ALTER TABLE bugs ADD COLUMN private INTEGER NOT NULL DEFAULT 0');
+    for (const c of ['details', 'channel', 'ticket_last']) if (!bugColumns.includes(c)) this.db.exec(`ALTER TABLE bugs ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+    const commentColumns = (this.db.prepare('PRAGMA table_info(bug_comments)').all() as { name: string }[]).map((c) => c.name);
+    for (const c of ['name', 'discord_id']) if (!commentColumns.includes(c)) this.db.exec(`ALTER TABLE bug_comments ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+    if (!commentColumns.includes('staff')) this.db.exec('ALTER TABLE bug_comments ADD COLUMN staff INTEGER NOT NULL DEFAULT 0');
     // chat keys of each launcher (chatKeys.ts, 0.9.47+): a name, when it first came, whether it is the
     // account's password backup, and what the player decided about handing it the history. Keys
     // from before are 'old': nobody is asked about them.
@@ -1166,26 +1180,28 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
 
   // ---- bug reports ----
 
-  addBug(b: { author: string; title: string; body: string; logId: string; version: string; os: string }): number {
+  addBug(b: { author: string; title: string; body: string; logId: string; version: string; os: string; details?: string }): number {
     const now = Date.now();
-    const { lastInsertRowid } = this.stmt('INSERT INTO bugs (author, title, body, log_id, version, os, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(b.author, b.title, b.body, b.logId, b.version, b.os, 'open', now, now);
+    const { lastInsertRowid } = this.stmt('INSERT INTO bugs (author, title, body, log_id, version, os, details, private, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
+      .run(b.author, b.title, b.body, b.logId, b.version, b.os, b.details ?? '', 'open', now, now);
     return Number(lastInsertRowid);
   }
 
-  bugs(status: string, query: string, limit: number, offset: number): { bugs: Bug[]; total: number } {
+  /** `viewer`: private reports only of this account (null: the team, which sees all). */
+  bugs(status: string, query: string, limit: number, offset: number, viewer: string | null): { bugs: Bug[]; total: number } {
     const like = `%${query.toLowerCase().replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-    const where = `WHERE (? = '' OR b.status = ?) AND (lower(b.title) LIKE ? ESCAPE '\\' OR lower(b.body) LIKE ? ESCAPE '\\')`;
-    const args = [status, status, like, like];
+    const where = `WHERE (? = '' OR b.status = ?) AND (lower(b.title) LIKE ? ESCAPE '\\' OR lower(b.body) LIKE ? ESCAPE '\\')
+      AND (b.private = 0 OR ? IS NULL OR b.author = ?)`;
+    const args = [status, status, like, like, viewer, viewer];
     const total = (this.stmt(`SELECT COUNT(*) AS n FROM bugs b ${where}`).get(...args) as { n: number }).n;
-    const rows = this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt,
+    const rows = this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comments
       FROM bugs b LEFT JOIN users u ON u.uuid = b.author ${where} ORDER BY b.updated_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset) as unknown as Bug[];
     return { bugs: rows, total };
   }
 
   bug(id: number): Bug | undefined {
-    return this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt,
+    return this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comments
       FROM bugs b LEFT JOIN users u ON u.uuid = b.author WHERE b.id = ?`).get(id) as Bug | undefined;
   }
@@ -1199,13 +1215,19 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
   }
 
   bugComments(id: number): BugComment[] {
-    return this.stmt(`SELECT c.id, c.author, u.handle AS authorHandle, u.rank AS authorRole, c.body, c.created_at AS createdAt
+    return this.stmt(`SELECT c.id, c.author, u.handle AS authorHandle, u.rank AS authorRole, c.body, c.created_at AS createdAt, c.name, c.staff, c.discord_id AS discordId
       FROM bug_comments c LEFT JOIN users u ON u.uuid = c.author WHERE c.bug_id = ? ORDER BY c.id`).all(id) as unknown as BugComment[];
   }
 
-  addBugComment(bugId: number, author: string, body: string): number {
+  /** Open private reports of one player (each may have a channel on Discord). */
+  openBugs(author: string): number {
+    return (this.stmt("SELECT COUNT(*) AS n FROM bugs WHERE author = ? AND private = 1 AND status IN ('open', 'confirmed')").get(author) as { n: number }).n;
+  }
+
+  addBugComment(bugId: number, author: string, body: string, discord: { name: string; staff: boolean; discordId: string } = { name: '', staff: false, discordId: '' }): number {
     const now = Date.now();
-    const { lastInsertRowid } = this.stmt('INSERT INTO bug_comments (bug_id, author, body, created_at) VALUES (?, ?, ?, ?)').run(bugId, author, body, now);
+    const { lastInsertRowid } = this.stmt('INSERT INTO bug_comments (bug_id, author, body, created_at, name, staff, discord_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(bugId, author, body, now, discord.name, discord.staff ? 1 : 0, discord.discordId);
     this.stmt('UPDATE bugs SET updated_at = ? WHERE id = ?').run(now, bugId);
     return Number(lastInsertRowid);
   }

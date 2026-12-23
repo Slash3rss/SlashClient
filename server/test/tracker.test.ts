@@ -180,11 +180,11 @@ describe('bug tracker', () => {
     assert.equal(bug.authorHandle, 'Gracz');
     assert.equal(bug.logId, log);
 
-    const list = (await call('GET', '/v1/bugs')).body;
+    const list = (await call('GET', '/v1/bugs', player.token)).body;
     assert.equal(list.total, 1);
-    assert.equal((await call('GET', '/v1/bugs?q=wyłącza')).body.total, 1);
-    assert.equal((await call('GET', '/v1/bugs?q=100%')).body.total, 0);
-    assert.equal((await call('GET', '/v1/bugs?status=fixed')).body.total, 0);
+    assert.equal((await call('GET', '/v1/bugs?q=wyłącza', player.token)).body.total, 1);
+    assert.equal((await call('GET', '/v1/bugs?q=100%', player.token)).body.total, 0);
+    assert.equal((await call('GET', '/v1/bugs?status=fixed', player.token)).body.total, 0);
     assert.equal((await call('GET', '/v1/bugs?status=zly')).body.error, 'bad_status');
 
     // a player cannot change the status; the admin can, and answers as the team
@@ -198,7 +198,7 @@ describe('bug tracker', () => {
     assert.equal(view.bug.comments, 1);
 
     // others' comments stay; an answered report cannot be taken back by its author
-    assert.equal((await call('DELETE', `/v1/bugs/${bug.id}/comments/${comments[0].id}`, other.token)).body.error, 'forbidden');
+    assert.equal((await call('DELETE', `/v1/bugs/${bug.id}/comments/${comments[0].id}`, other.token)).body.error, 'private');
     assert.equal((await call('DELETE', `/v1/bugs/${bug.id}`, player.token)).body.error, 'forbidden');
     assert.equal((await call('DELETE', `/v1/bugs/${bug.id}`, boss.token)).body.ok, true);
     assert.equal((await call('GET', `/v1/bugs/${bug.id}`)).status, 404);

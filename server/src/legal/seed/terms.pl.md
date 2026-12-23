@@ -63,7 +63,7 @@
 2. Kto widzi Twoje treści:
   - wiadomości prywatne i grupowe (także klanowe) oraz obrazy w czacie są szyfrowane end-to-end — widzą je tylko uczestnicy rozmowy (szczegóły w Polityce prywatności);
   - zrzuty ekranu i klipy, logi oraz profile udostępnione kodem lub linkiem widzi każdy, kto ma link lub kod;
-  - zgłoszenia błędów i komentarze są publiczne na [/zgloszenia](/zgloszenia);
+  - zgłoszenia błędów i odpowiedzi na [/zgloszenia](/zgloszenia) widzą ich autor i zespół SlashClient (także w tickecie na naszym serwerze Discord); starsze zgłoszenia są publiczne;
   - profil publiczny widzą osoby wybrane w ustawieniach prywatności profilu;
   - nazwa, avatar, tag i logo klanu oraz założone Kosmetyki są widoczne dla innych graczy.
 3. Nie możemy czytać zaszyfrowanych wiadomości, więc nie moderujemy ich treści z własnej inicjatywy. Możemy działać na podstawie zgłoszenia uczestnika rozmowy (np. zablokować konto, które nęka innych).
@@ -118,7 +118,7 @@
 
 ## 15. Reklamacje {#reklamacje}
 
-1. Reklamację dotyczącą Usług możesz złożyć e-mailem na {{admin.email}} albo pisemnie na adres {{admin.address}}. Błędy techniczne możesz też zgłaszać publicznie na [/zgloszenia](/zgloszenia), ale takie zgłoszenie nie jest reklamacją, jeśli tego nie zaznaczysz.
+1. Reklamację dotyczącą Usług możesz złożyć e-mailem na {{admin.email}} albo pisemnie na adres {{admin.address}}. Błędy techniczne możesz też zgłaszać na [/zgloszenia](/zgloszenia), ale takie zgłoszenie nie jest reklamacją, jeśli tego nie zaznaczysz.
 2. Podaj: nazwę konta (lub inny sposób identyfikacji), opis problemu, datę jego wystąpienia i czego oczekujesz.
 3. Odpowiemy w ciągu 14 dni od otrzymania reklamacji, na adres, z którego przyszła (albo inny wskazany).
 4. Reklamacje dotyczące płatności i wsparcia rozpatrujemy zgodnie z Regulaminem wsparcia.

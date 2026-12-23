@@ -41,6 +41,12 @@ public class GameMapExtras implements FabricClientGameTest {
 			context.waitTicks(80);
 			if (context.computeOnClient(mc -> MapSortTestHooks.caves())) throw new AssertionError("Caves on the surface");
 
+			// the chunks come from the server again, as when the player walks in: before 1.21.5 it does not send all heights
+			server.runCommand("tp @a 3000 170 0");
+			context.waitTicks(60);
+			server.runCommand(String.format("tp @a 0 %d 0 180 40", y + 1));
+			context.waitTicks(100);
+
 			// down into the room: the caves after a moment
 			server.runCommand("tp @a 0 141 0 180 60");
 			boolean caves = false;
@@ -135,6 +141,7 @@ public class GameMapExtras implements FabricClientGameTest {
 			// written to disk, forgotten and read back: the same map
 			int before = context.computeOnClient(mc -> MapSortTestHooks.explored());
 			int red = context.computeOnClient(mc -> MapSortTestHooks.exploredColor(8, -8));
+			if (!context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.map.MapStore.unreadKeptForTest())) throw new AssertionError("A map file that could not be read was written over");
 			String folder = context.computeOnClient(mc -> MapSortTestHooks.mapReload());
 			int after = context.computeOnClient(mc -> MapSortTestHooks.explored());
 			int redAfter = context.computeOnClient(mc -> MapSortTestHooks.exploredColor(8, -8));

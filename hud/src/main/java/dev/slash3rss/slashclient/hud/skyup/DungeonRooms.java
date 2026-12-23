@@ -402,13 +402,17 @@ public final class DungeonRooms {
 
 	/** Each tick: a container's screen open on a container block means it was opened. */
 	static void watchOpening(Minecraft mc) {
-		if (!(Compat.screen(mc) instanceof AbstractContainerScreen<?>) || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
+		// the player's own inventory (E) opens nothing they look at
+		if (!(Compat.screen(mc) instanceof AbstractContainerScreen<?> screen) || screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen
+			|| screen instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
 		BlockPos p = hit.getBlockPos();
 		Container c = containers.get(p.asLong());
+		// an ore is mined, a window over it is something else's
+		if (c != null && c.ore) return;
 		// the right half of a double chest is not counted: its left half is
 		for (int[] d : new int[][] { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) {
 			if (c != null) break;
-			c = containers.get(BlockPos.asLong(p.getX() + d[0], p.getY(), p.getZ() + d[1]));
+			c = chestAt(p.getX() + d[0], p.getY(), p.getZ() + d[1]);
 		}
 		// the dungeon's container open: what the player takes out of it is the trip's loot
 		if (c != null) DungeonRun.lootOpen(mc, Compat.screen(mc));
@@ -417,9 +421,30 @@ public final class DungeonRooms {
 		c.opened = true;
 		// the other half of a double chest
 		for (int[] d : new int[][] { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) {
-			Container n = containers.get(BlockPos.asLong(p.getX() + d[0], p.getY(), p.getZ() + d[1]));
+			Container n = c.cat == 0 ? chestAt(p.getX() + d[0], p.getY(), p.getZ() + d[1]) : null;
 			if (n != null && n.present) n.opened = true;
 		}
+	}
+
+	/** For the test: a barrel looked at with this window open, whether it counts as opened. */
+	public static boolean opensForTest(Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+		BlockPos p = new BlockPos(1000, 60, 1000);
+		var c = new Container(p.getX(), p.getY(), p.getZ(), 1);
+		var hit = mc.hitResult;
+		containers.put(p.asLong(), c);
+		mc.setScreenAndShow(screen);
+		mc.hitResult = new BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(p), net.minecraft.core.Direction.UP, p, false);
+		watchOpening(mc);
+		mc.hitResult = hit;
+		containers.remove(p.asLong());
+		mc.setScreenAndShow(null);
+		return c.opened;
+	}
+
+	/** The chest known there, or null (another kind of loot beside it is no half of a chest). */
+	private static Container chestAt(int x, int y, int z) {
+		Container c = containers.get(BlockPos.asLong(x, y, z));
+		return c != null && c.cat == 0 ? c : null;
 	}
 
 	/**

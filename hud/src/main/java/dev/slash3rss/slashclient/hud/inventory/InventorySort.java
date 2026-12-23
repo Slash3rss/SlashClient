@@ -128,7 +128,7 @@ public final class InventorySort {
 		if (!sortable(screen)) return;
 		//#if MC >= 1.21.9
 		net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(screen).register((s, e) -> {
-			if (key == null || key.isUnbound() || !key.matches(e) || InventorySearch.focused()) return true;
+			if (key == null || key.isUnbound() || !key.matches(e) || InventorySearch.typing(screen)) return true;
 			return !press(mc, screen, hovered(screen));
 		});
 		net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> {
@@ -143,7 +143,7 @@ public final class InventorySort {
 		});
 		//#else
 		//$ net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(screen).register((s, k, scancode, mods) -> {
-		//$ 	if (key == null || key.isUnbound() || !key.matches(k, scancode) || InventorySearch.focused()) return true;
+		//$ 	if (key == null || key.isUnbound() || !key.matches(k, scancode) || InventorySearch.typing(screen)) return true;
 		//$ 	return !press(mc, screen, hovered(screen));
 		//$ });
 		//$ net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(screen).register((s, x, y, button) -> {

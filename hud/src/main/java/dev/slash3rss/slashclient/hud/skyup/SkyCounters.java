@@ -132,6 +132,7 @@ public final class SkyCounters {
 		if (amount <= 0 || SlashHud.config == null || !SkyTasks.onSkyUp(Minecraft.getInstance())) return;
 		boolean any = false;
 		for (SkyTaskParser.Task t : SkyTasks.data().tasks.values()) {
+			if (SkyTasks.expired(t)) continue;
 			for (SkyTaskParser.Section s : t.sections) {
 				if (kind(s) != kind) continue;
 				for (SkyTaskParser.Req r : s.items) {
@@ -878,6 +879,7 @@ public final class SkyCounters {
 		add(Kind.FISH, Thing.of(false, false, false, true, name(stack), stack.getItem().getName(stack).getString()), count);
 		boolean any = false;
 		for (SkyTaskParser.Task t : SkyTasks.data().tasks.values()) {
+			if (SkyTasks.expired(t)) continue;
 			for (SkyTaskParser.Section s : t.sections) {
 				if (kind(s) != Kind.FISH) continue;
 				String h = s.header.toLowerCase(Locale.ROOT);

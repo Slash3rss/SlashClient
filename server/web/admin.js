@@ -26,6 +26,7 @@ const mods = {
   streams: lazy(() => import('./adminStreams.js')),
   fishAtlas: lazy(() => import('./adminFishAtlas.js')),
   lan: lazy(() => import('./adminLan.js')),
+  botLog: lazy(() => import('./adminBotLog.js')),
   statusRules: lazy(() => import('./adminStatusRules.js')),
   dashboard: lazy(() => import('./adminDashboard.js')),
   userExtras: lazy(() => import('./adminUserExtras.js')),
@@ -38,7 +39,7 @@ const need = (...names) => Promise.all(names.map((n) => mods[n]().then((m) => (M
 const NEEDS = {
   dashboard: ['dashboard'], users: ['ranks', 'sparks', 'account', 'userExtras'], ranks: ['ranks'], cosmetics: ['achievements', 'settings', 'sparks'], achievements: ['achievements'],
   challenges: ['challenges'], referrals: ['referrals'], partners: ['statusRules'], clans: ['clans'], communities: ['communities'],
-  storage: ['storage'], support: ['support'], streams: ['streams'], fishAtlas: ['fishAtlas'], lan: ['lan'], home: ['home'], legal: ['legal'], wiki: ['wiki'], settings: ['settings'],
+  storage: ['storage'], support: ['support'], streams: ['streams'], fishAtlas: ['fishAtlas'], lan: ['lan'], botLog: ['botLog'], home: ['home'], legal: ['legal'], wiki: ['wiki'], settings: ['settings'],
 };
 /** The tabs that show cosmetics by name. */
 const CAPES = new Set(['dashboard', 'users', 'log']);
@@ -80,6 +81,7 @@ const GROUPS = [
     ['storage', 'Miejsce na pliki', 'fa-solid fa-hard-drive'],
     ['requests', 'Zapytania', 'fa-solid fa-satellite-dish'],
     ['logs', 'Logi graczy', 'fa-solid fa-file-lines'],
+    ['botLog', 'Konsola bota', 'fa-brands fa-discord'],
   ]],
 ];
 const TABS = GROUPS.flatMap(([, tabs]) => tabs);
@@ -231,7 +233,7 @@ function layout() {
 const DRAW = { dashboard: () => dashboard(), users: () => usersPage(), ranks: () => M.ranks.ranksPage(), cosmetics: () => cosmeticsPage(), achievements: () => M.achievements.achievementsPage(),
   challenges: () => M.challenges.challengesPage(), referrals: () => M.referrals.referralsPage(), partners: () => partnersPage(), clans: () => M.clans.clansPage(),
   communities: () => M.communities.communitiesPage(), requests: () => requestsPage(),
-  logs: () => logsPage(), storage: () => M.storage.storagePage(), support: () => M.support.supportPage(), streams: () => M.streams.streamsPage(), fishAtlas: () => M.fishAtlas.fishAtlasPage(), lan: () => M.lan.lanPage(),
+  logs: () => logsPage(), storage: () => M.storage.storagePage(), support: () => M.support.supportPage(), streams: () => M.streams.streamsPage(), fishAtlas: () => M.fishAtlas.fishAtlasPage(), lan: () => M.lan.lanPage(), botLog: () => M.botLog.botLogPage(),
   home: () => M.home.homePage(), legal: () => M.legal.legalPage(), wiki: () => M.wiki.wikiPage(), settings: () => M.settings.settingsPage(), log: () => logPage() };
 /** A tab: its code first (once), then the page; one left meanwhile for another tab does not draw over it. */
 const PAGES = Object.fromEntries(Object.entries(DRAW).map(([id, draw]) => [id, async () => {

@@ -1513,6 +1513,9 @@ button.fr-row:hover:not(:disabled) { background: var(--glass-bg-hover); border-c
 .disk-confirm-row b { font: 12px var(--font-mono); white-space: nowrap; }
 @media (max-width: 900px) { .cfg-split { grid-template-columns: 1fr; height: auto; } .cfg-side { max-height: 240px; } .cfg-code { min-height: 360px; } }
 .confirm-box p { margin: 0; }
+.confirm-box .bug-details { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 12px 0; font-size: 13px; }
+.confirm-box .bug-details dt { color: var(--muted); }
+.confirm-box .bug-details dd { margin: 0; overflow-wrap: anywhere; }
 /* who a question is about (removing a friend): their face and name on a card */
 .confirm-person { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: rgba(var(--shade-rgb),  .25); border: 1px solid var(--glass-border); }
 .confirm-person .fr-avatar { width: 44px; height: 44px; }

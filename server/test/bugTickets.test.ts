@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { createApp } from '../src/app.ts';
+import { botKey } from '../src/botLog.ts';
+
+const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-bugtickets-'));
+const TOKEN = 'token-bota-do-testow';
+let base = '';
+let app: ReturnType<typeof createApp>;
+
+async function call(method: string, url: string, token?: string, body?: unknown) {
+  const res = await fetch(base + url, {
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json().catch(() => undefined)) as any };
+}
+const login = async (name: string) => (await call('POST', '/v1/auth/dev', undefined, { name })).body as { token: string; user: { id: string } };
+const bot = (method: string, url: string, body?: unknown) => call(method, `/v1/bot/bugs${url}`, botKey(TOKEN), body);
+const done = (id: number, body: object = {}) => bot('POST', `/work/${id}`, { ok: true, ...body });
+const report = { title: 'Gra się wyłącza', body: 'Po wejściu na serwer gra znika.' };
+/** A Discord message's id, each newer than the one before. */
+let snowflake = 1_300_000_000_000_000_000n;
+const next = () => String(++snowflake);
+
+before(async () => {
+  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'https://slashclient.pl', allowDevLogin: true, oauth: {}, adminHandles: ['Szef'], storage: { secretKey: 'a'.repeat(64) } });
+  app.settings.set({ 'security.reportsPerMinute': 1000, 'discordRoles.botToken': TOKEN }, 'test');
+  await new Promise<void>((r) => app.server.listen(0, r));
+  base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+});
+after(async () => {
+  await app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('private bug reports', () => {
+  it('are seen only by their author and the team', async () => {
+    const [me, other, boss] = [await login('Autor'), await login('Obcy'), await login('Szef')];
+    const { bug } = (await call('POST', '/v1/bugs', me.token, report)).body;
+    assert.equal(bug.private, true);
+    assert.equal(bug.channel, undefined);
+    for (const [who, status] of [[undefined, 403], [other.token, 403], [me.token, 200], [boss.token, 200]] as const) {
+      assert.equal((await call('GET', `/v1/bugs/${bug.id}`, who)).status, status);
+      assert.equal((await call('GET', '/v1/bugs', who)).body.total, status === 200 ? 1 : 0);
+    }
+    assert.equal((await call('POST', `/v1/bugs/${bug.id}/comments`, other.token, { body: 'hej' })).status, 403);
+    assert.equal((await call('PATCH', `/v1/bugs/${bug.id}`, other.token, { status: 'closed' })).status, 403);
+    assert.equal((await call('DELETE', `/v1/bugs/${bug.id}`, other.token)).status, 403);
+    // support answers too, but does not delete
+    app.db.sql.prepare("UPDATE users SET rank = 'support' WHERE uuid = ?").run(other.user.id);
+    assert.equal((await call('GET', `/v1/bugs/${bug.id}`, other.token)).body.canSetStatus, true);
+    assert.equal((await call('DELETE', `/v1/bugs/${bug.id}`, other.token)).status, 403);
+    app.db.sql.prepare("UPDATE users SET rank = '' WHERE uuid = ?").run(other.user.id);
+    // written before reports were private: as it was
+    app.db.sql.prepare('UPDATE bugs SET private = 0 WHERE id = ?').run(bug.id);
+    assert.equal((await call('GET', `/v1/bugs/${bug.id}`)).status, 200);
+    await call('DELETE', `/v1/bugs/${bug.id}`, boss.token);
+  });
+
+  it('take what the launcher sent before the player signed in', async () => {
+    const draft = (await call('POST', '/v1/bugs/drafts', undefined, { details: { launcher: '0.9.89', gpu: 'RTX 4070', secret: 'x', mods: ['Sodium 0.6', 5, ''] } })).body.id;
+    assert.deepEqual((await call('GET', `/v1/bugs/drafts/${draft}`)).body, { logId: '', details: { launcher: '0.9.89', gpu: 'RTX 4070', mods: ['Sodium 0.6'] } });
+    const me = await login('Szkicownik');
+    const { bug } = (await call('POST', '/v1/bugs', me.token, { ...report, draft })).body;
+    assert.equal(bug.details.gpu, 'RTX 4070');
+    assert.equal(bug.version, '0.9.89');
+    assert.equal((await call('GET', `/v1/bugs/drafts/${draft}`)).status, 404);
+    assert.equal((await call('POST', '/v1/bugs/drafts', undefined, { logId: 'nieistniej' })).body.error, 'bad_log');
+    const second = (await call('POST', '/v1/bugs/drafts', undefined, { details: { cpu: 'Ryzen' } })).body.id;
+    assert.deepEqual((await call('POST', '/v1/bugs', me.token, { ...report, draft: second, withDetails: false })).body.bug.details, {});
+  });
+
+  it('are limited to a few open ones per player', async () => {
+    app.settings.set({ 'bugs.openPerPlayer': 1 }, 'test');
+    const me = await login('Gadula');
+    const { bug } = (await call('POST', '/v1/bugs', me.token, report)).body;
+    assert.equal((await call('POST', '/v1/bugs', me.token, report)).body.error, 'too_many_open');
+    // the author closes their own; a closed one takes no more replies from them
+    assert.equal((await call('PATCH', `/v1/bugs/${bug.id}`, me.token, { status: 'fixed' })).status, 403);
+    assert.equal((await call('PATCH', `/v1/bugs/${bug.id}`, me.token, { status: 'closed' })).status, 200);
+    assert.equal((await call('POST', `/v1/bugs/${bug.id}/comments`, me.token, { body: 'jeszcze' })).body.error, 'closed');
+    assert.equal((await call('POST', '/v1/bugs', me.token, report)).status, 200);
+    app.settings.set({ 'bugs.openPerPlayer': 5 }, 'test');
+  });
+});
+
+describe('the bot\'s console in the panel', () => {
+  it('takes lines from the bot only and shows them to admins only', async () => {
+    const [boss, player] = [await login('Szef'), await login('Ciekawski')];
+    const send = (token: string, lines: unknown) => call('POST', '/v1/bot/log', token, { lines });
+    assert.equal((await send(boss.token, [{ text: 'x' }])).status, 401);
+    assert.equal((await send(botKey(TOKEN), 'x')).status, 400);
+    assert.equal((await send(botKey(TOKEN), [{ at: Date.now(), text: 'Zalogowano' }, { at: 5, error: true, text: 'Błąd' }, { text: '' }, null])).status, 200);
+    assert.equal((await call('GET', '/v1/admin/bot-log', player.token)).status, 403);
+    const { body } = await call('GET', '/v1/admin/bot-log', boss.token);
+    assert.deepEqual(body.lines.map((l: any) => [l.text, l.error]), [['Zalogowano', 0], ['Błąd', 1]]);
+    assert.ok(body.lines[1].at > Date.now() - 60_000, 'a wrong clock is not believed');
+    assert.ok(body.seenAt > Date.now() - 60_000);
+    assert.deepEqual((await call('GET', `/v1/admin/bot-log?after=${body.lines[0].id}`, boss.token)).body.lines.length, 1);
+  });
+});
+
+describe('a report\'s ticket on Discord', () => {
+  it('lets only the bot in', async () => {
+    const boss = await login('Szef');
+    assert.equal((await call('GET', '/v1/bot/bugs', boss.token)).status, 401);
+    assert.equal((await call('GET', '/v1/bot/bugs')).status, 401);
+    app.settings.set({ 'bugs.tickets': false }, 'test');
+    assert.equal((await bot('GET', '')).body.error, 'tickets_off');
+    app.settings.set({ 'bugs.tickets': true }, 'test');
+  });
+
+  it('is opened, talked in from both sides and closed', async () => {
+    app.db.sql.exec('DELETE FROM bug_outbox');
+    const me = await login('Rozmowca');
+    const boss = await login('Szef');
+    const { bug } = (await call('POST', '/v1/bugs', me.token, report)).body;
+    await call('POST', `/v1/bugs/${bug.id}/comments`, me.token, { body: 'Dopisek przed ticketem' });
+    let { work } = (await bot('GET', '')).body;
+    assert.equal(work.length, 1, 'the reply waits for its ticket');
+    assert.equal(work[0].kind, 'open');
+    assert.equal(work[0].title, report.title);
+    assert.equal(work[0].url, `https://slashclient.pl/zgloszenia/${bug.id}`);
+    // the category is full: tried again later, nothing lost
+    await bot('POST', `/work/${work[0].id}`, { ok: false, error: 'pełna kategoria' });
+    assert.deepEqual((await bot('GET', '')).body.work, []);
+    app.db.sql.exec('UPDATE bug_outbox SET next_at = 0');
+    const channel = next();
+    await done(work[0].id, { channel });
+    ({ work } = (await bot('GET', '')).body);
+    assert.equal(work[0].body, 'Dopisek przed ticketem');
+    assert.equal(work[0].channel, channel);
+    await done(work[0].id, { message: next() });
+
+    // linked later: the bot is told whom to let in
+    assert.deepEqual((await bot('GET', '')).body.open.find((t: any) => t.bug === bug.id).discordIds, []);
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', '111111111111111111', ?)").run(me.user.id);
+    assert.deepEqual((await bot('GET', '')).body.open.find((t: any) => t.bug === bug.id).discordIds, ['111111111111111111']);
+
+    // from Discord: once, even when sent twice, and known by the linked account or by name
+    const fromTeam = { message: next(), discordId: '222222222222222222', name: 'Pomocnik', staff: true, body: 'Sprawdzamy' };
+    await bot('POST', `/${bug.id}/comments`, fromTeam);
+    await bot('POST', `/${bug.id}/comments`, fromTeam);
+    await bot('POST', `/${bug.id}/comments`, { message: next(), discordId: '111111111111111111', name: 'x', staff: false, body: 'Dzięki' });
+    let page = (await call('GET', `/v1/bugs/${bug.id}`, me.token)).body;
+    assert.deepEqual(page.comments.map((c: any) => [c.body, c.staff, c.authorHandle, c.name]), [
+      ['Dopisek przed ticketem', false, 'Rozmowca', ''], ['Sprawdzamy', true, null, 'Pomocnik'], ['Dzięki', false, 'Rozmowca', 'x']]);
+    assert.deepEqual((await bot('GET', '')).body.work, [], 'what came from Discord does not go back');
+    // a reply deleted here goes there too
+    await call('DELETE', `/v1/bugs/${bug.id}/comments/${page.comments[2].id}`, me.token);
+    ({ work } = (await bot('GET', '')).body);
+    assert.equal(work[0].kind, 'delete');
+    await done(work[0].id);
+
+    // closed on the site, opened again on Discord (which is not told back what it did itself)
+    await call('PATCH', `/v1/bugs/${bug.id}`, boss.token, { status: 'fixed' });
+    ({ work } = (await bot('GET', '')).body);
+    assert.deepEqual([work[0].kind, work[0].closed, work[0].status], ['status', true, 'fixed']);
+    await done(work[0].id);
+    await bot('POST', `/${bug.id}/status`, { closed: false });
+    page = (await call('GET', `/v1/bugs/${bug.id}`, me.token)).body;
+    assert.equal(page.bug.status, 'open');
+    await bot('POST', `/${bug.id}/status`, { closed: true });
+    assert.equal((await call('GET', `/v1/bugs/${bug.id}`, me.token)).body.bug.status, 'closed');
+    assert.deepEqual((await bot('GET', '')).body, { work: [], open: [] });
+  });
+
+  it('wakes the waiting bot, forgets a closed report\'s ticket and one deleted on Discord', async () => {
+    app.db.sql.exec('DELETE FROM bug_outbox');
+    const me = await login('Czekacz');
+    const waiting = bot('GET', '?wait=20');
+    await new Promise((r) => setTimeout(r, 200));
+    const started = Date.now();
+    const { bug } = (await call('POST', '/v1/bugs', me.token, report)).body;
+    const { work } = (await waiting).body;
+    assert.ok(Date.now() - started < 5000);
+    assert.equal(work[0].bug, bug.id);
+    // asked again and again over one connection: nothing stays behind on it
+    const sockets = new Set<import('node:net').Socket>();
+    const note = (req: import('node:http').IncomingMessage) => sockets.add(req.socket);
+    app.server.on('request', note);
+    await done(work[0].id, { channel: next() });
+    for (let i = 0; i < 4; i++) await bot('GET', '?wait=0.05');
+    app.server.off('request', note);
+    const before = [...sockets].map((s) => s.listenerCount('close'));
+    for (let i = 0; i < 4; i++) await bot('GET', '?wait=0.05');
+    assert.deepEqual([...sockets].map((s) => s.listenerCount('close')), before);
+    app.db.sql.prepare("UPDATE bugs SET channel = '' WHERE id = ?").run(bug.id);
+    await call('PATCH', `/v1/bugs/${bug.id}`, me.token, { status: 'closed' });
+    assert.deepEqual((await bot('GET', '')).body.work, [], 'closed before it had a ticket');
+
+    const other = (await call('POST', '/v1/bugs', me.token, report)).body.bug;
+    await done((await bot('GET', '')).body.work[0].id, { channel: next() });
+    await call('POST', `/v1/bugs/${other.id}/comments`, me.token, { body: 'jest tam kto?' });
+    await bot('POST', `/work/${(await bot('GET', '')).body.work[0].id}`, { gone: true });
+    assert.deepEqual((await bot('GET', '')).body, { work: [], open: [] });
+    assert.equal((await call('GET', `/v1/bugs/${other.id}`, me.token)).body.ticket.state, '');
+  });
+});

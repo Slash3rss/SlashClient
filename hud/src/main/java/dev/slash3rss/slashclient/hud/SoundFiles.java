@@ -222,7 +222,13 @@ public final class SoundFiles {
 		String name = value.substring(PREFIX.length());
 		// only a plain name inside the folder, never a path out of it
 		if (name.isEmpty() || name.contains("/") || name.contains("\\") || name.contains("..")) return false;
-		Path file = folder().resolve(name);
+		Path file;
+		try {
+			file = folder().resolve(name);
+		} catch (java.nio.file.InvalidPathException e) {
+			// a name from somebody else's code that this system cannot have ("Hit?.mp3" on Windows)
+			return false;
+		}
 		if (!usable(file)) return false;
 		String id = Integer.toHexString(name.toLowerCase(Locale.ROOT).hashCode()) + Integer.toHexString(name.length());
 		IDS.put(id, name);

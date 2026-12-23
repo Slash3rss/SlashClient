@@ -258,6 +258,8 @@ const ERRORS = {
   bad_level: 'Poziom wsparcia: liczba od 0 do 100.',
   not_for_supporters: 'Ten przedmiot daje ranga albo osiągnięcie, nie wsparcie.',
   feature_disabled: 'Ta funkcja jest chwilowo wyłączona.',
+  too_many_open: 'Masz już najwięcej otwartych zgłoszeń, ile można. Zamknij któreś albo poczekaj na odpowiedź.',
+  closed: 'To zgłoszenie jest zamknięte.',
   // a partner server's animated icon (the server's 'bad_icon' and 'too_large', renamed by partnerIconControls)
   bad_icon_file: 'To nie jest animowany GIF ani PNG/APNG albo plik jest uszkodzony.',
   icon_too_large: 'Ikona jest za duża.',
@@ -308,6 +310,8 @@ const ERRORS_EN = {
   bad_rank: 'There is no such rank.',
   not_your_rank: 'You do not have this rank.',
   feature_disabled: 'This feature is switched off for now.',
+  too_many_open: 'You already have as many open reports as allowed. Close one or wait for an answer.',
+  closed: 'This report is closed.',
   bad_icon_file: 'This is not an animated GIF or PNG/APNG, or the file is damaged.',
   icon_too_large: 'The icon is too large.',
   too_many_frames: 'The animation has too many frames.',

@@ -435,6 +435,8 @@ public class GameSkyTasks implements FabricClientGameTest {
 			// (the game in English: "Zadanie codzienne" shown as "Daily task", with the time left of the day)
 			int dailyAt = top.indexOf("Daily task"), categoryAt = top.indexOf("Nowicjusz |"), readyAt = top.indexOf("✔ ");
 			check(dailyAt > readyAt && readyAt == 0 && dailyAt < categoryAt, "the daily task on top", top);
+			String yesterday = context.computeOnClient(mc -> TestHooks.skyDailyYesterday());
+			check(yesterday.contains("open the challenges menu to load today's") && !yesterday.contains("0/3888") && yesterday.endsWith("reminder null"), "yesterday's daily task", yesterday);
 			context.getInput().setCursorPos(wirtuoz[0], wirtuoz[1]);
 			context.waitTicks(5);
 			context.takeScreenshot("skytasks-category-menu");

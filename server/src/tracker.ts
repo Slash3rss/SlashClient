@@ -5,12 +5,14 @@ import type http from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
-import type { Db } from './db.ts';
+import { isActive, type createBugTickets } from './bugTickets.ts';
+import type { Bug, Db } from './db.ts';
 
 /**
  * Shared logs and the bug tracker. A log is sent by the launcher (already cleaned of tokens and
  * paths), kept packed next to the database for LOG_DAYS and shown at /logi/<id>. Bug reports
- * are written by signed-in players, may point at a log, and are answered and closed by admins.
+ * are written by signed-in players, may point at a log, and are seen and answered only by their author
+ * and the team (reports from before that stay public), here or in a ticket on Discord (bugTickets.ts).
  */
 
 export const MAX_LOG = 4 * 1024 * 1024;
@@ -21,7 +23,21 @@ export const LOGS_PER_DAY = 2 * 1024 * 1024 * 1024;
 export const LOGS_PER_DAY_EACH = 64 * 1024 * 1024;
 export const LOG_DAYS = 90;
 export const STATUSES = ['open', 'confirmed', 'fixed', 'closed', 'duplicate'] as const;
+/** What the launcher sends for a report waits this long for the player to sign in and write it. */
+export const DRAFT_DAYS = 7;
 const LOG_ID = /^[A-Za-z0-9]{10}$/;
+const DRAFT_ID = /^[A-Za-z0-9_-]{22}$/;
+
+/** What the launcher knows about the game and the computer; everything is optional. */
+const DETAILS = ['launcher', 'game', 'loader', 'java', 'memory', 'os', 'cpu', 'gpu', 'ram', 'screen'] as const;
+export type BugDetails = Partial<Record<(typeof DETAILS)[number], string>> & { mods?: string[] };
+export function cleanDetails(raw: unknown): BugDetails {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: BugDetails = {};
+  for (const k of DETAILS) if (str(r[k], 120)) out[k] = str(r[k], 120);
+  if (Array.isArray(r.mods)) out.mods = r.mods.map((m) => str(m, 100)).filter(Boolean).slice(0, 400);
+  return out;
+}
 const pack = promisify(gzip);
 const unpack = promisify(gunzip);
 
@@ -30,6 +46,13 @@ export interface TrackerContext {
   dir: string;
   authed: (req: http.IncomingMessage) => string;
   isAdmin: (userId: string) => boolean;
+  /** Admins and support: they see and answer every report. */
+  isTeam: (userId: string) => boolean;
+  tickets: ReturnType<typeof createBugTickets>;
+  /** Open reports one player may have. */
+  openPerPlayer: () => number;
+  /** The player has an answer from the team. */
+  replied: (bug: Bug) => void;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   /** Throws (429) when this caller sent too much lately. */
   limit: (key: string) => void;
@@ -73,7 +96,15 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
   mkdirSync(ctx.dir, { recursive: true });
   const fileOf = (id: string) => path.join(ctx.dir, `${id}.log.gz`);
   const optionalUser = (req: http.IncomingMessage) => (req.headers.authorization ? ctx.authed(req) : '');
-  const bugOr404 = (id: string) => db.bug(Number(id)) ?? ctx.fail(404, 'not_found');
+  db.sql.exec("CREATE TABLE IF NOT EXISTS bug_drafts (id TEXT PRIMARY KEY, log_id TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL)");
+  const draft = (id: string) => (DRAFT_ID.test(id) ? db.sql.prepare('SELECT log_id AS logId, details FROM bug_drafts WHERE id = ?').get(id) as { logId: string; details: string } | undefined : undefined);
+  /** The report, for someone who may see it. */
+  const bugFor = (id: string, me: string) => {
+    const bug = db.bug(Number(id)) ?? ctx.fail(404, 'not_found');
+    if (bug.private && bug.author !== me && !(me && ctx.isTeam(me))) ctx.fail(403, 'private');
+    return bug;
+  };
+  const shown = ({ ticketLast: _last, channel: _channel, details, private: hidden, ...bug }: Bug) => ({ ...bug, private: !!hidden, details: JSON.parse(details || '{}') as BugDetails });
   /** Bytes of logs taken today: all, and per sender (an account, or an address without one); a new day starts afresh. */
   let day = { at: 0, total: 0, each: new Map<string, number>() };
   const today = () => {
@@ -82,7 +113,7 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
     return day;
   };
   /** Answers from the team (admins and support) stand out on the page. */
-  const comments = (bugId: number) => db.bugComments(bugId).map(({ authorRole, ...c }) => ({ ...c, staff: ctx.isAdmin(c.author) || authorRole === 'support' }));
+  const comments = (bugId: number) => db.bugComments(bugId).map(({ authorRole, discordId, staff, ...c }) => ({ ...c, discord: !!c.name, staff: !!staff || ctx.isAdmin(c.author) || authorRole === 'support' }));
 
   const routes: [string, RegExp, Handler][] = [
     // ---- logs ----
@@ -143,18 +174,39 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
     }],
 
     // ---- bugs ----
-    ['GET', /^\/v1\/bugs$/, (_req, _p, url) => {
+    ['GET', /^\/v1\/bugs$/, (req, _p, url) => {
       const status = url.searchParams.get('status') ?? '';
       if (status && !(STATUSES as readonly string[]).includes(status)) ctx.fail(400, 'bad_status');
       const page = Math.max(0, Number(url.searchParams.get('page')) || 0);
-      const { bugs, total } = db.bugs(status, str(url.searchParams.get('q'), 100), 30, page * 30);
+      const viewer = optionalUser(req);
+      const { bugs, total } = db.bugs(status, str(url.searchParams.get('q'), 100), 30, page * 30, viewer && ctx.isTeam(viewer) ? null : viewer);
       // the list shows the start of each report only
-      return { bugs: bugs.map((b) => ({ ...b, body: b.body.slice(0, 240) })), total, page, pageSize: 30 };
+      return { bugs: bugs.map((b) => ({ ...shown(b), details: undefined, body: b.body.slice(0, 240) })), total, page, pageSize: 30 };
     }],
     ['GET', /^\/v1\/bugs\/(\d+)$/, (req, [id]) => {
-      const bug = bugOr404(id);
-      const me = req.headers.authorization ? ctx.authed(req) : '';
-      return { bug, comments: comments(bug.id), canModerate: !!me && ctx.isAdmin(me) };
+      const me = optionalUser(req);
+      const bug = bugFor(id, me);
+      const team = !!me && ctx.isTeam(me), mine = bug.author === me;
+      return {
+        bug: shown(bug), comments: comments(bug.id), canModerate: !!me && ctx.isAdmin(me), canSetStatus: team,
+        canReply: !!me && (!bug.private || team || isActive(bug.status)), canClose: mine && !!bug.private && isActive(bug.status),
+        ticket: bug.private && (team || mine) ? ctx.tickets.about(bug) : undefined,
+      };
+    }],
+    // "Zgłoś błąd" in the launcher: what it knows, kept until the player has signed in on the site and written the rest
+    ['POST', /^\/v1\/bugs\/drafts$/, async (req) => {
+      ctx.limit(`draft:${ctx.clientIp(req)}`);
+      const b = await ctx.body(req);
+      const logId = str(b.logId, 10);
+      if (logId && (!LOG_ID.test(logId) || !db.sharedLog(logId))) ctx.fail(400, 'bad_log');
+      const id = randomBytes(16).toString('base64url');
+      db.sql.prepare('INSERT INTO bug_drafts (id, log_id, details, created_at) VALUES (?, ?, ?, ?)').run(id, logId, JSON.stringify(cleanDetails(b.details)), Date.now());
+      return { id };
+    }],
+    ['GET', /^\/v1\/bugs\/drafts\/([\w-]+)$/, (req, [id]) => {
+      ctx.limitViews?.(`draft-view:${ctx.clientIp(req)}`);
+      const d = draft(id) ?? ctx.fail(404, 'not_found');
+      return { logId: d.logId, details: JSON.parse(d.details) as BugDetails };
     }],
     ['POST', /^\/v1\/bugs$/, async (req) => {
       const me = ctx.authed(req);
@@ -164,49 +216,63 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
       if (title.length < 4) ctx.fail(400, 'title_too_short');
       if (body.length < 10) ctx.fail(400, 'body_too_short');
       if (logId && (!LOG_ID.test(logId) || !db.sharedLog(logId))) ctx.fail(400, 'bad_log');
-      const id = db.addBug({ author: me, title, body, logId, version: str(b.version, 40), os: str(b.os, 60) });
-      return { bug: db.bug(id) };
+      if (db.openBugs(me) >= ctx.openPerPlayer()) ctx.fail(409, 'too_many_open');
+      const from = draft(str(b.draft, 30));
+      const details = from && b.withDetails !== false ? JSON.parse(from.details) as BugDetails : {};
+      const id = db.addBug({ author: me, title, body, logId, version: str(b.version, 40) || (details.launcher ?? ''), os: details.os || str(b.os, 60), details: Object.keys(details).length ? JSON.stringify(details) : '' });
+      if (from) db.sql.prepare('DELETE FROM bug_drafts WHERE id = ?').run(str(b.draft, 30));
+      const bug = db.bug(id)!;
+      ctx.tickets.opened(bug);
+      return { bug: shown(bug) };
     }],
     ['POST', /^\/v1\/bugs\/(\d+)\/comments$/, async (req, [id]) => {
       const me = ctx.authed(req);
       ctx.limit(`bug:${me}`);
-      const bug = bugOr404(id);
       const body = str((await ctx.body(req)).body, 4000);
       if (!body) ctx.fail(400, 'empty');
-      db.addBugComment(bug.id, me, body);
+      const bug = bugFor(id, me);
+      if (bug.private && !isActive(bug.status) && !ctx.isTeam(me)) ctx.fail(409, 'closed');
+      ctx.tickets.commented(bug, db.addBugComment(bug.id, me, body));
+      if (bug.private && bug.author !== me) ctx.replied(bug);
       return { comments: comments(bug.id) };
     }],
     ['PATCH', /^\/v1\/bugs\/(\d+)$/, async (req, [id]) => {
       const me = ctx.authed(req);
-      if (!ctx.isAdmin(me)) ctx.fail(403, 'not_admin');
-      const bug = bugOr404(id);
       const status = str((await ctx.body(req)).status, 20);
+      const bug = bugFor(id, me);
+      // the author may close their own report, as they may close its ticket
+      if (!ctx.isTeam(me) && !(bug.author === me && bug.private && isActive(bug.status) && status === 'closed')) ctx.fail(403, 'not_admin');
       if (!(STATUSES as readonly string[]).includes(status)) ctx.fail(400, 'bad_status');
       db.setBugStatus(bug.id, status);
-      db.log(me, 'bug_status', `#${bug.id}`, status);
-      return { bug: db.bug(bug.id) };
+      if (ctx.isTeam(me)) db.log(me, 'bug_status', `#${bug.id}`, status);
+      const now = db.bug(bug.id)!;
+      ctx.tickets.changed(now, bug.status);
+      return { bug: shown(now) };
     }],
     ['DELETE', /^\/v1\/bugs\/(\d+)$/, (req, [id]) => {
       const me = ctx.authed(req);
-      const bug = bugOr404(id);
+      const bug = bugFor(id, me);
       // the author may take a report back while nobody has answered it
       if (!ctx.isAdmin(me) && !(bug.author === me && bug.comments === 0)) ctx.fail(403, 'forbidden');
       db.removeBug(bug.id);
+      ctx.tickets.removed(bug);
       if (ctx.isAdmin(me)) db.log(me, 'bug_remove', `#${bug.id}`, bug.title);
       return { ok: true };
     }],
     ['DELETE', /^\/v1\/bugs\/(\d+)\/comments\/(\d+)$/, (req, [id, commentId]) => {
       const me = ctx.authed(req);
-      const bug = bugOr404(id);
+      const bug = bugFor(id, me);
       const comment = db.bugComments(bug.id).find((c) => c.id === Number(commentId)) ?? ctx.fail(404, 'not_found');
       if (!ctx.isAdmin(me) && comment.author !== me) ctx.fail(403, 'forbidden');
       db.removeBugComment(comment.id);
+      ctx.tickets.uncommented(bug, comment.discordId);
       return { comments: comments(bug.id) };
     }],
   ];
 
   /** Drops logs past their time, with their files. */
   async function cleanup() {
+    db.sql.prepare('DELETE FROM bug_drafts WHERE created_at < ?').run(Date.now() - DRAFT_DAYS * 86_400_000);
     for (const id of db.oldLogs(Date.now() - logDays() * 86_400_000)) {
       await rm(fileOf(id), { force: true });
       db.removeLog(id);
@@ -215,6 +281,8 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
 
   /** A deleted account's shared logs, with their files (a bug report's log stays for its time). */
   async function removeOwner(uuid: string) {
+    // the reports stay for the team, without what they said about the player's computer
+    db.sql.prepare("UPDATE bugs SET details = '' WHERE author = ?").run(uuid);
     for (const id of db.ownedLogs(uuid)) {
       await rm(fileOf(id), { force: true });
       db.removeLog(id);

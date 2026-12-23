@@ -1597,6 +1597,31 @@ const askShareLog = () => ask(t('Udostępnić log publicznie?'), t('Udostępnij'
   okIcon: 'fa-share-nodes',
   detail: t('Log zostanie wysłany na serwer SlashClient (trzymany 90 dni), a link skopiowany do schowka. Każdy, kto dostanie link, zobaczy jego treść. Ścieżki z Twoją nazwą użytkownika i tokeny zostaną ukryte.'),
 });
+/** What a bug report sends, shown before it goes: the report itself is written on the site. */
+function askBugReport(d: Record<string, string | undefined> & { mods?: string[] }): Promise<boolean> {
+  const rows = ([['Launcher', d.launcher], ['Minecraft', [d.game, d.loader].filter(Boolean).join(', ')], [t('System'), d.os], [t('Procesor'), d.cpu],
+    [t('Karta graficzna'), d.gpu], ['RAM', [d.ram, d.memory && t('dla gry {0}', d.memory)].filter(Boolean).join(', ')], ['Java', d.java], [t('Ekran'), d.screen],
+    [t('Mody'), d.mods?.length ? `${d.mods.slice(0, 6).join(', ')}${d.mods.length > 6 ? ` +${d.mods.length - 6}` : ''}` : '']] as [string, string | undefined][]).filter(([, v]) => v);
+  const list = document.createElement('dl');
+  list.className = 'bug-details';
+  for (const [name, value] of rows) {
+    const [dt, dd] = [document.createElement('dt'), document.createElement('dd')];
+    dt.textContent = name;
+    dd.textContent = value!;
+    list.append(dt, dd);
+  }
+  const note = (text: string) => {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = text;
+    return p;
+  };
+  return confirmDialog({
+    title: t('Zgłosić błąd?'), ok: t('Dalej na stronie'), okIcon: 'fa-bug',
+    body: [note(t('Otworzy się strona SlashClient. Zaloguj się na niej i opisz, co się stało. Dane poniżej i log gry będą już czekać, a przed wysłaniem możesz je usunąć.')), list,
+      ...(logText().trim() ? [note(t('Log leży na serwerze 90 dni i zobaczy go każdy, kto ma link. Ścieżki z Twoją nazwą użytkownika i tokeny zostaną ukryte.'))] : [])],
+  });
+}
 $('#log-share').addEventListener('click', () => busy($<HTMLButtonElement>('#log-share'), async () => {
   if (!(await askShareLog())) return;
   try {
@@ -1771,9 +1796,10 @@ $('#crash-install').addEventListener('click', () => busy($<HTMLButtonElement>('#
   if (ok) $('#crash').classList.add('hidden');
 }));
 $('#crash-bug').addEventListener('click', () => busy($<HTMLButtonElement>('#crash-bug'), async () => {
-  if (logText().trim() && !(await askShareLog())) return;
+  const profileId = pickedProfile();
+  if (!(await askBugReport(await api.bugDetails(profileId).catch(() => ({}))))) return;
   try {
-    await api.reportBug(logText());
+    await api.reportBug(logText(), profileId);
   } catch (err) {
     toast(errorText(err), true);
   }

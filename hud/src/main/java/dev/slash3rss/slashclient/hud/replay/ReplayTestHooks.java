@@ -32,6 +32,13 @@ public final class ReplayTestHooks {
 		return all.size() + " " + bytes / 1024 + " " + String.format(java.util.Locale.ROOT, "%.1f", Clips.bufferedSeconds()) + " " + size;
 	}
 
+	/** Seconds recorded in frames 0.1 s apart with a 15 s break in the middle, as after watching the replay: 2.0 without it. */
+	public static double clipWithBreak() {
+		var frames = new java.util.ArrayList<Clips.Frame>();
+		for (int i = 0; i <= 21; i++) frames.add(new Clips.Frame(new byte[0], 2, 2, i * 100_000_000L + (i > 10 ? 15_000_000_000L : 0)));
+		return Clips.recorded(frames);
+	}
+
 	public static void turnCamera(float degrees) {
 		var p = Minecraft.getInstance().player;
 		if (p != null) p.setYRot(p.getYRot() + degrees);

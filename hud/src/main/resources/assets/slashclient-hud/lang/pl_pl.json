@@ -1563,6 +1563,7 @@
 	"slashclient-hud.skyTasks.untrackCategory": "[%s / środkowy] Przestań śledzić kategorię: %s",
 	"slashclient-hud.skyTasks.leftOnly": "zostało %s",
 	"slashclient-hud.skyTasks.openCategory": "wejdź w kategorię, by wczytać zadania",
+	"slashclient-hud.skyTasks.openDaily": "otwórz menu wyzwań, by wczytać dzisiejsze",
 	"slashclient-hud.skyTasks.left": "zostało %s · gotowe %s",
 	"slashclient-hud.skyTasks.handIn": "Oddaj!",
 	"slashclient-hud.skyTasks.notLoaded": "otwórz GUI zadań",

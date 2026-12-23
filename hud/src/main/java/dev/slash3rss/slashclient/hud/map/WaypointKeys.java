@@ -129,10 +129,11 @@ public final class WaypointKeys {
 		return mode == null || mode.isBlank() ? base : base + MODE + modeId(mode);
 	}
 
-	/** The key without its mode. */
+	/** The key without its mode. Only servers have modes: a "#" in a world's name is part of the name. */
 	public static String base(String key) {
-		int i = key == null ? -1 : key.indexOf(MODE);
-		return key == null ? "" : i < 0 ? key : key.substring(0, i);
+		if (key == null) return "";
+		int i = key.regionMatches(true, 0, SERVER, 0, SERVER.length()) ? key.indexOf(MODE) : -1;
+		return i < 0 ? key : key.substring(0, i);
 	}
 
 	/** Any key written the one way ("server:SkyUp.pl:25565" → "server:skyup.pl"); other keys as they are. */
@@ -296,6 +297,7 @@ public final class WaypointKeys {
 			settings().names.put(SAVE + folder, name);
 			saveSettings();
 		}
+		if (foundAgain(Waypoints.lists(), folder)) Waypoints.save();
 		List<Waypoints.Point> old = Waypoints.lists().get(OLD_WORLD + name);
 		if (old == null || old.isEmpty()) return;
 		// which other worlds have this name: the list of worlds, read off the game's thread
@@ -317,6 +319,23 @@ public final class WaypointKeys {
 		} catch (Exception e) {
 			SlashHud.LOG.warn("SlashClient: waypoints: the worlds' list: {}", e.toString());
 		}
+	}
+
+	/**
+	 * Mods up to 0.9.88 took what follows a "#" in a folder's name for a server's mode and wrote it in small letters
+	 * ("Sezon #Nowy" as "Sezon #nowy"), so the world's points were not found again: put back under the folder's name.
+	 * True when some were.
+	 */
+	public static boolean foundAgain(Map<String, List<Waypoints.Point>> all, String folder) {
+		int i = folder.indexOf(MODE);
+		if (i < 0) return false;
+		String key = SAVE + folder, lost = withMode(SAVE + folder.substring(0, i), folder.substring(i + 1));
+		// (a world really called that keeps its points)
+		if (lost.equals(key) || settings().names.containsKey(lost)) return false;
+		List<Waypoints.Point> points = all.remove(lost);
+		if (points == null) return false;
+		all.computeIfAbsent(key, k -> new ArrayList<>()).addAll(points);
+		return true;
 	}
 
 	/**
@@ -439,7 +458,7 @@ public final class WaypointKeys {
 
 	/** A mode's name as shown, kept for a key that has one (from a friend's point, say). */
 	public static void rememberMode(String key, String shown) {
-		if (shown == null || key.indexOf(MODE) < 0 || shown.equals(settings().modes.get(key))) return;
+		if (shown == null || base(key).equals(key) || shown.equals(settings().modes.get(key))) return;
 		settings().modes.put(key, shown);
 		saveSettings();
 	}

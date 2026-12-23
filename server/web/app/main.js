@@ -68,7 +68,9 @@ async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch((err) => console.error('sw:', err));
   // a tap on a notification while the app is open: the service worker says where to go
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type === 'open' && typeof e.data.url === 'string') location.hash = new URL(e.data.url, location.href).hash || '#/friends';
+    // a page of the site itself (a bug report), not a view of the app
+    if (e.data?.type === 'open' && String(e.data.url).startsWith(`${location.origin}/zgloszenia/`)) location.href = e.data.url;
+    else if (e.data?.type === 'open' && typeof e.data.url === 'string') location.hash = new URL(e.data.url, location.href).hash || '#/friends';
   });
   addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();

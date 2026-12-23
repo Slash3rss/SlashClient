@@ -35,6 +35,15 @@ textarea:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(5
 .bug-head h3 { font-size: 24px; flex: 1; min-width: 200px; }
 .bug-body { white-space: pre-wrap; word-wrap: break-word; margin: 12px 0 0; }
 .bug-facts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.bug-consent { display: flex; gap: 10px; align-items: flex-start; }
+.bug-consent input { margin-top: 2px; flex: none; }
+.bug-details { margin-top: 14px; }
+.bug-details summary { cursor: pointer; color: var(--text-2); }
+.bug-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0; }
+.bug-details dt { color: var(--muted); }
+.bug-details dd { margin: 0; overflow-wrap: anywhere; }
+.bug-ticket .grow { flex: 1 1 240px; }
+.bug-ticket { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .comments { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .comment { padding: 14px 18px; }
 .comment.staff { border-color: rgba(59, 130, 246, .35); background: rgba(29, 78, 216, .10); }

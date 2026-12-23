@@ -409,6 +409,13 @@ public class HudScreenshots implements FabricClientGameTest {
 			context.waitTicks(10);
 			hand = context.computeOnClient(mc -> TestHooks.handItem());
 			if (!hand.equals("minecraft:air x0")) throw new AssertionError("hand refill after a whole stack went: " + hand);
+			// the last one thrown away with Q: the hand stays empty, or holding it would throw everything
+			world.getServer().runCommand("item replace entity @p weapon.mainhand with minecraft:cobblestone 1");
+			context.waitTicks(5);
+			context.getInput().pressKey(options -> options.keyDrop);
+			context.waitTicks(10);
+			hand = context.computeOnClient(mc -> TestHooks.handItem());
+			if (!hand.equals("minecraft:air x0")) throw new AssertionError("hand refill after the last one was thrown: " + hand);
 			context.runOnClient(mc -> TestHooks.assist(false));
 
 			// mouse tweaks: the wheel over a hotbar stack sends one to the backpack, and brings it back
@@ -629,6 +636,7 @@ public class HudScreenshots implements FabricClientGameTest {
 			// the test game is muted, and the engine skips silent sounds: barely audible while this runs
 			double master = context.computeOnClient(mc -> mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).get());
 			context.runOnClient(mc -> mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.01));
+			if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.SoundFiles.play("file:Hit?.mp3", 1, 1))) throw new AssertionError("a sound file that cannot be there played");
 			int askedBefore = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.SoundFiles.engineAsked);
 			String own = context.computeOnClient(mc -> {
 				StringBuilder out = new StringBuilder();

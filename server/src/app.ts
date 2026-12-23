@@ -13,6 +13,8 @@ import { adminUserExtrasRoutes } from './adminUserExtras.ts';
 import { createAccountAdmin, HANDLE } from './adminAccount.ts';
 import { partnerRoutes } from './partners.ts';
 import { createStatusRules } from './statusRules.ts';
+import { createBotLog } from './botLog.ts';
+import { createBugTickets } from './bugTickets.ts';
 import { trackerRoutes } from './tracker.ts';
 import { benchmarkShareRoutes } from './benchmarkShares.ts';
 import { sharingRoutes } from './sharing.ts';
@@ -1040,8 +1042,16 @@ export function createApp(cfg: Config) {
   achievements.store.messages.onCounted = (uuid, at) => challenges.message(uuid, at);
 
   const limitReports = limiter('security.reportsPerMinute');
+  /** Admins and support see and answer bug reports. */
+  const isTeam = (userId: string) => isAdmin(userId) || db.user(userId)?.rank === 'support';
+  const bugReplied = (bug: { id: number; author: string; title: string }) => push(bug.author, { type: 'bug-reply', id: bug.id, title: bug.title });
+  const refuse = (status: number, code: string): never => {
+    throw new HttpError(status, code);
+  };
+  const botLog = createBotLog({ sql: db.sql, settings, admin, body, fail: refuse });
+  const bugTickets = createBugTickets({ db, settings, publicUrl: cfg.publicUrl, body, isTeam, replied: bugReplied, fail: refuse, botAuth: botLog.auth });
   const tracker = trackerRoutes({
-    db, authed, isAdmin, body, clientIp, limit: limitReports, limitViews: limiter('logs.viewsPerMinute'), dir: path.join(path.dirname(cfg.dbFile), 'logs'),
+    db, authed, isAdmin, isTeam, tickets: bugTickets, replied: bugReplied, openPerPlayer: () => settings.num('bugs.openPerPlayer'), body, clientIp, limit: limitReports, limitViews: limiter('logs.viewsPerMinute'), dir: path.join(path.dirname(cfg.dbFile), 'logs'),
     logDays: () => settings.num('logs.days'), maxLog: () => settings.num('logs.maxBytes'), maxAnonymousLog: () => settings.num('logs.maxAnonymousBytes'),
     dailyBytes: () => settings.num('logs.dailyMb') * 1024 * 1024, dailyBytesEach: () => settings.num('logs.dailyMbEach') * 1024 * 1024,
     diskFree: async (dir) => (await (cfg.storage?.diskSpace ?? realDiskSpace)(dir)).free, minFreeBytes: () => settings.num('storage.minFreeMb') * 1024 * 1024,
@@ -2182,6 +2192,8 @@ export function createApp(cfg: Config) {
       },
     }),
     ...tracker.routes,
+    ...bugTickets.routes,
+    ...botLog.routes,
     ...benchmarks.routes,
     ...shares.routes,
     ...media.routes,
@@ -3299,6 +3311,7 @@ export function createApp(cfg: Config) {
       discordRoles?.close();
       for (const timer of cosmeticsTimers.values()) clearTimeout(timer);
       cosmeticsTimers.clear();
+      bugTickets.close();
       for (const ws of wss.clients) ws.terminate();
       for (const ws of lanWss.clients) ws.terminate();
       wss.close();

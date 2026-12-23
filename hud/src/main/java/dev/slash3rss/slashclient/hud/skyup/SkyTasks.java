@@ -163,6 +163,15 @@ public final class SkyTasks {
 			loadedFrom = file;
 			// a save of this file still on its way: read once it is there
 			awaitWrites();
+			// the shared file goes to the first account that plays, moved so that no other gets it too; an account with a
+			// file of its own took it over before it was moved
+			if (!file.equals(FILE) && Files.exists(FILE)) {
+				try {
+					Files.move(FILE, Files.exists(file) ? FILE.resolveSibling("zadania-przejete.json") : file);
+				} catch (Exception e) {
+					SlashHud.LOG.warn("SlashClient: SkyUp tasks: {}", e.toString());
+				}
+			}
 			Path from = Files.exists(file) ? file : Files.exists(FILE) ? FILE : null;
 			try {
 				if (from != null) data = GSON.fromJson(Files.readString(from), Data.class);
@@ -381,6 +390,11 @@ public final class SkyTasks {
 		return nameKey(t.name).equals("zadanie codzienne");
 	}
 
+	/** An earlier day's daily task: SkyUp gave another at midnight, not known until the challenges' menu is opened. */
+	static boolean expired(SkyTaskParser.Task t) {
+		return daily(t) && !java.time.Instant.ofEpochMilli(t.seen).atZone(java.time.ZoneId.of("Europe/Warsaw")).toLocalDate().toString().equals(today());
+	}
+
 	/** The reminder's sound as ChatTabs plays them ("" the bell). */
 	public static String dailySound() {
 		String s = SlashHud.config.skyDailySound;
@@ -390,7 +404,7 @@ public final class SkyTasks {
 	/** What the reminder says: the daily task's requirements still to do ("Szkielet 0/6"), or that it is ready; null when none is tracked. */
 	public static Component dailyReminder(Minecraft mc) {
 		for (SkyTaskParser.Task t : data().tasks.values()) {
-			if (!daily(t) || !tracked(t)) continue;
+			if (!daily(t) || !tracked(t) || expired(t)) continue;
 			if (ready(mc, t)) return Component.translatable("slashclient-hud.skyTasks.dailyReady");
 			List<String> left = new ArrayList<>();
 			for (SkyTaskParser.Section s : t.sections) for (SkyTaskParser.Req r : s.items) {
@@ -1136,6 +1150,7 @@ public final class SkyTasks {
 	}
 
 	static boolean ready(Minecraft mc, SkyTaskParser.Task t) {
+		if (expired(t)) return false;
 		for (SkyTaskParser.Section s : t.sections) for (SkyTaskParser.Req r : s.items) if (!met(mc, s, r)) return false;
 		return !t.sections.isEmpty();
 	}
@@ -1359,6 +1374,10 @@ public final class SkyTasks {
 			// ready to hand in: "Oddaj!" on a green badge where the age would be
 			if (ready) out.add(new Row("✔ " + name, GREEN, Component.translatable("slashclient-hud.skyTasks.handIn").getString(), 0xFFFFFFFF, -1, 0, false, true));
 			else out.add(new Row(name, GOLD, age, ageColor, -1, 0));
+			if (expired(t)) {
+				out.add(new Row(Component.translatable("slashclient-hud.skyTasks.openDaily").getString(), 0xFFF59E0B, "", 0, -1, 4));
+				continue;
+			}
 			// locked until another challenge is done
 			// green once that one is done (it may still say so until the GUI is read again)
 			if (!cfg.skyTasksCompact && !t.requires.isEmpty()) out.add(new Row(Component.translatable("slashclient-hud.skyTasks.requires", t.requires).getString(), requirementDone(t) ? GREEN : 0xFFF87171, "", 0, -1, 4));

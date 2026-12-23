@@ -11,6 +11,7 @@ import { BLOCKED_TAGS, BLOCKED_WORDS, CLAN_LIMITS } from './clans.ts';
 import { COMMUNITY_LIMITS } from './communityStore.ts';
 import { COMMUNITY_MEDIA_LIMITS } from './communityMedia.ts';
 import { BUGS_SETTING_DEFS } from './bugsMode.ts';
+import { BUG_TICKET_DEFS } from './bugTickets.ts';
 import { DISCORD_ROLE_SETTING_DEFS } from './discordRoles.ts';
 import { BANNER_DEFS, FEATURE_DEFS } from './features.ts';
 import { POPULAR_SETTING_DEFS } from './friendsPopular.ts';
@@ -85,6 +86,7 @@ export const SETTING_DEFS: SettingDef[] = [
   ...BANNER_DEFS,
   ...DISCORD_ROLE_SETTING_DEFS,
   ...BUGS_SETTING_DEFS,
+  ...BUG_TICKET_DEFS,
   ...OFFLINE_SKIN_SETTING_DEFS,
 
   ...group('chat', [

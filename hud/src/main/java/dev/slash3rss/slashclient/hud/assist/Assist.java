@@ -263,6 +263,7 @@ public final class Assist {
 		KeyMapping[] keys = { holdAttackKey, holdUseKey, autoClickKey };
 		//#if MC >= 1.21.9
 		net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(screen).register((s, e) -> {
+			if (dev.slash3rss.slashclient.hud.inventory.InventorySearch.typing(s)) return true;
 			for (KeyMapping k : keys) if (!k.isUnbound() && k.matches(e)) {
 				pressed(mc, k);
 				return false;
@@ -283,6 +284,7 @@ public final class Assist {
 		});
 		//#else
 		//$ net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scancode, mods) -> {
+		//$ 	if (dev.slash3rss.slashclient.hud.inventory.InventorySearch.typing(s)) return true;
 		//$ 	for (KeyMapping k : keys) if (!k.isUnbound() && k.matches(key, scancode)) {
 		//$ 		pressed(mc, k);
 		//$ 		return false;
@@ -747,6 +749,14 @@ public final class Assist {
 
 	// ---------- a new stack in the hand ----------
 
+	/** The item in hand was thrown away with the drop key since the last look: a new stack in its place would be thrown next. */
+	private static boolean dropped;
+
+	/** The drop key threw something out of the hand (DungeonDropMixin). */
+	public static void dropped() {
+		dropped = true;
+	}
+
 	private static void refill(Minecraft mc, Player player) {
 		Inventory inv = player.getInventory();
 		int slot = inv.getSelectedSlot();
@@ -754,7 +764,7 @@ public final class Assist {
 		// used up only: the last block or two placed, or a tool that broke; a whole stack gone at once (thrown with
 		// Ctrl+Q, taken by the server) is the player's or the server's choice and is not replaced
 		boolean usedUp = lastHand.getCount() <= 2 || lastHand.isDamageableItem() && lastHand.getMaxDamage() - lastHand.getDamageValue() <= 10;
-		if (slot == lastSlot && hand.isEmpty() && !lastHand.isEmpty() && usedUp && Compat.screen(mc) == null && mc.gameMode != null) {
+		if (!dropped && slot == lastSlot && hand.isEmpty() && !lastHand.isEmpty() && usedUp && Compat.screen(mc) == null && mc.gameMode != null) {
 			// the same thing from the backpack (the very same kind first, then the same item)
 			int from = -1;
 			for (int i = Inventory.getSelectionSize(); i < 36 && from < 0; i++) if (ItemStack.isSameItemSameComponents(inv.getItem(i), lastHand)) from = i;
@@ -766,6 +776,7 @@ public final class Assist {
 			}
 			if (from >= 0) Compat.swapIntoHotbar(mc, player, from, slot);
 		}
+		dropped = false;
 		lastSlot = slot;
 		lastHand = hand.copy();
 	}

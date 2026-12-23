@@ -170,6 +170,8 @@ public final class SkyAtlas {
 		if (data == null || !file.equals(loadedFrom)) {
 			loadedFrom = file;
 			data = null;
+			// a save of this file still on its way: read once it is there
+			SkyTasks.awaitWrites();
 			try {
 				if (Files.exists(file)) data = GSON.fromJson(Files.readString(file), Data.class);
 			} catch (Exception e) {
@@ -191,12 +193,7 @@ public final class SkyAtlas {
 	}
 
 	private static void save() {
-		try {
-			Files.createDirectories(loadedFrom.getParent());
-			dev.slash3rss.slashclient.hud.config.SafeFiles.write(loadedFrom, GSON.toJson(data));
-		} catch (Exception e) {
-			SlashHud.LOG.warn("SlashClient: SkyUp fish atlas: {}", e.toString());
-		}
+		SkyTasks.writeLater(loadedFrom, GSON.toJson(data), "fish atlas");
 	}
 
 	/** A species' name compared without case, Polish letters and spaces (the fish's id is "tunczyk_pospolity"). */
@@ -244,8 +241,14 @@ public final class SkyAtlas {
 		return SkyTaskParser.plain(title).toLowerCase(Locale.ROOT).contains("moje okazy");
 	}
 
+	/** The window's items as last read: the server sends new ones when they change. */
+	private static List<ItemStack> read = List.of();
+
 	/** The fish of one page of "Moje okazy" (the other items, the page's buttons and the records, aside). */
 	public static void seen(List<ItemStack> items) {
+		// looked at a few times a second: the very same items say nothing new
+		if (items.equals(read)) return;
+		read = List.copyOf(items);
 		Data d = data();
 		boolean changed = false;
 		for (ItemStack stack : items) {
@@ -472,6 +475,7 @@ public final class SkyAtlas {
 
 	/** For the in-game test: no atlas yet. */
 	public static void resetForTest() {
+		read = List.of();
 		looks.clear();
 		stopped = true;
 		data = new Data();

@@ -353,6 +353,19 @@ public final class Clips {
 		return new ArrayList<>(list.subList(cut, list.size()));
 	}
 
+	/** No frame for longer than this: recording rested (the replay was being watched), the game did not just stutter. */
+	private static final long REST = 2_000_000_000L;
+
+	/** The seconds these frames were recorded for, without the breaks between them: a video with one counted in would play in slow motion. */
+	static double recorded(List<Frame> clip) {
+		long sum = 0;
+		for (int i = 1; i < clip.size(); i++) {
+			long gap = clip.get(i).at() - clip.get(i - 1).at();
+			if (gap < REST) sum += gap;
+		}
+		return sum / 1e9;
+	}
+
 	/** True while a clip is being written (one at a time). */
 	static boolean saving() {
 		return saving;
@@ -368,7 +381,7 @@ public final class Clips {
 		// two saves in one second (a range saved twice) do not overwrite each other
 		for (int i = 2; Files.exists(named); i++) named = dir.resolve(prefix + "-" + stamp + "-" + i + ".avi");
 		Path file = named;
-		double seconds = Math.max(0.1, (clip.getLast().at() - clip.getFirst().at()) / 1e9);
+		double seconds = Math.max(0.1, recorded(clip));
 		double fps = (clip.size() - 1) / seconds;
 		Compat.overlay(mc, Component.translatable("slashclient-hud.clips.saving"));
 		Thread.ofVirtual().start(() -> {

@@ -137,7 +137,8 @@ public class GameExtras implements FabricClientGameTest {
 			for (int t = 0; t < 40 && !"fps".equals(context.computeOnClient(mc -> TestHooks.editorHovered())); t++) context.waitTick();
 			context.waitTicks(2);
 			context.takeScreenshot("extras-hide-module");
-			context.runOnClient(mc -> TestHooks.mouse("press", x));
+			// where the × is now: the module gets narrower or wider with the number of frames
+			context.runOnClient(mc -> TestHooks.mouse("press", TestHooks.closePoint("fps")));
 			context.waitTicks(2);
 			if (context.computeOnClient(mc -> TestHooks.moduleOn("fps"))) throw new AssertionError("The × did not hide the module");
 			context.setScreen(() -> null);

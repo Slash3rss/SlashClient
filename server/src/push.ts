@@ -197,6 +197,12 @@ export function noticeFor(userId: string, event: unknown, l: NoticeLookups): Not
       en: { title: `${c.name} · #${channel(false)}`, body: text ? `${name}${text}` : `${name} mentioned you` },
     };
   }
+  if (e.type === 'bug-reply') {
+    return {
+      kind: 'dm', key: `bug:${e.id}`, url: `/zgloszenia/${e.id}`,
+      pl: { title: `Zgłoszenie #${e.id}`, body: 'Masz nową odpowiedź' }, en: { title: `Report #${e.id}`, body: 'You have a new reply' },
+    };
+  }
   const invite = (key: string, pl: string, en: string): Notice => ({ kind: 'invite', key, url: '/app/#/invites', pl: { title: 'SlashClient', body: pl }, en: { title: 'SlashClient', body: en } });
   if (e.type === 'friends' && e.request?.name) return invite(`f:${e.request.id ?? e.request.name}`, `${e.request.name} zaprasza Cię do znajomych`, `${e.request.name} sent you a friend request`);
   if (e.type === 'friends' && e.accepted?.name) return invite(`f:${e.accepted.id ?? e.accepted.name}`, `${e.accepted.name} przyjmuje Twoje zaproszenie`, `${e.accepted.name} accepted your friend request`);

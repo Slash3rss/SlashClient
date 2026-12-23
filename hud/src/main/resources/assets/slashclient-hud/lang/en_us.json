@@ -1563,6 +1563,7 @@
 	"slashclient-hud.skyTasks.untrackCategory": "[%s / middle] Stop tracking the category: %s",
 	"slashclient-hud.skyTasks.leftOnly": "%s left",
 	"slashclient-hud.skyTasks.openCategory": "open the category to load its tasks",
+	"slashclient-hud.skyTasks.openDaily": "open the challenges menu to load today's",
 	"slashclient-hud.skyTasks.left": "%s left · %s ready",
 	"slashclient-hud.skyTasks.handIn": "Hand in!",
 	"slashclient-hud.skyTasks.notLoaded": "open the tasks GUI",
