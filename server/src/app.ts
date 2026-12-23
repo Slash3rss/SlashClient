@@ -3323,6 +3323,9 @@ export function createApp(cfg: Config) {
         db.close();
         resolve();
       });
+      // the bot asks again on the same connection the moment it is answered, and a slow download can take minutes:
+      // without this the server would never finish, and the site would be away until systemd kills it
+      setTimeout(() => server.closeAllConnections(), 3000).unref();
     }),
   };
 }

@@ -202,3 +202,20 @@ describe('a report\'s ticket on Discord', () => {
     assert.equal((await call('GET', `/v1/bugs/${other.id}`, me.token)).body.ticket.state, '');
   });
 });
+
+describe('stopping the server', () => {
+  it('does not wait for a bot that asks again as soon as it is answered', async () => {
+    const own = createApp({ dbFile: path.join(dir, 'stop.db'), publicUrl: 'https://slashclient.pl', allowDevLogin: true, oauth: {}, storage: { secretKey: 'a'.repeat(64) } });
+    own.settings.set({ 'discordRoles.botToken': TOKEN }, 'test');
+    await new Promise<void>((r) => own.server.listen(0, r));
+    const url = `http://127.0.0.1:${(own.server.address() as AddressInfo).port}/v1/bot/bugs?wait=25`;
+    const polling = (async () => {
+      while (true) if (!(await fetch(url, { headers: { Authorization: `Bearer ${botKey(TOKEN)}` } }).then((r) => r.text(), () => undefined))) return;
+    })();
+    await new Promise((r) => setTimeout(r, 300));
+    const started = Date.now();
+    await own.close();
+    assert.ok(Date.now() - started < 8000, `${Date.now() - started} ms`);
+    await polling;
+  });
+});
