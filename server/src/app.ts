@@ -13,6 +13,7 @@ import { adminUserExtrasRoutes } from './adminUserExtras.ts';
 import { createAccountAdmin, HANDLE } from './adminAccount.ts';
 import { partnerRoutes } from './partners.ts';
 import { createStatusRules } from './statusRules.ts';
+import { createBotLog } from './botLog.ts';
 import { createBugTickets } from './bugTickets.ts';
 import { trackerRoutes } from './tracker.ts';
 import { benchmarkShareRoutes } from './benchmarkShares.ts';
@@ -1044,12 +1045,11 @@ export function createApp(cfg: Config) {
   /** Admins and support see and answer bug reports. */
   const isTeam = (userId: string) => isAdmin(userId) || db.user(userId)?.rank === 'support';
   const bugReplied = (bug: { id: number; author: string; title: string }) => push(bug.author, { type: 'bug-reply', id: bug.id, title: bug.title });
-  const bugTickets = createBugTickets({
-    db, settings, publicUrl: cfg.publicUrl, body, isTeam, replied: bugReplied,
-    fail: (status, code) => {
-      throw new HttpError(status, code);
-    },
-  });
+  const refuse = (status: number, code: string): never => {
+    throw new HttpError(status, code);
+  };
+  const botLog = createBotLog({ sql: db.sql, settings, admin, body, fail: refuse });
+  const bugTickets = createBugTickets({ db, settings, publicUrl: cfg.publicUrl, body, isTeam, replied: bugReplied, fail: refuse, botAuth: botLog.auth });
   const tracker = trackerRoutes({
     db, authed, isAdmin, isTeam, tickets: bugTickets, replied: bugReplied, openPerPlayer: () => settings.num('bugs.openPerPlayer'), body, clientIp, limit: limitReports, limitViews: limiter('logs.viewsPerMinute'), dir: path.join(path.dirname(cfg.dbFile), 'logs'),
     logDays: () => settings.num('logs.days'), maxLog: () => settings.num('logs.maxBytes'), maxAnonymousLog: () => settings.num('logs.maxAnonymousBytes'),
@@ -2193,6 +2193,7 @@ export function createApp(cfg: Config) {
     }),
     ...tracker.routes,
     ...bugTickets.routes,
+    ...botLog.routes,
     ...benchmarks.routes,
     ...shares.routes,
     ...media.routes,

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
-import { botKey } from '../src/bugTickets.ts';
+import { botKey } from '../src/botLog.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-bugtickets-'));
 const TOKEN = 'token-bota-do-testow';
@@ -86,6 +86,22 @@ describe('private bug reports', () => {
     assert.equal((await call('POST', `/v1/bugs/${bug.id}/comments`, me.token, { body: 'jeszcze' })).body.error, 'closed');
     assert.equal((await call('POST', '/v1/bugs', me.token, report)).status, 200);
     app.settings.set({ 'bugs.openPerPlayer': 5 }, 'test');
+  });
+});
+
+describe('the bot\'s console in the panel', () => {
+  it('takes lines from the bot only and shows them to admins only', async () => {
+    const [boss, player] = [await login('Szef'), await login('Ciekawski')];
+    const send = (token: string, lines: unknown) => call('POST', '/v1/bot/log', token, { lines });
+    assert.equal((await send(boss.token, [{ text: 'x' }])).status, 401);
+    assert.equal((await send(botKey(TOKEN), 'x')).status, 400);
+    assert.equal((await send(botKey(TOKEN), [{ at: Date.now(), text: 'Zalogowano' }, { at: 5, error: true, text: 'Błąd' }, { text: '' }, null])).status, 200);
+    assert.equal((await call('GET', '/v1/admin/bot-log', player.token)).status, 403);
+    const { body } = await call('GET', '/v1/admin/bot-log', boss.token);
+    assert.deepEqual(body.lines.map((l: any) => [l.text, l.error]), [['Zalogowano', 0], ['Błąd', 1]]);
+    assert.ok(body.lines[1].at > Date.now() - 60_000, 'a wrong clock is not believed');
+    assert.ok(body.seenAt > Date.now() - 60_000);
+    assert.deepEqual((await call('GET', `/v1/admin/bot-log?after=${body.lines[0].id}`, boss.token)).body.lines.length, 1);
   });
 });
 

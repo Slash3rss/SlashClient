@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type http from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Bug, Db } from './db.ts';
@@ -26,9 +25,6 @@ export const BUG_TICKET_DEFS: SettingDef[] = ([
     descriptionEn: 'How many reports one player may have open (each is a channel of its own on Discord).', type: 'int', default: 5, min: 1, max: 50 },
 ] as Omit<SettingDef, 'category'>[]).map((d) => ({ ...d, category: 'bugs' }));
 
-/** The key the bot signs in with: made from its own token, which both sides already have. */
-export const botKey = (token: string) => createHmac('sha256', token).update('slashclient-bugs').digest('hex');
-
 export const isActive = (status: string) => status === 'open' || status === 'confirmed';
 const SNOWFLAKE = /^\d{15,20}$/;
 const newer = (a: string, b: string) => BigInt(a) > BigInt(b || '0');
@@ -41,6 +37,8 @@ export interface BugTicketDeps {
   publicUrl: string;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   fail: (status: number, code: string) => never;
+  /** Lets only the bot in (botLog.ts). */
+  botAuth: (req: http.IncomingMessage) => void;
   /** Admins and support. */
   isTeam: (uuid: string) => boolean;
   /** The player has an answer from someone else (a notification). */
@@ -128,11 +126,8 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
     .map(({ author, ...t }) => ({ ...t, discordIds: discordIds(author) }));
 
   function bot(req: http.IncomingMessage) {
-    const token = settings.str('discordRoles.botToken');
-    if (!token || !settings.bool('bugs.tickets')) fail(503, 'tickets_off');
-    const given = Buffer.from(String(req.headers.authorization ?? '').replace(/^Bearer /, ''));
-    const key = Buffer.from(botKey(token));
-    if (given.length !== key.length || !timingSafeEqual(given, key)) fail(401, 'unauthorized');
+    deps.botAuth(req);
+    if (!settings.bool('bugs.tickets')) fail(503, 'tickets_off');
   }
   const ticketOf = (id: string) => {
     const bug = db.bug(Number(id));

@@ -579,3 +579,13 @@ button.modal-danger:hover { background: linear-gradient(135deg, #f87171, #dc2626
 }
 html.reduce-motion .modal-back, html.reduce-motion .modal { animation: none; }
 @media (prefers-reduced-motion: reduce) { .modal-back, .modal { animation: none; } }
+
+/* ---------- admin: the Discord bot's console ---------- */
+.bot-log { height: min(65vh, 720px); overflow: auto; padding: 10px 0; font: 12.5px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.bot-log .line { display: flex; gap: 14px; padding: 1px 16px; }
+.bot-log .line:hover { background: rgba(255, 255, 255, .03); }
+.bot-log .line time { flex: none; color: var(--muted); }
+.bot-log .line span { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.bot-log .line.error { color: #fca5a5; background: rgba(239, 68, 68, .07); }
+.bot-log > p { padding: 0 16px; }
+@media (max-width: 640px) { .bot-log .line { flex-direction: column; gap: 0; padding: 4px 12px; } }
