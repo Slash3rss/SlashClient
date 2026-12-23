@@ -89,6 +89,11 @@ public final class Party {
 		}
 	}
 
+	/** Another account, or none: the last one's parties are not its own. */
+	static void clear() {
+		parties = List.of();
+	}
+
 	/** The list from the server (when the friends window opens: events may have been missed). */
 	public static void refresh() {
 		if (!Social.bridged()) return;

@@ -53,6 +53,12 @@ public class GameChatCoords implements FabricClientGameTest {
 			finds("-1200 70 3400 i 500 80 -20", "-1200 70 3400;500 80 -20");
 			finds("XYZ: 12.5 / 64 / -3.25", "12 64 -4");
 			finds("<Kumpel> 0 64 0", "0 64 0");
+			finds("x  =  10 ,  y : 64 ;  z  -20", "10 64 -20");
+			// made to be slow to look through (many spaces, no z): it must not stop the game
+			String gap = " ".repeat(120);
+			long started = System.nanoTime();
+			finds("x" + gap + "1" + gap + "y" + gap + "1" + gap + "!", "");
+			check(System.nanoTime() - started < 200_000_000L, "A line of spaces looked through in " + (System.nanoTime() - started) / 1_000_000 + " ms");
 			// not places
 			finds("o 12:30 albo 13:45", "");
 			finds("data 12.05.2024 i 12 05 2024", "");

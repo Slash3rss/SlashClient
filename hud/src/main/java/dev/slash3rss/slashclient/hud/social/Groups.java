@@ -266,6 +266,13 @@ public final class Groups {
 		});
 	}
 
+	/** Another account, or none: the last one's groups and clan are not its own. */
+	static void clear() {
+		groups = List.of();
+		clan = null;
+		chats.clear();
+	}
+
 	/** The kept chats dropped (the launcher came back); the one on screen is fetched again. */
 	static void forgetChats() {
 		chats.clear();

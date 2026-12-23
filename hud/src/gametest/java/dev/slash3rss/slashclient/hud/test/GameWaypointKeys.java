@@ -111,6 +111,11 @@ public class GameWaypointKeys implements FabricClientGameTest {
 			same("server:skyup.pl#anyblock · s3 (wyspy)", WaypointKeys.normalize("server:SkyUp.pl:25565#AnyBlock · S3 (Wyspy)"), "A key with a mode");
 			same("save:Nowy świat", WaypointKeys.normalize("save:Nowy świat"), "A world's key stays as it is");
 			same("world:Mój Świat", WaypointKeys.normalize("world:Mój Świat"), "An old world key stays as it is");
+			same("save:Sezon #Nowy", WaypointKeys.normalize("save:Sezon #Nowy"), "A world with # in its name stays as it is");
+			// its points put away by an older mod under the name in small letters: found again
+			Map<String, List<Waypoints.Point>> lost = new LinkedHashMap<>();
+			lost.put("save:Sezon #nowy", new ArrayList<>(List.of(new Waypoints.Point("Baza", 1, 2, 3, OVERWORLD, -1))));
+			check(WaypointKeys.foundAgain(lost, "Sezon #Nowy") && lost.keySet().equals(java.util.Set.of("save:Sezon #Nowy")) && !WaypointKeys.foundAgain(lost, "Sezon #Nowy"), "The points of a world with # in its name: " + lost.keySet());
 		});
 	}
 

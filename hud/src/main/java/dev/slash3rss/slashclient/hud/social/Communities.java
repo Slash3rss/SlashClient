@@ -566,6 +566,12 @@ public final class Communities {
 		});
 	}
 
+	/** Another account, or none: the last one's communities are not its own. */
+	static void clear() {
+		list = List.of();
+		chats.clear();
+	}
+
 	/** The kept chats dropped (the launcher came back); the channel on screen is fetched again. */
 	static void forgetChats() {
 		chats.clear();

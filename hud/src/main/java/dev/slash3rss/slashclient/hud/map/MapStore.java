@@ -56,6 +56,8 @@ public final class MapStore {
 	/** The world whose map was read from disk (none while saving was off): only its map may be written over. */
 	private static String readFor = "";
 	private static CompletableFuture<Map<String, Loaded>> loading;
+	/** Files (or a world's whole folder) that could not be read and are still there, held by another program: never written over. */
+	private static final Set<Path> unread = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	private static int ticks;
 
 	private static boolean on() {
@@ -120,6 +122,7 @@ public final class MapStore {
 			read = loading.join();
 		} catch (RuntimeException e) {
 			read = Map.of();
+			unread.add(folder(world));
 		}
 		loading = null;
 		for (var e : read.entrySet()) {
@@ -169,10 +172,12 @@ public final class MapStore {
 	}
 
 	private static void write(Path folder, String key, List<Snapshot> layers) {
+		if (unread.contains(folder)) return;
 		try {
 			Files.createDirectories(folder);
 			Files.writeString(folder.resolve("world.txt"), key);
 			for (Snapshot s : layers) {
+				if (unread.contains(folder.resolve(file(s.layer())))) continue;
 				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 				try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
 					out.writeInt(MAGIC);
@@ -201,6 +206,8 @@ public final class MapStore {
 
 	private static Map<String, Loaded> load(Path folder) {
 		Map<String, Loaded> out = new HashMap<>();
+		// tried again at every visit
+		unread.removeIf(p -> p.startsWith(folder));
 		if (!Files.isDirectory(folder)) return out;
 		try (var files = Files.list(folder)) {
 			for (Path f : files.filter(p -> p.toString().endsWith(".scmap")).toList()) {
@@ -229,11 +236,14 @@ public final class MapStore {
 					try {
 						// its own name each time, so a file put aside earlier is never written over
 						Files.move(f, f.resolveSibling(f.getFileName() + ".bad-" + System.currentTimeMillis()));
-					} catch (IOException ignored) {}
+					} catch (IOException held) {
+						unread.add(f);
+					}
 				}
 			}
-		} catch (IOException e) {
+		} catch (IOException | RuntimeException e) {
 			SlashHud.LOG.warn("SlashClient: could not read the map", e);
+			unread.add(folder);
 		}
 		return out;
 	}
@@ -272,6 +282,27 @@ public final class MapStore {
 		save(true);
 		reloadForTest();
 		return before + "," + MinimapTerrain.exploredChunks();
+	}
+
+	/** For the test: the open layer's file taken for one that could not be read, then the map saved: whether the file stayed as it was. */
+	public static boolean unreadKeptForTest() {
+		String layer = MinimapTerrain.layer(Minecraft.getInstance());
+		Path file = folder(world).resolve(file(layer));
+		try {
+			flush();
+			var before = Files.getLastModifiedTime(file);
+			unread.add(file);
+			changed(layer);
+			Thread.sleep(50);
+			save(true);
+			boolean kept = before.equals(Files.getLastModifiedTime(file));
+			unread.remove(file);
+			changed(layer);
+			save(true);
+			return kept && !before.equals(Files.getLastModifiedTime(file));
+		} catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	/** For the test: the folder the world's map is in. */

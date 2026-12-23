@@ -25,6 +25,8 @@ public class GameClips implements FabricClientGameTest {
 			while (System.currentTimeMillis() - started < 4000) context.waitTick();
 			int frames = context.computeOnClient(mc -> TestHooks.clipFrames());
 			if (frames < 20) throw new AssertionError("Too few frames kept: " + frames);
+			double recorded = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.replay.ReplayTestHooks.clipWithBreak());
+			if (Math.abs(recorded - 2.0) > 0.001) throw new AssertionError("A clip with a break in it lasts " + recorded + " s, not 2");
 			String before = context.computeOnClient(mc -> TestHooks.newestClip());
 			context.runOnClient(mc -> TestHooks.saveClip());
 			String clip = before;

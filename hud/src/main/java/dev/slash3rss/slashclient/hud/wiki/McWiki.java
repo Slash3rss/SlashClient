@@ -173,8 +173,8 @@ public final class McWiki extends WikiSource {
 		//$ net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scancode, mods) -> {
 		//$ 	if (lookupKey == null || lookupKey.isUnbound() || !lookupKey.matches(key, scancode)) return true;
 		//#endif
-			// typing in a field (the inventory's search) is not a lookup
-			if (s.getFocused() instanceof net.minecraft.client.gui.components.EditBox) return true;
+			// typing in a field (the inventory's search, the recipe book's) is not a lookup
+			if (dev.slash3rss.slashclient.hud.inventory.InventorySearch.typing(screen)) return true;
 			net.minecraft.world.inventory.Slot slot = ((dev.slash3rss.slashclient.hud.mixin.ContainerScreenAccessor) s).slashclient$hoveredSlot();
 			if (slot == null || !slot.hasItem()) return true;
 			lookUp(mc, item(slot.getItem()), s);

@@ -119,6 +119,15 @@ public class GameInventorySort implements FabricClientGameTest {
 			context.waitTicks(5);
 			context.getInput().setCursorPos(4, 4);
 			context.takeScreenshot("sort-inventory-before");
+			// writing in the recipe book's search is not the key
+			String unsorted = context.computeOnClient(mc -> MapSortTestHooks.inventory(9, 35));
+			context.runOnClient(mc -> InvToolsTestHooks.recipeSearch(true));
+			context.getInput().pressKey(InputConstants.KEY_R);
+			context.waitTicks(10);
+			context.takeScreenshot("sort-recipe-search");
+			check(unsorted.equals(context.computeOnClient(mc -> MapSortTestHooks.inventory(9, 35))), "an R in the recipe book's search sorted the backpack");
+			context.runOnClient(mc -> InvToolsTestHooks.recipeSearch(false));
+			context.waitTicks(2);
 			context.getInput().pressKey(InputConstants.KEY_R);
 			waitFor(context, () -> !context.computeOnClient(mc -> MapSortTestHooks.sorting()), "the inventory sort did not end");
 			context.waitTicks(10);

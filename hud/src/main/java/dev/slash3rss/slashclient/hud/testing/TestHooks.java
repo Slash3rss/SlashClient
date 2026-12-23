@@ -3273,6 +3273,27 @@ public final class TestHooks {
 		SkyTaskParser.Task daily = null;
 		for (SkyTaskParser.Task t : SkyTasks.data().tasks.values()) if (SkyTasks.daily(t)) daily = t;
 		if (daily == null) return "none";
+		return skyDailyRows(mc, daily);
+	}
+
+	/** The same with the task read yesterday: SkyUp has given another since. Then the reminder ("null" for none). */
+	public static String skyDailyYesterday() {
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		for (SkyTaskParser.Task t : SkyTasks.data().tasks.values()) if (SkyTasks.daily(t)) {
+			long seen = t.seen;
+			t.seen = seen - 24 * 3_600_000L;
+			boolean was = SkyTasks.tracked(t);
+			if (!was) SkyTasks.toggle(t);
+			var reminder = SkyTasks.dailyReminder(mc);
+			if (!was) SkyTasks.toggle(t);
+			String rows = skyDailyRows(mc, t);
+			t.seen = seen;
+			return rows + "reminder " + (reminder == null ? "null" : reminder.getString());
+		}
+		return "none";
+	}
+
+	private static String skyDailyRows(net.minecraft.client.Minecraft mc, SkyTaskParser.Task daily) {
 		boolean was = SkyTasks.tracked(daily);
 		if (!was) SkyTasks.toggle(daily);
 		String rows = SkyTasks.debugRows(mc);

@@ -209,7 +209,11 @@ public final class MinimapTerrain {
 		var p = mc.player;
 		BlockPos head = BlockPos.containing(p.getX(), p.getEyeY(), p.getZ());
 		if (mc.level.canSeeSky(head)) return false;
-		return mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, head.getX(), head.getZ()) > head.getY() + 6;
+		// servers before 1.21.5 do not send the heights without leaves: found from the ones they do
+		var ground = Heightmap.Types.MOTION_BLOCKING_NO_LEAVES.isOpaque();
+		BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(head.getX(), mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, head.getX(), head.getZ()) - 1, head.getZ());
+		while (at.getY() >= head.getY() + 6 && !ground.test(mc.level.getBlockState(at))) at.move(0, -1, 0);
+		return at.getY() >= head.getY() + 6;
 	}
 
 	/** One chunk's columns into the grid. */

@@ -45,6 +45,15 @@ public final class InvToolsTestHooks {
 		mc.setScreenAndShow(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
 	}
 
+	/** The recipe book of the open inventory shown, with its search written in (or put away). */
+	public static void recipeSearch(boolean on) {
+		for (var child : Compat.screen(Minecraft.getInstance()).children()) {
+			if (!(child instanceof net.minecraft.client.gui.screens.recipebook.RecipeBookComponent book)) continue;
+			if (book.isVisible() != on) book.toggleVisibility();
+			if (on) ((dev.slash3rss.slashclient.hud.mixin.RecipeBookAccessor) book).slashclient$searchBox().setFocused(true);
+		}
+	}
+
 	private static Slot slot(AbstractContainerScreen<?> screen, int inventorySlot) {
 		for (Slot s : screen.getMenu().slots) if (s.container instanceof Inventory && s.getContainerSlot() == inventorySlot) return s;
 		return null;

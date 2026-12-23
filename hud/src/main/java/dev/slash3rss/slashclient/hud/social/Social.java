@@ -77,6 +77,8 @@ public final class Social {
 	/** The launcher passes on the server's 'cosmetics' events and is connected to the server. */
 	private static volatile boolean cosmeticsEvents;
 	private static volatile boolean reachable;
+	/** The launcher lost the server since the kept chats were read: what was written meanwhile is not in them. */
+	private static boolean missed, connected;
 	private static volatile String myId = "";
 	private static volatile String myName = "";
 	/** The status set in the launcher ("online", "away", "busy", "invisible"; "" from a launcher that does not say). */
@@ -276,6 +278,7 @@ public final class Social {
 					forgetChats();
 					Groups.forgetChats();
 					Communities.forgetChats();
+					missed = !connected;
 					reachable = true;
 					// the launcher may have restarted: it learns again which game is in use and what it shows
 					sentFocused = null;
@@ -385,7 +388,7 @@ public final class Social {
 		JsonObject s = request("GET", "/state", null, 5);
 		signedIn = s.has("signedIn") && s.get("signedIn").getAsBoolean();
 		// older launchers do not say which events they pass on, and do not pass these on
-		boolean connected = !s.has("connected") || s.get("connected").isJsonNull() || s.get("connected").getAsBoolean();
+		connected = !s.has("connected") || s.get("connected").isJsonNull() || s.get("connected").getAsBoolean();
 		boolean passes = false;
 		boolean media = false;
 		if (s.has("events") && s.get("events").isJsonArray()) for (JsonElement e : s.getAsJsonArray("events")) {
@@ -394,6 +397,7 @@ public final class Social {
 			media |= "community-poll".equals(e.getAsString());
 		}
 		communityMedia = media;
+		if (!connected) missed = true;
 		boolean was = cosmeticsEvents && reachable;
 		// changes while the launcher was away did not come: the cosmetics menu asks for the catalog anew
 		dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen.catalogChanged();
@@ -401,15 +405,23 @@ public final class Social {
 		// connected again (launcher or server): changes made meanwhile did not come, so everyone in sight is asked about anew
 		if (cosmeticsEvents && !was) dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.missedChanges();
 		JsonObject user = s.has("user") && s.get("user").isJsonObject() ? s.getAsJsonObject("user") : null;
+		String before = myId;
 		myId = user != null ? str(user, "id") : "";
 		myName = user != null ? str(user, "name") : "";
 		// launchers 0.9.59+ say the status set in them
 		myStatus = str(s, "status");
-		if (!signedIn) {
+		// signed out, or another account: nothing of the last one's stays on screen
+		if (!signedIn || !before.isEmpty() && !myId.equals(before)) {
 			friends = List.of();
+			incoming = List.of();
+			chats.clear();
+			Groups.clear();
+			Communities.clear();
+			Party.clear();
 			playing.clear();
 			FriendStreams.clear();
 			LanWorlds.clear();
+			missed = true;
 		}
 	}
 
@@ -624,10 +636,20 @@ public final class Social {
 				if (e.has("request") && e.get("request").isJsonObject()) toastAs(FriendToast.Kind.INVITE, str(e.getAsJsonObject("request"), "name"), Component.translatable("slashclient-hud.friends.invite").getString());
 			}
 			case "state" -> {
+				// lost and back again before this was read: the launcher's own word for it, not only how it is now
+				if (e.has("state") && e.get("state").isJsonObject() && e.getAsJsonObject("state").has("connected") && !bool(e.getAsJsonObject("state"), "connected")) missed = true;
 				refreshState();
 				if (signedIn) refreshFriends();
 				if (signedIn) Groups.refresh();
 				if (signedIn) Communities.refresh();
+				if (signedIn && missed && connected) {
+					missed = false;
+					forgetChats();
+					Groups.forgetChats();
+					Communities.forgetChats();
+					FriendPositions.refresh();
+					Party.refresh();
+				}
 			}
 			default -> {}
 		}

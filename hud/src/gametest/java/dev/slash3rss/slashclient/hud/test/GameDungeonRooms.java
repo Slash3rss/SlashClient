@@ -72,6 +72,11 @@ public class GameDungeonRooms implements FabricClientGameTest {
 			server.runCommand(String.format("summon zombie %d %d %d {NoAI:1b,PersistenceRequired:1b}", x0 + 7 * c + 6, y, z0 + 5 * c + 6));
 			server.runCommand(String.format("setblock %d %d %d chest", x0 + 6 * c + 3, y, z0 + 3));
 			context.waitTicks(140);
+			// a barrel looked at: a chest's window opens it, the player's own inventory (E) does not
+			String opened = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.DungeonRooms.opensForTest(mc, new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player))
+				+ " " + dev.slash3rss.slashclient.hud.skyup.DungeonRooms.opensForTest(mc, new net.minecraft.client.gui.screens.inventory.ContainerScreen(
+					net.minecraft.world.inventory.ChestMenu.threeRows(1000, mc.player.getInventory()), mc.player.getInventory(), net.minecraft.network.chat.Component.literal("Barrel"))));
+			if (!opened.equals("false true")) throw new AssertionError("Opened by the inventory, by a chest's window: " + opened);
 			// a mob with a player's model (an NPC's id, as servers' NPCs have) in the 1×1 room: a mob there, not a player
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.testing.MapSortTestHooks.fakePlayer("Npc", x0 + 5 * c + 6.5, y, z0 + 6.5, true));
 			context.waitTicks(20);

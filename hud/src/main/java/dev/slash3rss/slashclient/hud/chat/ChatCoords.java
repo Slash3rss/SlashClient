@@ -38,8 +38,10 @@ public final class ChatCoords {
 	private static final String NUM = "(-?\\d{1,8}(?:\\.\\d{1,3})?)";
 	/** "XYZ: 12.5 / 64 / -3" (the debug screen's way). */
 	private static final Pattern XYZ = Pattern.compile("(?i)(?<![\\w])xyz\\s*[:=]?\\s*" + NUM + "\\s*/\\s*" + NUM + "\\s*/\\s*" + NUM + "(?![\\w.])");
+	/** The gaps around "x", "y" and "z": possessive ("*+"), or a line with many spaces would be tried in every split of them and freeze the game. */
+	private static final String IS = "\\s*+(?:[:=]\\s*+)?+", NEXT = "\\s*+(?:[,;]\\s*+)?+";
 	/** "x: 1 y: 2 z: 3", "X 1 Z 3", "x=1, y=2, z=3". */
-	private static final Pattern LABELLED = Pattern.compile("(?i)(?<![\\w])x\\s*[:=]?\\s*" + NUM + "\\s*[,;]?\\s*(?:y\\s*[:=]?\\s*" + NUM + "\\s*[,;]?\\s*)?z\\s*[:=]?\\s*" + NUM + "(?![\\w.])");
+	private static final Pattern LABELLED = Pattern.compile("(?i)(?<![\\w])x" + IS + NUM + NEXT + "(?:y" + IS + NUM + NEXT + ")?z" + IS + NUM + "(?![\\w.])");
 	/** Three numbers in a row, apart by spaces or commas. */
 	private static final Pattern PLAIN = Pattern.compile("(?<![\\w.:/,$€£-])" + NUM + "(?:\\s*[,;]\\s*|\\s+)" + NUM + "(?:\\s*[,;]\\s*|\\s+)" + NUM + "(?![\\w.:/%$€£-])");
 	/**

@@ -315,6 +315,19 @@ public final class InventorySearch {
 		return box != null && box.isFocused();
 	}
 
+	/** Whether the player is writing in a field of this window (our search, an anvil's name, the recipe book's search): its letters are not our keys. */
+	public static boolean typing(net.minecraft.client.gui.screens.Screen screen) {
+		if (focused()) return true;
+		for (var child : screen.children()) {
+			if (child instanceof EditBox field && field.isFocused()) return true;
+			if (child instanceof net.minecraft.client.gui.screens.recipebook.RecipeBookComponent book && book.isVisible()) {
+				EditBox search = ((dev.slash3rss.slashclient.hud.mixin.RecipeBookAccessor) book).slashclient$searchBox();
+				if (search != null && search.isFocused()) return true;
+			}
+		}
+		return false;
+	}
+
 	/** The box double clicked; what is pinned now ("" for nothing). */
 	public static String doubleClickForTest() {
 		if (box != null) togglePin(box.getValue());
