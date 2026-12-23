@@ -5,6 +5,7 @@ import dev.slash3rss.slashclient.hud.servers.PartnerServers;
 import dev.slash3rss.slashclient.hud.servers.Reconnect;
 import dev.slash3rss.slashclient.hud.servers.ServerFriends;
 import dev.slash3rss.slashclient.hud.SlashHud;
+import dev.slash3rss.slashclient.hud.map.WaypointKeys;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import dev.slash3rss.slashclient.hud.social.LanScreen;
 import dev.slash3rss.slashclient.hud.social.LanWorlds;
@@ -168,6 +169,31 @@ public class GameServerFriends implements FabricClientGameTest {
 		context.takeScreenshot("server-friends-vanilla");
 	}
 
+	/** In a friend's world (a real connection): a LAN world for the game, its points and map kept by the friend, and "Join" again stays there. */
+	private void insideFriendWorld(ClientGameTestContext context) {
+		int port;
+		try (var free = new java.net.ServerSocket(0)) {
+			port = free.getLocalPort();
+		} catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
+		java.util.Properties properties = new java.util.Properties();
+		properties.setProperty("server-port", String.valueOf(port));
+		try (var server = context.worldBuilder().createServer(properties)) {
+			// as the launcher starts the game right into the world: only the address is known to the game's own join
+			context.runOnClient(mc -> LanWorlds.way("localhost:" + port, "ala", "Wyspa #Ali"));
+			try (var connection = server.connect()) {
+				context.waitTicks(20);
+				String in = context.computeOnClient(mc -> mc.getCurrentServer().isLan() + " " + WaypointKeys.baseKey(mc) + " " + WaypointKeys.terrainKey(mc) + " " + WaypointKeys.describe(WaypointKeys.baseKey(mc)));
+				if (!in.equals("true lan:ala/Wyspa  Ali lan:ala/Wyspa  Ali Wyspa  Ali · Ala")) throw new AssertionError("In a friend's world: " + in);
+				var level = context.computeOnClient(mc -> mc.level);
+				context.runOnClient(mc -> Social.joinLan("localhost:" + port, "ala", "Wyspa #Ali"));
+				context.waitTicks(20);
+				if (!context.computeOnClient(mc -> mc.level == level)) throw new AssertionError("Joining the world the player is in left it");
+			}
+		}
+	}
+
 	private void worlds(ClientGameTestContext context) {
 		String version = context.computeOnClient(mc -> net.minecraft.SharedConstants.getCurrentVersion().name());
 		context.runOnClient(mc -> {
@@ -205,10 +231,10 @@ public class GameServerFriends implements FabricClientGameTest {
 
 		// joined as a LAN world, or the game turns away a player without a Microsoft account; a server typed by hand is not one
 		ServerData before = context.computeOnClient(mc -> Reconnect.lastForTest());
-		context.runOnClient(mc -> Social.joinLanForTest("127.0.0.1:1", "Wyspa Ali"));
+		context.runOnClient(mc -> Social.joinLan("127.0.0.1:1", "ala", "Wyspa Ali"));
 		context.waitFor(mc -> Compat.screen(mc) instanceof DisconnectedScreen);
 		if (!context.computeOnClient(mc -> Reconnect.lastForTest().isLan())) throw new AssertionError("A friend's world is not joined as a LAN world");
-		context.runOnClient(mc -> Social.join("127.0.0.1:1"));
+		context.runOnClient(mc -> Social.join("127.0.0.1:2"));
 		context.waitFor(mc -> Compat.screen(mc) instanceof DisconnectedScreen && !Reconnect.lastForTest().isLan());
 		context.runOnClient(mc -> Reconnect.lastForTest(before));
 
@@ -256,6 +282,7 @@ public class GameServerFriends implements FabricClientGameTest {
 			context.takeScreenshot("lan-pause");
 			context.setScreen(() -> null);
 		}
+		insideFriendWorld(context);
 		context.runOnClient(mc -> LanWorlds.sampleForTest(List.of(), null, null, null));
 		open(context);
 		context.runOnClient(mc -> screen().searchForTest("Znajomi"));

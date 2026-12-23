@@ -584,7 +584,10 @@ public final class Social {
 				if (!myId.isEmpty() && myId.equals(str(e, "by")) && e.has("with")) bump(str(e, "with"), 0, 0);
 			}
 			// "Join" on a friend's invite in the launcher while this game runs
-			case "join" -> join(str(e, "server"));
+			case "join" -> {
+				if (e.has("lan") && e.get("lan").isJsonObject()) joinLan(str(e, "server"), str(e.getAsJsonObject("lan"), "host"), str(e.getAsJsonObject("lan"), "name"));
+				else join(str(e, "server"));
+			}
 			// someone in sight changed what they wear (in the launcher, on the website or in their game's menu)
 			case "cosmetics" -> dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.live(e);
 			case "emote" -> {
@@ -1121,17 +1124,13 @@ public final class Social {
 
 	/** Joins a friend's LAN world: the launcher opens a way there on this computer. */
 	public static void joinLan(String friendId) {
-		joinLan(friendId, "");
-	}
-
-	/** `name`: the world's, for the loading screen ("" when not known). */
-	static void joinLan(String friendId, String name) {
+		String name = LanWorlds.nameOf(friendId);
 		JsonObject body = new JsonObject();
 		body.addProperty("host", friendId);
 		Thread.ofVirtual().start(() -> {
 			try {
 				JsonObject res = request("POST", "/lan/join", body, 10);
-				join("127.0.0.1:" + res.get("port").getAsInt(), name, true);
+				joinLan("127.0.0.1:" + res.get("port").getAsInt(), friendId, name);
 			} catch (Exception e) {
 				toast(Component.translatable("slashclient-hud.lan.failed").getString(), errorText(e), "info");
 			}
@@ -1203,22 +1202,29 @@ public final class Social {
 
 	/** Leaves the world or server this game is in and joins `address`, as the server list would. */
 	public static void join(String address) {
-		join(address, "", false);
+		join(address, "");
 	}
 
-	/** `lan`: a world open to LAN. The game lets a player without a Microsoft account into those, as it does from its own list of LAN worlds. */
-	private static void join(String address, String name, boolean lan) {
+	/** A friend's world, where the launcher has just opened a way into it. */
+	public static void joinLan(String address, String host, String name) {
+		LanWorlds.way(address, host, name);
+		join(address, name);
+	}
+
+	private static void join(String address, String name) {
 		if (address == null || !address.matches("[\\w.-]{1,253}(:\\d{1,5})?")) return;
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			if (address.equalsIgnoreCase(currentServer())) return;
+			// already there (a friend's world too, which currentServer() leaves out)
+			var now = mc.getCurrentServer();
+			if (now != null && !mc.isLocalServer() && address.equalsIgnoreCase(now.ip)) return;
 			if (mc.level != null) dev.slash3rss.slashclient.hud.Compat.leaveWorld(mc, Component.translatable("slashclient-hud.invite.leaving"));
 			var parent = new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(new net.minecraft.client.gui.screens.TitleScreen());
 			String shown = name.isEmpty() ? address : name;
 			//#if MC >= 1.20.2
-			var data = new net.minecraft.client.multiplayer.ServerData(shown, address, lan ? net.minecraft.client.multiplayer.ServerData.Type.LAN : net.minecraft.client.multiplayer.ServerData.Type.OTHER);
+			var data = new net.minecraft.client.multiplayer.ServerData(shown, address, net.minecraft.client.multiplayer.ServerData.Type.OTHER);
 			//#else
-			//$ var data = new net.minecraft.client.multiplayer.ServerData(shown, address, lan);
+			//$ var data = new net.minecraft.client.multiplayer.ServerData(shown, address, false);
 			//#endif
 			//#if MC >= 1.20.5
 			net.minecraft.client.gui.screens.ConnectScreen.startConnecting(parent, mc, net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address), data, false, null);
@@ -1226,11 +1232,6 @@ public final class Social {
 			//$ net.minecraft.client.gui.screens.ConnectScreen.startConnecting(parent, mc, net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address), data, false);
 			//#endif
 		});
-	}
-
-	/** For the test: joins a friend's world as if the launcher had just opened the way to it at `address`. */
-	public static void joinLanForTest(String address, String name) {
-		join(address, name, true);
 	}
 
 	/** An account in the launcher (no tokens: those come only for the one picked). */

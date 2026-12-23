@@ -169,7 +169,7 @@ public final class SharedWaypoints {
 	public static void accept(Received r) {
 		Minecraft mc = Minecraft.getInstance();
 		// a server's point into that server's list (written one way, so any spelling of it), in its mode when it has one
-		String key = WaypointKeys.isServer(normalize(r.world)) || mc.level == null ? keyFor(r.world, r.mode) : Waypoints.worldKey(mc);
+		String key = WaypointKeys.isServer(normalize(r.world)) || r.world.startsWith(WaypointKeys.FRIEND) || mc.level == null ? keyFor(r.world, r.mode) : Waypoints.worldKey(mc);
 		Waypoints.addShared(key, r.name, r.x, r.y, r.z, Waypoints.dimensionKey(r.dimension), r.from);
 		dismiss(r);
 	}

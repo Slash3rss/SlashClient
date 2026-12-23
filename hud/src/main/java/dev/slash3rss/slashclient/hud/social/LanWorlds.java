@@ -5,9 +5,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.SlashHud;
+import dev.slash3rss.slashclient.hud.map.WaypointKeys;
 import dev.slash3rss.slashclient.hud.ui.Ui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -48,6 +50,40 @@ public final class LanWorlds {
 	/** What the server says; null before it did, or when it has no such rules (older). */
 	private static volatile Rules rules;
 	private static final Map<String, Ask> asks = java.util.Collections.synchronizedMap(new LinkedHashMap<>());
+
+	/** This computer's address into a friend's world (the launcher's port, another one each day) → whose world it is and its name. */
+	private static final Map<String, String> ways = new ConcurrentHashMap<>();
+	static {
+		// the game was started right into a friend's world: "127.0.0.1:51234/<account>/<name>"
+		String[] way = System.getProperty("slashclient.lan", "").split("/", 3);
+		if (way.length == 3) way(way[0], way[1], java.net.URLDecoder.decode(way[2], java.nio.charset.StandardCharsets.UTF_8));
+	}
+
+	/** The launcher opened a way into `host`'s world at `address`. */
+	public static void way(String address, String host, String name) {
+		ways.put(address, host + "/" + name.replace(WaypointKeys.MODE, ' ').trim());
+	}
+
+	/** "<account>/<world's name>" when the address leads into a friend's world (null: an ordinary server). */
+	public static String at(String address) {
+		return address == null ? null : ways.get(address);
+	}
+
+	/** Every way into a server passes here: a friend's world is a LAN world for the game, which lets players without a Microsoft account into those. */
+	public static ServerData asLan(ServerData data) {
+		if (data == null || data.isLan() || at(data.ip) == null) return data;
+		//#if MC >= 1.20.2
+		return new ServerData(data.name, data.ip, ServerData.Type.LAN);
+		//#else
+		//$ return new ServerData(data.name, data.ip, true);
+		//#endif
+	}
+
+	/** The name of the friend's open world, "" when not known. */
+	static String nameOf(String id) {
+		World w = own != null && own.id().equals(id) ? own : worlds.get(id);
+		return w == null ? "" : w.name();
+	}
 
 	static String gameVersion() {
 		return net.minecraft.SharedConstants.getCurrentVersion().name();
@@ -102,7 +138,7 @@ public final class LanWorlds {
 	}
 
 	public static void join(World w) {
-		if (w.joinable()) Social.joinLan(w.id(), w.name());
+		if (w.joinable()) Social.joinLan(w.id());
 	}
 
 	// ---------- who may join ----------

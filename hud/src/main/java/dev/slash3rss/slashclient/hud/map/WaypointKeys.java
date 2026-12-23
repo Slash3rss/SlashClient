@@ -17,6 +17,8 @@ import java.util.Locale;
 import java.util.Map;
 import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.players.TabStatus;
+import dev.slash3rss.slashclient.hud.social.LanWorlds;
+import dev.slash3rss.slashclient.hud.social.Social;
 
 /**
  * Which list of waypoints belongs to the place the player is in (and which explored map, and which
@@ -32,6 +34,9 @@ import dev.slash3rss.slashclient.hud.players.TabStatus;
  * "world:<name>") move to the folder the first time the world is opened, when no other world has
  * that name; otherwise they wait for the move by hand.
  *
+ * A friend's world joined through SlashClient is the friend's account and the world's name
+ * ("lan:<account>/<name>"): its address is a port of this computer, another one each day.
+ *
  * A server network (one address, many modes behind a proxy) adds the mode to the key when the tab
  * list says it (the server's status rules, TabStatus.mode: SkyUp's "AnyBlock · S3 (Wyspy)"), as
  * "server:skyup.pl#anyblock · s3 (wyspy)". New points then belong to the mode the player is in;
@@ -41,7 +46,7 @@ import dev.slash3rss.slashclient.hud.players.TabStatus;
 public final class WaypointKeys {
 	private WaypointKeys() {}
 
-	public static final String SERVER = "server:", SAVE = "save:", OLD_WORLD = "world:";
+	public static final String SERVER = "server:", SAVE = "save:", FRIEND = "lan:", OLD_WORLD = "world:";
 	/** Between a server's key and its mode. */
 	public static final char MODE = '#';
 
@@ -166,7 +171,8 @@ public final class WaypointKeys {
 
 	/** The place without a mode: "server:skyup.pl", "save:<folder>" or "unknown". */
 	public static String baseKey(Minecraft mc) {
-		String a = address(mc);
+		String a = address(mc), friend = LanWorlds.at(a);
+		if (friend != null) return FRIEND + friend;
 		if (a != null) {
 			if (!a.equals(cachedAddress)) {
 				cachedAddress = a;
@@ -220,7 +226,7 @@ public final class WaypointKeys {
 	/** The key a point shared with friends carries: the server (written the one way) or the world's name, as older SlashClients read it. */
 	public static String sharedWorld(Minecraft mc) {
 		String a = address(mc);
-		if (a != null) return serverKey(a);
+		if (a != null) return baseKey(mc);
 		MinecraftServer server = mc.getSingleplayerServer();
 		return server == null ? "unknown" : OLD_WORLD + server.getWorldData().getLevelName();
 	}
@@ -409,7 +415,12 @@ public final class WaypointKeys {
 		String base = base(key), m = key.length() > base.length() ? key.substring(base.length() + 1) : null;
 		String place;
 		if (base.startsWith(SERVER)) place = base.substring(SERVER.length());
-		else if (base.startsWith(SAVE)) {
+		else if (base.startsWith(FRIEND)) {
+			String[] world = base.substring(FRIEND.length()).split("/", 2);
+			Social.Friend f = Social.friend(world[0]);
+			String name = world.length > 1 ? world[1] : "";
+			place = f == null || name.isEmpty() ? (f == null ? name : f.name()) : name + " · " + f.name();
+		} else if (base.startsWith(SAVE)) {
 			String name = settings().names.get(base);
 			place = name != null ? name : base.substring(SAVE.length());
 		} else if (base.startsWith(OLD_WORLD)) place = base.substring(OLD_WORLD.length());
