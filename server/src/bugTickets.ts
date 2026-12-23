@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
     const done = () => {
       clearTimeout(timer);
       waiting.delete(done);
-      req.off('close', done);
+      req.socket.off('close', done);
       resolve();
     };
     const timer = setTimeout(done, ms);

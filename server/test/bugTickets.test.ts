@@ -180,6 +180,17 @@ describe('a report\'s ticket on Discord', () => {
     const { work } = (await waiting).body;
     assert.ok(Date.now() - started < 5000);
     assert.equal(work[0].bug, bug.id);
+    // asked again and again over one connection: nothing stays behind on it
+    const sockets = new Set<import('node:net').Socket>();
+    const note = (req: import('node:http').IncomingMessage) => sockets.add(req.socket);
+    app.server.on('request', note);
+    await done(work[0].id, { channel: next() });
+    for (let i = 0; i < 4; i++) await bot('GET', '?wait=0.05');
+    app.server.off('request', note);
+    const before = [...sockets].map((s) => s.listenerCount('close'));
+    for (let i = 0; i < 4; i++) await bot('GET', '?wait=0.05');
+    assert.deepEqual([...sockets].map((s) => s.listenerCount('close')), before);
+    app.db.sql.prepare("UPDATE bugs SET channel = '' WHERE id = ?").run(bug.id);
     await call('PATCH', `/v1/bugs/${bug.id}`, me.token, { status: 'closed' });
     assert.deepEqual((await bot('GET', '')).body.work, [], 'closed before it had a ticket');
 
