@@ -69,6 +69,8 @@ export function createBotLog({ sql, settings, admin, body, fail, audit }: BotLog
         tag: text(b.tag, 60), servers: count(b.servers), members: count(b.members),
         ping: count(b.ping), startedAt: count(b.startedAt), about: text(b.about, 600), problem: text(b.problem, 300),
         emojis: (Array.isArray(b.emojis) ? b.emojis : []).filter((e): e is string => typeof e === 'string' && /^\w{1,32}$/.test(e)).slice(0, 200),
+        // their pictures at Discord, for the panel's buttons (an older bot does not say)
+        emojiIds: Object.fromEntries(Object.entries(b.emojiIds && typeof b.emojiIds === 'object' ? b.emojiIds : {}).filter(([n, id]) => /^\w{1,32}$/.test(n) && /^\d{15,20}$/.test(String(id))).slice(0, 200)),
       };
       const answer = { presence: settings.str('bot.presence'), status: settings.str('bot.status'), about: settings.str('bot.about'), restart };
       restart = false;

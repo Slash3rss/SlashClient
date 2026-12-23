@@ -16,7 +16,7 @@ const ABOUT_MAX = 400, EMOJI_LENGTH = 25;
 
 /** The bot's settings: the look of its profile and what it does. */
 function form(res) {
-  const s = res.settings, names = res.info?.emojis ?? [];
+  const s = res.settings, names = res.info?.emojis ?? [], ids = res.info?.emojiIds ?? {};
   const presence = el('select', {}, ...PRESENCE.map(([value, textContent]) => el('option', { value, textContent, selected: value === s.presence })));
   const status = el('input', { type: 'text', value: s.status, maxLength: 128 });
   // nothing saved here yet: what the bot has now
@@ -49,7 +49,8 @@ function form(res) {
     el('div', { class: 'row two' }, field('Status (tekst pod nickiem)', status), field('Kropka przy bocie', presence)),
     field('O mnie', about, left),
     names.length ? el('details', {}, el('summary', { textContent: 'Wstaw emoji bota' }),
-      el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:8px' }, ...names.map((n) => el('button', { type: 'button', class: 'small', textContent: `{${n}}`, onclick: () => put(n) })))) : '',
+      el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:8px' }, ...names.map((n) => el('button', { type: 'button', class: 'small', title: `{${n}}`, ariaLabel: n, style: 'padding:0 10px', onclick: () => put(n) },
+        ids[n] ? el('img', { src: `https://cdn.discordapp.com/emojis/${ids[n]}.webp?size=48`, alt: '', width: 22, height: 22, loading: 'lazy', referrerPolicy: 'no-referrer' }) : `{${n}}`)))) : '',
     opt('Tickety na Discordzie ze zgłoszeń ze strony', tickets), opt('Zgłoszenia z Discorda na stronie (formularz „Zgłoś błąd”)', fromDiscord), opt('Role na Discordzie za rangi', roles),
     el('div', { class: 'row' }, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-check'), 'Zapisz')));
 }
