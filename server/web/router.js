@@ -8,7 +8,7 @@
 
 import { restoreNav } from './navState.js';
 
-const PAGE = /^\/(|en|konto|account|admin|zgloszenia(\/\d+)?|bugs(\/\d+)?|logi\/[A-Za-z0-9]{10}|logs\/[A-Za-z0-9]{10}|wsparcie(\/(dziekujemy|anulowano|regulamin))?|support(\/(thanks|cancelled|terms))?|regulamin|terms|polityka-prywatnosci|privacy|zmiany|changelog)\/?$/;
+const PAGE = /^\/(|en|konto|account|admin|zgloszenia(\/\d+)?|bugs(\/\d+)?|logi\/[A-Za-z0-9]{10}|logs\/[A-Za-z0-9]{10}|rozmowa\/[\w-]{22}|wsparcie(\/(dziekujemy|anulowano|regulamin))?|support(\/(thanks|cancelled|terms))?|regulamin|terms|polityka-prywatnosci|privacy|zmiany|changelog)\/?$/;
 const ROUTER = new URL(import.meta.url).pathname;
 
 const native = {

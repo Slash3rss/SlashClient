@@ -14,6 +14,7 @@ import { createAccountAdmin, HANDLE } from './adminAccount.ts';
 import { partnerRoutes } from './partners.ts';
 import { createStatusRules } from './statusRules.ts';
 import { createBotLog } from './botLog.ts';
+import { createTicketTranscripts } from './ticketTranscripts.ts';
 import { createBugTickets } from './bugTickets.ts';
 import { trackerRoutes } from './tracker.ts';
 import { benchmarkShareRoutes } from './benchmarkShares.ts';
@@ -1056,6 +1057,7 @@ export function createApp(cfg: Config) {
     return rank && { name: rank.name, nameEn: rank.nameEn, color: rank.color, icon: rank.icon };
   };
   const bugTickets = createBugTickets({ db, settings, publicUrl: cfg.publicUrl, body, isTeam, topRank, replied: bugReplied, fail: refuse, botAuth: botLog.auth });
+  const transcripts = createTicketTranscripts({ db, settings, publicUrl: cfg.publicUrl, body, isTeam, topRank, fail: refuse, botAuth: botLog.auth, authed });
   const tracker = trackerRoutes({
     db, authed, isAdmin, isTeam, topRank, tickets: bugTickets, replied: bugReplied, openPerPlayer: () => settings.num('bugs.openPerPlayer'), body, clientIp, limit: limitReports, limitViews: limiter('logs.viewsPerMinute'), dir: path.join(path.dirname(cfg.dbFile), 'logs'),
     logDays: () => settings.num('logs.days'), maxLog: () => settings.num('logs.maxBytes'), maxAnonymousLog: () => settings.num('logs.maxAnonymousBytes'),
@@ -1483,6 +1485,7 @@ export function createApp(cfg: Config) {
       await images.removeOf(id);
       await shares.removeOwner(id);
       await tracker.removeOwner(id);
+      transcripts.removeOwner(id);
       // screenshots, clips and cloud profiles lost their rows with the account: their files go with the sweep
       await media.cleanup();
       await cloud.cleanup();
@@ -2199,6 +2202,7 @@ export function createApp(cfg: Config) {
     }),
     ...tracker.routes,
     ...bugTickets.routes,
+    ...transcripts.routes,
     ...botLog.routes,
     ...benchmarks.routes,
     ...shares.routes,
@@ -3237,6 +3241,11 @@ export function createApp(cfg: Config) {
       console.error('dziennik administracyjny:', (err as Error).message);
     }
     void tracker.cleanup().catch((err) => console.error('logi:', (err as Error).message));
+    try {
+      transcripts.cleanup();
+    } catch (err) {
+      console.error('rozmowy z ticketów:', (err as Error).message);
+    }
     try {
       benchmarks.cleanup();
     } catch (err) {

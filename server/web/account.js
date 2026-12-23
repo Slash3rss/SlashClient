@@ -247,7 +247,7 @@ async function login(fn) {
     back = sessionStorage.getItem('slashclient.back');
     sessionStorage.removeItem('slashclient.back');
   } catch {}
-  if (/^\/(zgloszenia|bugs)([/?]|$)/.test(back ?? '')) return void go(back);
+  if (/^\/(zgloszenia|bugs|rozmowa)([/?]|$)/.test(back ?? '')) return void go(back);
   await refresh();
   toast(L(`Witaj, ${me?.name ?? user.name}!`, `Welcome, ${me?.name ?? user.name}!`));
 }

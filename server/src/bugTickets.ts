@@ -29,6 +29,9 @@ export const BUG_TICKET_DEFS: SettingDef[] = ([
   { key: 'bugs.openPerPlayer', label: 'Otwarte zgłoszenia na gracza', labelEn: 'Open reports per player',
     description: 'Ile niezamkniętych zgłoszeń może mieć jeden gracz (każde to osobny kanał na Discordzie).',
     descriptionEn: 'How many reports one player may have open (each is a channel of its own on Discord).', type: 'int', default: 5, min: 1, max: 50 },
+  { key: 'bugs.transcriptDays', label: 'Przechowywanie rozmów z ticketów (/rozmowa)', labelEn: 'Ticket talks kept (/rozmowa)',
+    description: 'Ile dni działa link do zapisu rozmowy, który gracz dostaje po zamknięciu ticketu na Discordzie. Rozmowę widzi tylko on (po zalogowaniu) i zespół.',
+    descriptionEn: 'How many days the link to the talk works that a player gets when their Discord ticket closes. Only they (signed in) and the team can see it.', type: 'duration', default: 30, min: 1, max: 365, unit: 'dni' },
 ] as Omit<SettingDef, 'category'>[]).map((d) => ({ ...d, category: 'bugs' }));
 
 export const isActive = (status: string) => status === 'open' || status === 'confirmed';

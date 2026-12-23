@@ -28,7 +28,7 @@ let snowflake = 1_300_000_000_000_000_000n;
 const next = () => String(++snowflake);
 
 before(async () => {
-  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'https://slashclient.pl', allowDevLogin: true, oauth: {}, adminHandles: ['Szef'], storage: { secretKey: 'a'.repeat(64) } });
+  app = createApp({ dbFile: path.join(dir, 'test.db'), publicUrl: 'https://slashclient.pl', allowDevLogin: true, oauth: {}, adminHandles: ['Szef'], webDir: path.join(import.meta.dirname, '../web'), storage: { secretKey: 'a'.repeat(64) } });
   app.settings.set({ 'security.reportsPerMinute': 1000, 'discordRoles.botToken': TOKEN }, 'test');
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -150,6 +150,43 @@ describe('a report\'s ticket on Discord', () => {
     await bot('GET', '');
     assert.equal((await call('GET', `/v1/bugs/${made.bug}`, me.token)).body.bug.authorHandle, 'Zdiscorda');
     assert.equal((await send()).body.linked, true);
+    app.db.sql.exec('DELETE FROM bug_outbox');
+  });
+
+  it('keeps the talk of a closed ticket for its player and the team only, for its time', async () => {
+    const key = botKey(TOKEN), boss = await login('Szef'), owner = await login('Rozmowca');
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', '444444444444444444', ?)").run(owner.user.id);
+    assert.equal((await call('POST', '/v1/bot/transcripts', boss.token, {})).status, 401);
+    const made = (await call('POST', '/v1/bot/transcripts', key, { name: 'inne-rozmowca', owner: '444444444444444444' })).body;
+    assert.match(made.url, /^https:\/\/slashclient\.pl\/rozmowa\/[\w-]{22}$/);
+    assert.equal((await call('POST', `/v1/bot/transcripts/${made.id}`, boss.token, { messages: [] })).status, 401);
+    await call('POST', `/v1/bot/transcripts/${made.id}`, key, { messages: [{ at: 1, name: 'Bot', bot: true, body: 'Opisz problem' }, { at: 2, name: 'gracz', author: '444444444444444444', body: 'Hej' }] });
+    await call('POST', `/v1/bot/transcripts/${made.id}`, key, { messages: [{ at: 3, name: 'Szef', site: true, body: 'Cześć' }] });
+    // the address alone opens nothing
+    const stranger = await login('Podgladacz');
+    assert.equal((await call('GET', `/v1/transcripts/${made.id}`)).status, 401);
+    assert.equal((await call('GET', `/v1/transcripts/${made.id}`, stranger.token)).status, 403);
+    assert.equal((await call('GET', `/v1/transcripts/${made.id}`, boss.token)).status, 200);
+    const talk = (await call('GET', `/v1/transcripts/${made.id}`, owner.token)).body;
+    assert.deepEqual(talk.messages.map((m: any) => [m.name, m.bot, m.staff, m.body]), [['Bot', true, false, 'Opisz problem'], ['gracz', false, false, 'Hej'], ['Szef', false, true, 'Cześć']]);
+    assert.ok(!JSON.stringify(talk).includes('444444444444444444'), 'no Discord ids on the page');
+    assert.equal(made.linked, true);
+    // someone without an account sees it once that Discord is linked
+    const later = (await call('POST', '/v1/bot/transcripts', key, { name: 'inne-pozniej', owner: '555555555555555555' })).body;
+    assert.equal(later.linked, false);
+    assert.equal((await call('GET', `/v1/transcripts/${later.id}`, stranger.token)).status, 403);
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', '555555555555555555', ?)").run(stranger.user.id);
+    assert.equal((await call('GET', `/v1/transcripts/${later.id}`, stranger.token)).status, 200);
+    const page = await fetch(`${base}/rozmowa/${made.id}`);
+    assert.match(await page.text(), /noindex[^]*transcript\.js/);
+    // a report: the report itself, nothing copied
+    const { bug } = (await call('POST', '/v1/bugs', owner.token, report)).body;
+    assert.deepEqual((await call('POST', '/v1/bot/transcripts', key, { name: 'zgloszenie', bug: bug.id })).body, { url: `https://slashclient.pl/zgloszenia/${bug.id}`, linked: true });
+    // its time is up
+    app.db.sql.prepare('UPDATE ticket_transcripts SET created_at = ? WHERE id = ?').run(Date.now() - 31 * 86_400_000, made.id);
+    assert.equal((await call('GET', `/v1/transcripts/${made.id}`, owner.token)).status, 404);
+    await call('DELETE', `/v1/bugs/${bug.id}`, owner.token);
+    app.db.sql.exec("DELETE FROM identities WHERE subject IN ('444444444444444444', '555555555555555555')");
     app.db.sql.exec('DELETE FROM bug_outbox');
   });
 

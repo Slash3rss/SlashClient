@@ -6,6 +6,7 @@ Disallow: /konto
 Disallow: /account
 Disallow: /logi/
 Disallow: /logs/
+Disallow: /rozmowa/
 Disallow: /v1/
 # the face on a public profile (its preview picture); profiles say themselves whether they may be listed (meta robots)
 Allow: /v1/profiles/*/head
