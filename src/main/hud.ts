@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { readModMeta } from './modcheck';
+import { readModMeta, satisfies } from './modcheck';
 import { cachedModFile } from './modrinth';
+import { hudRuns, QUILT_AS_FABRIC } from '../shared/hudLoaders';
 
 /**
  * SlashClient HUD: our own Fabric mod (folder hud/), shipped inside the launcher as
  * dist/hud/slashclient-hud-<game version>.jar. It is not put into the player's mods/:
  * the launcher keeps it (and Fabric API, when the profile has none) in its own folder
- * and hands both to Fabric at start with -Dfabric.addMods. Vanilla profiles get a hidden
+ * and hands both to Fabric at start with -Dfabric.addMods (Quilt: -Dloader.addMods). Vanilla profiles get a hidden
  * Fabric Loader for it (see prepareProfileHud in main.ts).
  */
 
@@ -20,11 +21,11 @@ export async function hudVersions(dir: string): Promise<string[]> {
   return files.map((f) => /^slashclient-hud-(.+)\.jar$/.exec(f)?.[1]).filter((v): v is string => !!v);
 }
 
-export interface HudOptions { enabled: boolean; loader: string; gameVersion: string }
+export interface HudOptions { enabled: boolean; loader: string; loaderVersion?: string; gameVersion: string }
 
 /** The bundled jar for this profile, or undefined when the HUD should not run there. */
 export async function hudJarFor(bundleDir: string, opts: HudOptions): Promise<string | undefined> {
-  if (!opts.enabled || opts.loader !== 'fabric') return undefined;
+  if (!opts.enabled || opts.loader === 'vanilla' || !hudRuns(opts.loader, opts.gameVersion, opts.loaderVersion ?? '', [opts.gameVersion])) return undefined;
   const jar = path.join(bundleDir, `slashclient-hud-${opts.gameVersion}.jar`);
   return (await fs.access(jar).then(() => true, () => false)) ? jar : undefined;
 }
@@ -90,9 +91,15 @@ export async function writeLauncherInfo(gameDir: string, socialUrl: string, seas
   await fs.writeFile(path.join(dir, 'slashclient-launcher.json'), JSON.stringify({ socialUrl, ...(seasonal ? {} : { seasonal: false }) }, null, 2));
 }
 
-/** The -Dfabric.addMods argument for these jars (none when the list is empty). */
-export function addModsArgs(jars: string[]): string[] {
-  return jars.length ? [`-Dfabric.addMods=${jars.join(path.delimiter)}`] : [];
+/** Whether Quilt starts with this mod: a new Fabric API may ask for a newer Fabric Loader than Quilt passes for, and the game would stop at Quilt's error window. */
+export function fitsQuilt(jar: Buffer): boolean {
+  const loader = readModMeta(jar, '')?.depends.find((d) => d.id === 'fabricloader');
+  return !loader || satisfies(QUILT_AS_FABRIC, loader) !== false;
+}
+
+/** The argument that adds these jars to the game (none when the list is empty); Quilt has its own name for it. */
+export function addModsArgs(jars: string[], loader = 'fabric'): string[] {
+  return jars.length ? [`-D${loader === 'quilt' ? 'loader' : 'fabric'}.addMods=${jars.join(path.delimiter)}`] : [];
 }
 
 /**
@@ -114,7 +121,9 @@ export async function prepareHud(
     if (opts.socialUrl) await writeLauncherInfo(gameDir, opts.socialUrl, opts.seasonal !== false);
     if (opts.ignoreProfileMods || !(await hasFabricApi(gameDir))) {
       onStage?.();
-      jars.push(await cachedModFile('fabric-api', opts.gameVersion, 'fabric', path.join(opts.cacheDir, 'fabric-api', opts.gameVersion)));
+      const api = await cachedModFile('fabric-api', opts.gameVersion, 'fabric', path.join(opts.cacheDir, 'fabric-api', opts.gameVersion));
+      if (opts.loader === 'quilt' && !fitsQuilt(await fs.readFile(api))) throw new Error(`${path.basename(api)} needs a newer Fabric Loader than Quilt passes for`);
+      jars.push(api);
     }
     return jars;
   } catch (err) {

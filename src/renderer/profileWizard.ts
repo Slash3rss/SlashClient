@@ -1,5 +1,6 @@
 import { locale, t } from '../shared/i18n';
 import { newestRelease, wizardVersions } from '../shared/firstRun';
+import { hudVersionsFor } from '../shared/hudLoaders';
 import { PERF_PRESETS, partOn, suggestedPreset, type PerfPreset } from '../shared/perfPresets';
 import { recommendedMemoryMb } from '../main/jvm';
 import type { SlashApi } from '../main/preload';
@@ -72,7 +73,8 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
   };
 
   const fabricLike = () => choice.loader === 'fabric' || choice.loader === 'quilt';
-  const hudVersions = () => new Set(deps.store().hudVersions ?? []);
+  // which versions have the HUD in the picked kind of game (vanilla here is the plain game: marked as with Fabric)
+  const hudVersions = () => new Set(hudVersionsFor(choice.loader === 'quilt' ? 'quilt' : 'fabric', deps.store().hudVersions ?? []));
   const versionLabel = (id: string) => (id === 'latest-release' ? t('Najnowsze wydanie') : id);
   const loaderName = (l: Loader) => ({ fabric: 'Fabric', vanilla: 'Minecraft', quilt: 'Quilt', neoforge: 'NeoForge', forge: 'Forge' })[l];
   // a preset with its mods part brings the performance mods too
@@ -186,7 +188,7 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
     const all = control<HTMLInputElement>('input', { type: 'checkbox', checked: allVersions });
     all.addEventListener('change', () => { allVersions = all.checked; render(); });
     const hint = el('small', { className: 'muted' });
-    if (choice.loader === 'fabric' && choice.versionId) {
+    if (fabricLike() && choice.versionId) {
       hint.textContent = hud.has(choice.versionId)
         ? t('SlashClient HUD działa w tej wersji: FPS, CPS, pancerz, klawisze i więcej.')
         : t('SlashClient HUD nie jest jeszcze dostępny dla {0}. Wersje z HUD: {1}.', choice.versionId, [...hud].join(', ') || '—');
@@ -292,7 +294,7 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
     btn.replaceChildren(el('span', { className: 'spinner' }), ' ', t('Tworzę profil…'));
     try {
       const base = (await api.newProfile()) as Profile;
-      const fabric = choice.loader === 'fabric';
+      const fabric = fabricLike();
       const profile: Profile = {
         ...base, name: choice.name.trim() || defaultName(), versionId: choice.versionId || 'latest-release', loader: choice.loader, loaderVersion: '',
         hud: fabric, memoryMb: choice.memoryMb || recommended(), perfPreset: choice.preset, perfOff: [],

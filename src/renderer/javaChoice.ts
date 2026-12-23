@@ -70,10 +70,10 @@ export function initJavaChoice(d: JavaChoiceDeps) {
     else if (comparing) note = comparing === p.id ? t('Trwa porównanie…') : t('Trwa porównanie w innym profilu.');
     else if (!current) note = t('Porównanie działa z Javą pobieraną przez launcher (bez własnej ścieżki).');
     else if (!chosen || chosen === current) note = t('Wybierz wyżej inną Javę, żeby porównać ją z obecną ({0}).', name(current));
-    else if (p.hud === false || !['vanilla', 'fabric'].includes(p.loader)) note = t('Scena testowa działa z modem SlashClient: w profilu Fabric lub vanilla z włączonym HUD.');
+    else if (p.hud === false || !['vanilla', 'fabric', 'quilt'].includes(p.loader)) note = t('Scena testowa działa z modem SlashClient: w profilu Fabric, Quilt lub vanilla z włączonym HUD.');
     else note = t('Dwa przeloty sceny testowej, około 2 × 1,5 minuty: {0}, potem {1}. Gra zamknie się sama po każdym.', name(current), name(chosen));
     $('#java-compare-note').textContent = note;
-    button.disabled = !!comparing || !p || !current || !chosen || chosen === current || p.hud === false || !['vanilla', 'fabric'].includes(p.loader);
+    button.disabled = !!comparing || !p || !current || !chosen || chosen === current || p.hud === false || !['vanilla', 'fabric', 'quilt'].includes(p.loader);
   }
 
   function renderComparison(c: Comparison | undefined) {

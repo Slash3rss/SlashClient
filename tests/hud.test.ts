@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { addModsArgs, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
+import { addModsArgs, fitsQuilt, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
 import { decodeHud, encodeHud, exportHud, importHud } from '../src/main/hudShare';
+import { hudRuns, hudVersionsFor, quiltTooOld } from '../src/shared/hudLoaders';
 import { setLang } from '../src/shared/i18n';
 
 setLang('pl');
@@ -79,11 +80,45 @@ describe('SlashClient HUD', () => {
     await fs.rm(root, { recursive: true });
   });
 
+  it('goes to Quilt too, under its own argument', async () => {
+    const { root, bundle, game, mods } = await setup();
+    // Quilted Fabric API stands in for Fabric API
+    const qfapi = new AdmZip();
+    qfapi.addFile('quilt.mod.json', Buffer.from(JSON.stringify({ schema_version: 1, quilt_loader: { id: 'quilted_fabric_api', version: '7.7.0', provides: ['fabric-api'] } })));
+    await fs.writeFile(path.join(mods, 'qfapi.jar'), qfapi.toBuffer());
+    const jars = await prepareHud(bundle, game, { enabled: true, loader: 'quilt', loaderVersion: '0.30.2', gameVersion: '26.3', cacheDir: path.join(root, 'cache') });
+    assert.equal(jars.length, 1);
+    // Quilt does not read -Dfabric.addMods
+    assert.deepEqual(addModsArgs(jars, 'quilt'), [`-Dloader.addMods=${jars[0]}`]);
+    await fs.rm(root, { recursive: true });
+  });
+
+  it('knows which Quilt can run it', () => {
+    assert.deepEqual(['', '0.30.2', '0.31.0-beta.9', '1.0.0'].filter(quiltTooOld), []);
+    assert.deepEqual(['0.29.2', '0.30.1', '0.30.2-beta.1'].filter((v) => !quiltTooOld(v)), []);
+    const all = ['1.20.1', '26.3', '26.4', '26.4.1'];
+    assert.deepEqual(hudVersionsFor('quilt', all), ['1.20.1', '26.3']);
+    assert.deepEqual(hudVersionsFor('fabric', all), all);
+    assert.deepEqual(hudVersionsFor('forge', all), []);
+    // the loader version matters only on Quilt
+    assert.equal(hudRuns('fabric', '26.4', '0.16.0', all), true);
+    assert.equal(hudRuns('quilt', '26.3', '0.30.1', all), false);
+    // a Fabric API asking for a newer Fabric Loader than Quilt passes for would stop the game
+    const api = (range: string) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id: 'fabric-api', version: '1.0.0', depends: { fabricloader: range } })));
+      return zip.toBuffer();
+    };
+    assert.equal(fitsQuilt(api('>=0.19.3')), true);
+    assert.equal(fitsQuilt(api('>=0.20.0')), false);
+  });
+
   it('stays out when switched off, on other loaders and on versions it does not support', async () => {
     for (const opts of [
       { enabled: false, loader: 'fabric', gameVersion: '26.3' },
       { enabled: true, loader: 'neoforge', gameVersion: '26.3' },
       { enabled: true, loader: 'fabric', gameVersion: '1.21.4' },
+      { enabled: true, loader: 'quilt', loaderVersion: '0.30.1', gameVersion: '26.3' },
     ]) {
       const { root, bundle, game, mods } = await setup();
       await fs.writeFile(path.join(mods, 'slashclient-hud-26.3.jar'), 'x');

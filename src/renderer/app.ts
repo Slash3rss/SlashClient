@@ -49,6 +49,7 @@ import { askDependants, depsDetails, modsCount, pickOrphans } from './modDepsUi'
 import { showContextMenu } from './contextMenu';
 import { brokenBy, orphansAfter, planChange, type ModNode } from '../shared/modDeps';
 import { selectAllVisible, selectRange, visibleSelection } from '../shared/selection';
+import { hudVersionsFor, QUILT_MIN, quiltLacks, quiltTooOld } from '../shared/hudLoaders';
 
 declare global {
   interface Window {
@@ -454,10 +455,13 @@ function renderHudHint() {
   const form = $<HTMLFormElement>('#profile-form');
   const loader = (form.elements.namedItem('loader') as HTMLSelectElement).value;
   const version = resolvedVersion((form.elements.namedItem('versionId') as HTMLSelectElement | HTMLInputElement).value);
-  const supported = store.hudVersions ?? [];
-  // vanilla profiles get it through a hidden Fabric, like Feather; Forge/NeoForge/Quilt can't
-  const hint = loader !== 'fabric' && loader !== 'vanilla'
-    ? t('działa w profilach vanilla i Fabric ({0})', supported.join(', ') || '—')
+  const all = store.hudVersions ?? [];
+  // vanilla profiles get it through a hidden Fabric, like Feather; Quilt runs Fabric mods; Forge/NeoForge can't
+  const supported = hudVersionsFor(loader, all);
+  const quilt = loader === 'quilt' && quiltTooOld((form.elements.namedItem('loaderVersion') as HTMLSelectElement).value);
+  const hint = loader === 'forge' || loader === 'neoforge'
+    ? t('działa w profilach vanilla, Fabric i Quilt ({0})', all.join(', ') || '—')
+    : quilt ? t('potrzebuje Quilt Loadera {0} albo nowszego', QUILT_MIN)
     : supported.includes(version)
       ? t('FPS, ping, CPS, pancerz, klawisze i więcej. W grze Prawy Shift otwiera edycję.')
       : t('jeszcze nie dla {0}; dostępny dla {1}', version, supported.join(', ') || '—');
@@ -473,7 +477,7 @@ $('#hud-paste').addEventListener('click', async () => {
 });
 $('#profile-form').addEventListener('change', (e) => {
   const name = (e.target as HTMLInputElement).name;
-  if (name === 'loader' || name === 'versionId') renderHudHint();
+  if (name === 'loader' || name === 'versionId' || name === 'loaderVersion') renderHudHint();
   if (name === 'syncOptions') renderSharedAccounts();
 });
 
@@ -1330,9 +1334,9 @@ function loadProfileForm(profile: Profile) {
   (form.elements.namedItem('sharedPacks') as HTMLInputElement).checked = profile.sharedPacks ?? false;
   renderSharedAccounts();
   (form.elements.namedItem('hud') as HTMLInputElement).checked = profile.hud ?? true;
-  renderHudHint();
   $<HTMLSelectElement>('#loader-select').value = profile.loader ?? 'vanilla';
   renderLoaderVersions(profile.loaderVersion ?? '');
+  renderHudHint();
   $('#memory-value').textContent = `${profile.memoryMb} MB`;
   (form.elements.namedItem('jvmPreset') as HTMLSelectElement).value = profile.jvmPreset ?? 'default';
   fillPerfPreset(profile);
@@ -1355,8 +1359,8 @@ async function renderLoaderVersions(selected: string) {
   const loader = $<HTMLSelectElement>('#loader-select').value;
   const select = $<HTMLSelectElement>('#loader-version-select');
   $('#loader-version-field').classList.toggle('hidden', loader === 'vanilla');
-  // Quilt is no longer actively developed and its loaders can't read Java 25 class files (MC 26.x).
-  $('#loader-hint').classList.toggle('hidden', loader !== 'quilt');
+  // Quilt catches up with new game versions slowly: 26.4 is not there yet
+  $('#loader-hint').classList.toggle('hidden', loader !== 'quilt' || !quiltLacks(resolvedVersion($<HTMLSelectElement>('#version-select').value)));
   if (loader === 'vanilla') return;
   const request = ++loaderRequest;
   fillSelect(select, [{ value: selected, label: selected || t('Najnowsza stabilna') }], selected);

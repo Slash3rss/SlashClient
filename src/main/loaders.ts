@@ -73,14 +73,17 @@ export interface InstallContext {
   onLog: (line: string) => void;
 }
 
+/** The loader version a profile starts with: its own, or the newest stable one when it has none set. */
+export async function pickLoaderVersion(loader: Loader, gameVersion: string, loaderVersion: string): Promise<string> {
+  if (loaderVersion) return loaderVersion;
+  const all = await loaderVersions(loader, gameVersion, true);
+  if (!all.length) throw new Error(t('{0} nie wspiera jeszcze wersji {1}.', LOADER_NAMES[loader], gameVersion));
+  return (all.find((v) => v.stable) ?? all[0]).version;
+}
+
 export async function installLoader(loader: Loader, gameVersion: string, loaderVersion: string, ctx: InstallContext): Promise<string> {
   if (loader === 'vanilla') return gameVersion;
-  let version = loaderVersion;
-  if (!version) {
-    const all = await loaderVersions(loader, gameVersion, true);
-    if (!all.length) throw new Error(t('{0} nie wspiera jeszcze wersji {1}.', LOADER_NAMES[loader], gameVersion));
-    version = (all.find((v) => v.stable) ?? all[0]).version;
-  }
+  const version = await pickLoaderVersion(loader, gameVersion, loaderVersion);
   if (loader === 'forge' || loader === 'neoforge') return installForgeLike(loader, gameVersion, version, ctx);
   // this loader version's profile is already on disk, whole: nothing to ask or write (and it starts offline)
   const known = await installedLoaderProfile(loader, gameVersion, version);

@@ -16,7 +16,7 @@ Strona: <https://slashclient.pl>. Poradniki dla graczy: [wiki](https://github.co
 - kreator pierwszego uruchomienia (język, konto, import, pierwszy profil),
 - zakładka **Serwery** z lista.slash3rss.dev: status na żywo (ping, gracze, MOTD), strona serwera (wykres graczy, opinie),
   głosowanie jednym kliknięciem i dołączanie z wyborem profilu,
-- mod loadery **Fabric**, **Quilt**, **NeoForge** i **Forge** (Forge od 1.13; Quilt nie wspiera wersji 26.x),
+- mod loadery **Fabric**, **Quilt**, **NeoForge** i **Forge** (Forge od 1.13; stabilny Quilt nie wspiera jeszcze wersji 26.4),
 - zakładka **Odkrywaj** z **Modrinth** i **CurseForge**: mody z zależnościami, paczki zasobów (z podglądem tekstur),
   shadery, datapacki (do wybranego świata) i modpacki (`.mrpack`, `.zip`), szczegóły moda z galerią;
   zablokowane pliki z CurseForge jak w Prism Launcher (linki, obserwowane foldery),
@@ -125,7 +125,7 @@ Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.5, 1.21.6–1.21.8, 1.21.9–1.21.10, 1.2
 ## Mod SlashClient
 
 Mod jest dołączony do launchera. HUD nie trafia do `mods/` gracza: launcher kopiuje
-go do `hud/` w folderze danych i wstrzykuje przy starcie przez `-Dfabric.addMods`. Profile Fabric dostają go wprost, a profile
+go do `hud/` w folderze danych i wstrzykuje przy starcie przez `-Dfabric.addMods` (w Quilcie `-Dloader.addMods`). Profile Fabric dostają go wprost, tak samo Quilt od wersji 0.30.2 (oprócz gry 26.4), a profile
 vanilla są uruchamiane przez ukryty Fabric Loader (jak w Feather), którego folder modów wskazuje pusty katalog.
 Gdy profil nie ma własnego Fabric API, launcher pobiera je z Modrinth do `hud/fabric-api/<wersja>/` i wstrzykuje tak samo.
 Znajomi i czat w grze idą przez lokalny most launchera (127.0.0.1, klucz na sesję), więc gra nie dostaje tokenu konta.
