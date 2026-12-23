@@ -379,7 +379,7 @@ function toast(message: string, isError = false, action?: { label: string; run: 
   close.addEventListener('click', () => dismiss(card));
   $('#tasks').prepend(card);
   // an invite stays long enough to be seen
-  dismissLater(card, isError ? 9000 : action ? 20000 : 4500);
+  dismissLater(card, action ? 20000 : isError ? 9000 : 4500);
   trimStack();
 }
 
@@ -3615,12 +3615,16 @@ function goToMod(filename: string) {
 
 const packsShared = (profileId: string) => !!store.profiles.find((p) => p.id === profileId)?.sharedPacks;
 
-/** Removed files wait in the profile while the notification offers "Cofnij", then go to the system trash. */
-async function removeWithUndo(profileId: string, items: InstalledItem[], message: string): Promise<boolean> {
-  const res: { id: string; removed: number } | undefined = await guard(() => api.binContent(profileId, items.map((i) => ({ type: i.type, filename: i.filename }))));
-  if (!res) return false;
-  for (const i of items) selectedItems.delete(itemKey(i));
-  toast(message, false, {
+/**
+ * Removed files wait in the profile while the notification offers "Cofnij", then go to the system trash.
+ * Answers the ones that stayed (a running game holds them), or undefined when nothing was removed.
+ */
+async function removeWithUndo(profileId: string, items: InstalledItem[], message: string): Promise<InstalledItem[] | undefined> {
+  const res: { id: string; removed: number; failed: { type: string; filename: string }[] } | undefined = await guard(() => api.binContent(profileId, items.map((i) => ({ type: i.type, filename: i.filename }))));
+  if (!res) return undefined;
+  const stayed = items.filter((i) => res.failed.some((f) => f.type === i.type && f.filename === i.filename));
+  for (const i of items) if (!stayed.includes(i)) selectedItems.delete(itemKey(i));
+  toast(stayed.length ? t('Usunięto: {0}. Nie udało się usunąć (plik jest w użyciu, zamknij grę): {1}', res.removed, stayed.map((i) => i.title).join(', ')) : message, stayed.length > 0, {
     label: t('Cofnij'), icon: 'fa-trash-can',
     run: () => guard(async () => {
       const back: { restored: number; skipped: string[] } = await api.unbinContent(profileId, res.id);
@@ -3631,7 +3635,7 @@ async function removeWithUndo(profileId: string, items: InstalledItem[], message
     onGone: () => void api.binDone(profileId, res.id).catch(() => {}),
   });
   if (contentProfileId() === profileId) await refreshInstalled();
-  return true;
+  return stayed;
 }
 
 /** After a disable or removal: libraries nothing needs any more, offered for removal (trash, with "Cofnij"). */
@@ -3702,8 +3706,10 @@ async function removeItems(items: InstalledItem[]): Promise<boolean> {
   const plan = planChange(nodes, 'remove', mods, choice);
   if (plan.disable.length) await guard(() => api.toggleContentMany(profileId, plan.disable.map((f) => ({ type: 'mod', filename: f })), false));
   const message = items.length === 1 ? t('Usunięto {0}.', names[0]) : t('Usunięto zaznaczone ({0}).', items.length);
-  if (!(await removeWithUndo(profileId, items, message))) return false;
-  if (mods.length) await offerOrphans(profileId, nodes, plan.away);
+  const stayed = await removeWithUndo(profileId, items, message);
+  if (!stayed) return false;
+  // a mod that stayed still needs its libraries
+  if (mods.length) await offerOrphans(profileId, nodes, plan.away.filter((f) => !stayed.some((i) => i.type === 'mod' && i.filename === f)));
   return true;
 }
 

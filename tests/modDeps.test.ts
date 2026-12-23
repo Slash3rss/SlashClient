@@ -176,6 +176,24 @@ describe('selecting many', () => {
 });
 
 describe('removing with a way back', () => {
+  it('removes the rest when one file is held, and undo still works', async (tc) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'bin-'));
+    await fs.mkdir(path.join(dir, 'mods'));
+    for (const f of ['held.jar', 'free.jar']) await fs.writeFile(path.join(dir, 'mods', f), f);
+    const real = fs.rename;
+    tc.mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (path.basename(from) === 'held.jar') throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      return real(from, to);
+    });
+    const res = await binContent(dir, [{ type: 'mod', filename: 'held.jar' }, { type: 'mod', filename: 'free.jar' }]);
+    assert.deepEqual([res.removed, res.failed], [1, [{ type: 'mod', filename: 'held.jar' }]]);
+    assert.deepEqual(await fs.readdir(path.join(dir, 'mods')), ['held.jar']);
+    assert.equal((await restoreContent(dir, res.id)).restored, 1);
+    // nothing could go: the error itself, and nothing left behind
+    await assert.rejects(binContent(dir, [{ type: 'mod', filename: 'held.jar' }]), /EBUSY/);
+    assert.deepEqual(await fs.readdir(path.join(dir, '.slashclient', 'removed')), []);
+  });
+
   it('moves files aside, restores them as they were, then sends them to the trash', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'bin-'));
     await fs.mkdir(path.join(dir, 'mods'));

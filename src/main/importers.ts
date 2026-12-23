@@ -194,7 +194,13 @@ async function official(root: string): Promise<ForeignInstance[]> {
   for (const p of profiles) {
     if (!p.lastVersionId) continue;
     const json = await readText(path.join(root, 'versions', p.lastVersionId, `${p.lastVersionId}.json`));
-    const info = fromLauncherVersion(p.lastVersionId, json ? JSON.parse(json).inheritsFrom : undefined);
+    let inheritsFrom: string | undefined;
+    try {
+      inheritsFrom = json ? JSON.parse(json).inheritsFrom : undefined;
+    } catch {
+      // one damaged version file must not hide the other profiles: read as if it were missing
+    }
+    const info = fromLauncherVersion(p.lastVersionId, inheritsFrom);
     if (!info.versionId) continue;
     const gameDir = p.gameDir || root;
     const name = p.name || (p.type === 'latest-release' ? 'Minecraft' : p.type === 'latest-snapshot' ? 'Minecraft Snapshot' : p.lastVersionId);

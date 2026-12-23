@@ -46,6 +46,7 @@ export const MOD_DEPS_EN: Record<string, string> = {
   'Usunąć zaznaczone ({0})?': 'Remove the selected ({0})?',
   'Pliki trafią do kosza systemowego. Zaraz po usunięciu możesz to cofnąć.': 'The files go to the system trash. Right after removing you can undo it.',
   'Usunięto {0}.': 'Removed {0}.',
+  'Usunięto: {0}. Nie udało się usunąć (plik jest w użyciu, zamknij grę): {1}': 'Removed: {0}. Could not remove (the file is in use, close the game): {1}',
   'Usunięto zaznaczone ({0}).': 'Removed the selected ({0}).',
   'Zaznacz (Shift: zakres, Ctrl+A: wszystkie)': 'Select (Shift: range, Ctrl+A: all)',
   'Zależności': 'Dependencies',

@@ -73,6 +73,15 @@ describe('the list of installed mods', () => {
     assert.deepEqual(await listed(dir), ['sodium']);
   });
 
+  it('keeps a damaged list aside before the next install writes a new one', async () => {
+    const dir = path.join(base, 'damaged');
+    await fs.mkdir(path.join(dir, '.slashclient'), { recursive: true });
+    await fs.writeFile(path.join(dir, '.slashclient', 'content.json'), '[{"type":"mod"');
+    await install(dir, 'sodium');
+    assert.deepEqual(await listed(dir), ['sodium']);
+    assert.equal((await fs.readdir(path.join(dir, '.slashclient'))).filter((f) => f.startsWith('content.json.broken-')).length, 1);
+  });
+
   it('keeps every change made at the same moment', async () => {
     const dir = path.join(base, 'together');
     const entry = (id: string) => ({ type: 'mod', filename: `${id}.jar`, projectId: id, versionId: '1', versionNumber: '1', title: id }) as ManifestEntry;

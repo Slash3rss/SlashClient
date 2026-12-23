@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { keepDamaged, readJsonList } from './jsonList';
 import { paths } from './paths';
 
 /** One game session, appended to stats.json when the game closes. */
@@ -17,14 +18,7 @@ export interface SessionRecord {
 const MAX_SESSIONS = 10_000;
 export const statsFile = (root = paths.root) => path.join(root, 'stats.json');
 
-export async function readSessions(file = statsFile()): Promise<SessionRecord[]> {
-  try {
-    const list = JSON.parse(await fs.readFile(file, 'utf8'));
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
+export const readSessions = (file = statsFile()): Promise<SessionRecord[]> => readJsonList<SessionRecord>(file);
 
 /** One after another: two games closed at the same moment would each write a list without the other's session. */
 let appending: Promise<void> = Promise.resolve();
@@ -39,6 +33,7 @@ async function appendNow(record: SessionRecord, file: string): Promise<void> {
   if (record.end - record.start < 10_000) return;
   const list = [...(await readSessions(file)), record].slice(-MAX_SESSIONS);
   await fs.mkdir(path.dirname(file), { recursive: true });
+  await keepDamaged(file);
   await fs.writeFile(`${file}.tmp`, JSON.stringify(list));
   await fs.rename(`${file}.tmp`, file);
 }

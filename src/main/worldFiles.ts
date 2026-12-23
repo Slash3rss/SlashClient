@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadAll, type ProgressFn } from './download';
+import { keepDamaged, readJsonList } from './jsonList';
 import { inTurn } from './modrinth';
 import { readNbt } from './nbt';
 import { zipWorld } from './worlds';
@@ -162,17 +163,11 @@ export interface DatapackItem {
 
 const datapackManifest = (gameDir: string) => path.join(gameDir, '.slashclient', 'datapacks.json');
 
-export async function readDatapackManifest(gameDir: string): Promise<DatapackEntry[]> {
-  try {
-    const list = JSON.parse(await fs.readFile(datapackManifest(gameDir), 'utf8'));
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
+export const readDatapackManifest = (gameDir: string): Promise<DatapackEntry[]> => readJsonList<DatapackEntry>(datapackManifest(gameDir));
 
 async function writeDatapackManifest(gameDir: string, entries: DatapackEntry[]): Promise<void> {
   await fs.mkdir(path.dirname(datapackManifest(gameDir)), { recursive: true });
+  await keepDamaged(datapackManifest(gameDir));
   await fs.writeFile(datapackManifest(gameDir), JSON.stringify(entries, null, 2));
 }
 

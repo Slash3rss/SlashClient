@@ -25,6 +25,25 @@ describe('Microsoft sign-in', () => {
     assert.deepEqual(sent, ['old-app', 'new-app']);
   });
 
+  it('asks to sign in again only when Microsoft ended the session', async () => {
+    const real = globalThis.fetch;
+    const account: MicrosoftAccount = { id: 'a', type: 'msa', name: 'Steve', uuid: 'u', xuid: 'x', accessToken: '', expiresAt: 0, refreshToken: secrets.encrypt('r'), clientId: 'app' };
+    const why = async (answer: () => Response) => {
+      globalThis.fetch = (async () => answer()) as typeof fetch;
+      return ensureFreshAccount(account, 'app').then(() => '', (err: Error) => err.message);
+    };
+    try {
+      assert.match(await why(() => Response.json({ error: 'invalid_grant' }, { status: 400 })), /zaloguj się ponownie/);
+      const offline = await why(() => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); });
+      assert.match(offline, /^Brak połączenia z internetem/);
+      const outage = await why(() => new Response('<html>504</html>', { status: 504 }));
+      assert.match(outage, /504/);
+      assert.doesNotMatch(outage, /zaloguj|token/i);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('renews a running game\'s token two hours before its end, or at once when a server refused it', () => {
     const now = 1_000_000_000;
     const hour = 3_600_000;

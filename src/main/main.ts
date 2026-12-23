@@ -989,7 +989,7 @@ async function finishSessionSummary(o: { profile: Profile; versionId: string; st
   const crashed = o.code !== 0 && !o.byUser;
   const summary = withStats(await collectSummary({
     gameDir: profileGameDir(o.profile), start: o.startedAt, end: o.endedAt, profile: o.profile, versionId: o.versionId, crashed, joins: o.joins,
-  }), await readSessions());
+  }), await readSessions().catch(() => []));
   await appendSummary(summary);
   if (display !== 'none') send('session:summary', { summary, display });
 }

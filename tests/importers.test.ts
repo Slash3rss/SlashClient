@@ -27,6 +27,14 @@ describe('importing other launchers', () => {
     assert.deepEqual(fromLauncherVersion('neoforge-21.1.77', '1.21.1'), { versionId: '1.21.1', loader: 'neoforge', loaderVersion: '21.1.77' });
     assert.deepEqual(fromLauncherVersion('latest-release'), { versionId: 'latest-release', loader: 'vanilla', loaderVersion: '' });
   });
+  it('shows the official launcher\'s profiles when one version file is damaged', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'official-'));
+    const bad = 'fabric-loader-0.16.9-1.21.4';
+    await fs.writeFile(path.join(dir, 'launcher_profiles.json'), JSON.stringify({ profiles: { a: { name: 'Good', lastVersionId: '1.21.4' }, b: { name: 'Damaged', lastVersionId: bad } } }));
+    await fs.mkdir(path.join(dir, 'versions', bad), { recursive: true });
+    await fs.writeFile(path.join(dir, 'versions', bad, `${bad}.json`), '{"id": "fab');
+    assert.deepEqual((await instanceFromFolder(dir)).map((i) => [i.name, i.versionId]), [['Good', '1.21.4'], ['Damaged', '1.21.4']]);
+  });
   it('copies only player files from a shared .minecraft', () => {
     assert.equal(shouldCopy('saves', true), true);
     assert.equal(shouldCopy('versions', true), false);

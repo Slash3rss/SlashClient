@@ -47,7 +47,8 @@ async function postForm<T>(url: string, form: Record<string, string>): Promise<T
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(form),
   });
-  const body = (await res.json()) as T & { error?: string; error_description?: string };
+  // an outage answers with a web page instead of JSON
+  const body = (await res.json().catch(() => { throw new Error(httpMessage(res.status, url)); })) as T & { error?: string; error_description?: string };
   if (!res.ok) throw Object.assign(new Error(body.error_description ?? body.error ?? httpMessage(res.status, url)), { code: body.error });
   return body;
 }
@@ -229,6 +230,9 @@ export async function ensureFreshAccount(account: MicrosoftAccount, defaultClien
  */
 const refreshing = new Map<string, Promise<MicrosoftAccount>>();
 
+/** Microsoft's answers that mean the saved sign-in is over. */
+const SIGN_IN_AGAIN = new Set(['invalid_grant', 'interaction_required', 'login_required', 'consent_required']);
+
 async function refreshAccount(account: MicrosoftAccount, defaultClientId: string): Promise<MicrosoftAccount> {
   // a refresh token works only with the app that issued it, even after the launcher's default changes
   const clientId = account.clientId || defaultClientId;
@@ -245,7 +249,9 @@ async function refreshAccount(account: MicrosoftAccount, defaultClientId: string
     client_id: clientId,
     refresh_token: refreshToken,
     scope: SCOPE,
-  }).catch((err: Error) => {
+  }).catch((err: Error & { code?: string }) => {
+    // no internet or an outage says so: signing in again would not help
+    if (!SIGN_IN_AGAIN.has(err.code ?? '')) throw err;
     throw new Error(t('Sesja Microsoft wygasła — zaloguj się ponownie. ({0})', err.message));
   });
   const fresh = await minecraftLogin(tokens.access_token);

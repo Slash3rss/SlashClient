@@ -25,27 +25,42 @@ function batchDir(gameDir: string, id: string): string {
 
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
 
-/** Moves the files aside (not deleting anything) and returns the batch to undo or to send to the trash. */
-export async function binContent(gameDir: string, items: { type: ContentType; filename: string }[]): Promise<{ id: string; removed: number }> {
+/**
+ * Moves the files aside (not deleting anything) and returns the batch to undo or to send to the trash.
+ * A file held by a running game stays where it is (`failed`) and the others still go; when none could go, that is an error.
+ */
+export async function binContent(gameDir: string, items: { type: ContentType; filename: string }[]): Promise<{ id: string; removed: number; failed: { type: ContentType; filename: string }[] }> {
   const id = `${Date.now()}-${randomBytes(4).toString('hex')}`;
   const dir = batchDir(gameDir, id);
   const manifest = await readManifest(gameDir);
   const batch: Batch = { at: Date.now(), items: [] };
+  const failed: { type: ContentType; filename: string }[] = [];
+  let why: unknown;
   for (const { type, filename } of items) {
     const file = contentFile(gameDir, type, filename);
     const disabled = !(await exists(file)) && (await exists(`${file}.disabled`));
     const from = disabled ? `${file}.disabled` : file;
     if (!disabled && !(await exists(file))) continue;
     await fs.mkdir(path.join(dir, FOLDERS[type]), { recursive: true });
-    await move(from, path.join(dir, FOLDERS[type], path.basename(from)));
+    try {
+      await move(from, path.join(dir, FOLDERS[type], path.basename(from)));
+    } catch (err) {
+      failed.push({ type, filename });
+      why ??= err;
+      continue;
+    }
     const entry = manifest.find((m) => m.type === type && m.filename === filename);
     batch.items.push({ type, filename, disabled, ...(entry ? { entry } : {}) });
     // the note is written after every move: a crash halfway leaves a batch that "Cofnij" or the trash still knows
     await fs.writeFile(path.join(dir, 'batch.json'), JSON.stringify(batch, null, 2));
   }
+  if (failed.length && !batch.items.length) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw why;
+  }
   const gone = new Set(batch.items.map((i) => `${i.type}:${i.filename}`));
   if (gone.size) await changeManifest(gameDir, (current) => current.filter((m) => !gone.has(`${m.type}:${m.filename}`)));
-  return { id, removed: batch.items.length };
+  return { id, removed: batch.items.length, failed };
 }
 
 /** "Cofnij": the files go back where they were; a file of the same name put there since stays, and its removed copy goes to the trash later. */

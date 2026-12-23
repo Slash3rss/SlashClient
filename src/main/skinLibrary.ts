@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../shared/i18n';
+import { keepDamaged, readJsonList } from './jsonList';
+import { inTurn } from './modrinth';
 import { paths } from './paths';
 import { readSkinFile } from './skins';
 
@@ -25,18 +27,12 @@ export function libraryDir(root = paths.root): string {
   return path.join(root, 'skins');
 }
 
-async function readIndex(dir: string): Promise<SkinPreset[]> {
-  try {
-    const list = JSON.parse(await fs.readFile(path.join(dir, 'library.json'), 'utf8'));
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
+const readIndex = (dir: string): Promise<SkinPreset[]> => readJsonList<SkinPreset>(path.join(dir, 'library.json'));
 
 async function writeIndex(dir: string, list: SkinPreset[]): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'library.json');
+  await keepDamaged(file);
   await fs.writeFile(`${file}.tmp`, JSON.stringify(list, null, 2));
   await fs.rename(`${file}.tmp`, file);
 }
@@ -62,7 +58,8 @@ export async function addPreset(png: Buffer, fields: Pick<SkinPreset, 'name' | '
   const preset: SkinPreset = { id: randomUUID(), addedAt: Date.now(), ...fields, name: cleanName(fields.name) };
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(pngPath(dir, preset.id), png);
-  await writeIndex(dir, [...(await readIndex(dir)), preset]);
+  // changes go one after another: two skins added at once would drop each other
+  await inTurn(async () => writeIndex(dir, [...(await readIndex(dir)), preset]));
   return preset;
 }
 
@@ -80,18 +77,20 @@ export async function rememberSkin(png: Buffer, fields: Pick<SkinPreset, 'name' 
 
 /** Changes the name, arm model or cape of a preset. */
 export async function updatePreset(id: string, changes: Partial<Pick<SkinPreset, 'name' | 'variant' | 'capeId'>>, dir = libraryDir()): Promise<SkinPreset> {
-  const list = await readIndex(dir);
-  const preset = list.find((p) => p.id === id);
-  if (!preset) throw new Error(t('Nie znaleziono skina w bibliotece.'));
-  if (changes.name !== undefined) preset.name = cleanName(changes.name);
-  if (changes.variant === 'classic' || changes.variant === 'slim') preset.variant = changes.variant;
-  if ('capeId' in changes) preset.capeId = changes.capeId;
-  await writeIndex(dir, list);
-  return preset;
+  return inTurn(async () => {
+    const list = await readIndex(dir);
+    const preset = list.find((p) => p.id === id);
+    if (!preset) throw new Error(t('Nie znaleziono skina w bibliotece.'));
+    if (changes.name !== undefined) preset.name = cleanName(changes.name);
+    if (changes.variant === 'classic' || changes.variant === 'slim') preset.variant = changes.variant;
+    if ('capeId' in changes) preset.capeId = changes.capeId;
+    await writeIndex(dir, list);
+    return preset;
+  });
 }
 
 export async function removePreset(id: string, dir = libraryDir()): Promise<void> {
-  await writeIndex(dir, (await readIndex(dir)).filter((p) => p.id !== id));
+  await inTurn(async () => writeIndex(dir, (await readIndex(dir)).filter((p) => p.id !== id)));
   await fs.rm(pngPath(dir, id), { force: true });
 }
 

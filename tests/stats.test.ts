@@ -35,6 +35,20 @@ describe('statistics', () => {
     assert.deepEqual(s.byServer.map((x) => [x.address, x.ms / H, x.joins]), [['a.pl', 2, 1], ['b.pl', 1, 1]]);
     assert.equal(dayKey(start), '2026-10-15');
   });
+  it('keeps a damaged play history aside instead of saving over it', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stats-'));
+    const file = path.join(dir, 'stats.json');
+    const cut = '[{"start":1,"end":2,"profi';
+    await fs.writeFile(file, cut);
+    await appendSession(rec(at('2026-10-15T10:00:00'), 1), file);
+    await appendSession(rec(at('2026-10-15T12:00:00'), 1), file);
+    assert.equal((await readSessions(file)).length, 2);
+    const kept = (await fs.readdir(dir)).filter((f) => f.startsWith('stats.json.broken-'));
+    assert.equal(kept.length, 1);
+    assert.equal(await fs.readFile(path.join(dir, kept[0]), 'utf8'), cut);
+    // not readable at all (here a folder in its place): an error, not an empty history
+    await assert.rejects(readSessions(dir));
+  });
   it('stores sessions and skips crashes on start', async () => {
     const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'stats-')), 'stats.json');
     await appendSession(rec(at('2026-10-15T10:00:00'), 1), file);

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { downloadAll, fetchJson, sha1File, type DownloadTask, type ProgressFn } from './download';
+import { keepDamaged, readJsonList } from './jsonList';
 import { PresentMods, readModMeta } from './modcheck';
 import { t } from '../shared/i18n';
 import { inGame, keepsOldPacks, rootOf, sharedPacksRoot, sharesPacks } from './sharedPacks';
@@ -286,17 +287,12 @@ export function dependencyMark(top: boolean, role: InstallRole, before: Manifest
 
 const manifestPath = (gameDir: string) => path.join(gameDir, '.slashclient', 'content.json');
 
-async function readList(root: string): Promise<ManifestEntry[]> {
-  try {
-    return JSON.parse(await fs.readFile(manifestPath(root), 'utf8'));
-  } catch {
-    return [];
-  }
-}
+const readList = (root: string): Promise<ManifestEntry[]> => readJsonList<ManifestEntry>(manifestPath(root));
 
 async function writeList(root: string, entries: ManifestEntry[]): Promise<void> {
   const file = manifestPath(root);
   await fs.mkdir(path.dirname(file), { recursive: true });
+  await keepDamaged(file);
   // written aside and moved in: a list cut short by a crash would read as an empty one
   const tmp = `${file}.${process.pid}.tmp`;
   const json = JSON.stringify(entries, null, 2);

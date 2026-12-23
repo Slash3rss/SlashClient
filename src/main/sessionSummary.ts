@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { keepDamaged, readJsonList } from './jsonList';
 import { paths } from './paths';
 import { worldPlayedSince } from './sessions';
 import { summarize, type SessionRecord } from './stats';
@@ -233,16 +234,12 @@ export async function collectSummary(input: {
 }
 
 export async function readSummaries(file = summariesFile()): Promise<SessionSummary[]> {
-  try {
-    const list = JSON.parse(await fs.readFile(file, 'utf8'));
-    return Array.isArray(list) ? list.filter((s) => s && typeof s.start === 'number' && typeof s.end === 'number') : [];
-  } catch {
-    return [];
-  }
+  return (await readJsonList<SessionSummary>(file)).filter((s) => s && typeof s.start === 'number' && typeof s.end === 'number');
 }
 
 async function writeSummaries(list: SessionSummary[], file: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
+  await keepDamaged(file);
   await fs.writeFile(`${file}.tmp`, JSON.stringify(list));
   await fs.rename(`${file}.tmp`, file);
 }

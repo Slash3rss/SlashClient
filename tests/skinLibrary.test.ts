@@ -34,6 +34,14 @@ describe('skin library', () => {
     await assert.rejects(readPreset(b.id, dir), /Nie znaleziono/);
     await assert.rejects(readPreset('../../etc/passwd', dir), /Nie znaleziono/);
   });
+  it('keeps skins added at once, and a damaged list aside', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'skinlib-'));
+    await Promise.all(['a', 'b', 'c'].map((name) => addPreset(pngHeader(64, 64), { name, variant: 'classic' }, dir)));
+    assert.equal((await listPresets(dir)).length, 3);
+    await fs.writeFile(path.join(dir, 'library.json'), '[{"id":');
+    await addPreset(pngHeader(64, 64), { name: 'd', variant: 'classic' }, dir);
+    assert.equal((await fs.readdir(dir)).filter((f) => f.startsWith('library.json.broken-')).length, 1);
+  });
   it('keeps a skin that was set, once', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'skinlib-'));
     const first = await rememberSkin(pngHeader(64, 64), { name: 'wojownik', variant: 'slim' }, dir);
