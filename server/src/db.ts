@@ -155,7 +155,7 @@ const toAdminUser = (row: AdminUserRow): AdminUser => ({
 });
 
 /** A bug report as the tracker lists it; `authorHandle` is null once the account is gone. */
-export interface Bug { id: number; author: string; authorHandle: string | null; title: string; body: string; logId: string; version: string; os: string; status: string; createdAt: number; updatedAt: number; comments: number;
+export interface Bug { id: number; author: string; authorHandle: string | null; authorAvatar?: string; title: string; body: string; logId: string; version: string; os: string; status: string; createdAt: number; updatedAt: number; comments: number;
   /** Seen only by its author and the team (every report since the Discord tickets; older ones stay public). */
   private: number;
   /** What the launcher said about the computer and the game (BugDetails as JSON). */
@@ -163,7 +163,7 @@ export interface Bug { id: number; author: string; authorHandle: string | null; 
   /** Its ticket on Discord (bugTickets.ts): the channel and the newest message taken from it. */
   channel: string; ticketLast: string }
 /** `author` is empty for someone who wrote on Discord without a linked account: then `name` says who. */
-export interface BugComment { id: number; author: string; authorHandle: string | null; authorRole: string | null; body: string; createdAt: number; name: string; staff: number; discordId: string }
+export interface BugComment { id: number; author: string; authorHandle: string | null; authorAvatar?: string; authorRole: string | null; body: string; createdAt: number; name: string; staff: number; discordId: string }
 
 /** A profile pack shared by code: what the lists show, the file itself is on disk. */
 export interface ProfileShare { code: string; owner: string; ownerHandle: string | null; name: string; gameVersion: string; loader: string; size: number; downloads: number; createdAt: number; expiresAt: number }
@@ -1201,7 +1201,7 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
   }
 
   bug(id: number): Bug | undefined {
-    return this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast,
+    return this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, ${AVATAR('u')} AS authorAvatar, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comments
       FROM bugs b LEFT JOIN users u ON u.uuid = b.author WHERE b.id = ?`).get(id) as Bug | undefined;
   }
@@ -1215,7 +1215,7 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
   }
 
   bugComments(id: number): BugComment[] {
-    return this.stmt(`SELECT c.id, c.author, u.handle AS authorHandle, u.rank AS authorRole, c.body, c.created_at AS createdAt, c.name, c.staff, c.discord_id AS discordId
+    return this.stmt(`SELECT c.id, c.author, u.handle AS authorHandle, ${AVATAR('u')} AS authorAvatar, u.rank AS authorRole, c.body, c.created_at AS createdAt, c.name, c.staff, c.discord_id AS discordId
       FROM bug_comments c LEFT JOIN users u ON u.uuid = c.author WHERE c.bug_id = ? ORDER BY c.id`).all(id) as unknown as BugComment[];
   }
 

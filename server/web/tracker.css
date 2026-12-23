@@ -48,6 +48,7 @@ textarea:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(5
 .comment { padding: 14px 18px; }
 .comment.staff { border-color: rgba(59, 130, 246, .35); background: rgba(29, 78, 216, .10); }
 .comment .who { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.bug-facts .chip .avatar { width: 18px; height: 18px; border-radius: 5px; margin-left: -4px; }
 .comment p { margin: 0; white-space: pre-wrap; word-wrap: break-word; }
 .bug-form { display: flex; flex-direction: column; gap: 10px; }
 .bug-form input[type=text] { width: 100%; }

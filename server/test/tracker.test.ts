@@ -190,7 +190,9 @@ describe('bug tracker', () => {
     // a player cannot change the status; the admin can, and answers as the team
     assert.equal((await call('PATCH', `/v1/bugs/${bug.id}`, player.token, { status: 'fixed' })).body.error, 'not_admin');
     assert.equal((await call('PATCH', `/v1/bugs/${bug.id}`, boss.token, { status: 'fixed' })).body.bug.status, 'fixed');
+    app.db.sql.prepare("UPDATE users SET avatar = 'https://x/szef.png', avatar_source = 'provider' WHERE handle = 'Szef'").run();
     const comments = (await call('POST', `/v1/bugs/${bug.id}/comments`, boss.token, { body: 'Naprawione w 0.9.1' })).body.comments;
+    assert.equal(comments[0].authorAvatar, 'https://x/szef.png');
     assert.equal(comments.length, 1);
     assert.equal(comments[0].staff, true);
     const view = (await call('GET', `/v1/bugs/${bug.id}`, player.token)).body;
