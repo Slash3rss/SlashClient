@@ -136,6 +136,7 @@ describe('a report\'s ticket on Discord', () => {
     const boss = await login('Szef');
     const { bug } = (await call('POST', '/v1/bugs', me.token, report)).body;
     await call('POST', `/v1/bugs/${bug.id}/comments`, me.token, { body: 'Dopisek przed ticketem' });
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('minecraft', '5018a794ee17437ea5da36e64bd1e59c', ?)").run(me.user.id);
     let { work } = (await bot('GET', '')).body;
     assert.equal(work.length, 1, 'the reply waits for its ticket');
     assert.equal(work[0].kind, 'open');
@@ -149,6 +150,7 @@ describe('a report\'s ticket on Discord', () => {
     await done(work[0].id, { channel });
     ({ work } = (await bot('GET', '')).body);
     assert.equal(work[0].body, 'Dopisek przed ticketem');
+    assert.equal(work[0].avatar, 'https://slashclient.pl/v1/head/5018a794ee17437ea5da36e64bd1e59c', 'a whole address, for Discord');
     assert.equal(work[0].channel, channel);
     await done(work[0].id, { message: next() });
 

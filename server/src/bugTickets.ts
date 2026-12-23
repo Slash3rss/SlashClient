@@ -103,7 +103,9 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
       if (!c) return undefined;
       const staff = !!c.staff || deps.isTeam(c.author);
       const rank = staff ? deps.topRank(c.author) : undefined;
-      return { ...base, author: c.authorHandle ?? '', staff, rank: rank?.name, color: rank?.color, body: c.body };
+      // Discord fetches the picture itself, so it needs the whole address
+      const avatar = c.authorAvatar?.startsWith('/') ? deps.publicUrl.replace(/\/$/, '') + c.authorAvatar : c.authorAvatar ?? '';
+      return { ...base, author: c.authorHandle ?? '', avatar, staff, rank: rank?.name, color: rank?.color, body: c.body };
     }
     if (task.kind === 'status') return { ...base, closed: !!data.closed, status: bug?.status ?? 'removed' };
     return { ...base, message: data.message };
