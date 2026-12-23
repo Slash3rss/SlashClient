@@ -41,7 +41,7 @@ public class PictureScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		//#if MC < 1.20.2
+		//#if MC < 1.21.6
 		//$ extractBackground(g, mx, my, delta);
 		//#endif
 		ChatImages.Texture tex = gifStill != null ? ChatImages.gif(gifStill) : communityId != null ? ChatImages.community(communityId, imageId) : ChatImages.chat(imageId);

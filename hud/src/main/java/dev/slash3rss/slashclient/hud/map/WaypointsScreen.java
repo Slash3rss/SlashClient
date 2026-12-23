@@ -79,7 +79,7 @@ public class WaypointsScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		//#if MC < 1.20.2
+		//#if MC < 1.21.6
 		//$ extractBackground(g, mx, my, delta);
 		//#endif
 		hits.clear();

@@ -123,6 +123,9 @@ public class ChatTabsScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+		//#if MC >= 1.20.2 && MC < 1.21.6
+		//$ extractBackground(g, mouseX, mouseY, delta);
+		//#endif
 		super.extractRenderState(g, mouseX, mouseY, delta);
 		g.centeredText(font, title, width / 2, 12, 0xFFFFFFFF);
 		int hy = 24;

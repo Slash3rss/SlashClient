@@ -59,6 +59,18 @@ public class GameServerFriends implements FabricClientGameTest {
 		context.waitTicks(10);
 	}
 
+	/** The window opened from the main menu has its own colour near its left edge: no background was drawn over it. */
+	private static void uncovered(java.nio.file.Path shot) {
+		try {
+			int got = javax.imageio.ImageIO.read(shot.toFile()).getRGB(116, 400);
+			for (int bits = 0; bits <= 16; bits += 8) {
+				if (Math.abs((got >> bits & 255) - (Ui.PANEL >> bits & 255)) > 3) throw new AssertionError("The window is covered: " + shot.getFileName() + " " + Integer.toHexString(got));
+			}
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		if (TestFilter.skip(context, getClass())) return;
@@ -240,7 +252,10 @@ public class GameServerFriends implements FabricClientGameTest {
 
 		context.setScreen(() -> new LanScreen(null));
 		context.waitTicks(5);
-		context.takeScreenshot("lan-rules");
+		uncovered(context.takeScreenshot("lan-rules"));
+		context.setScreen(() -> dev.slash3rss.slashclient.hud.social.PickFriendsScreen.newGroup(null));
+		context.waitTicks(5);
+		uncovered(context.takeScreenshot("pick-friends-menu"));
 		context.runOnClient(mc -> LanWorlds.sampleForTest(List.of(), new LanWorlds.Rules("all", List.of(), false, 0), "ala", "Ala"));
 		context.setScreen(() -> new LanScreen(null));
 		context.waitTicks(5);

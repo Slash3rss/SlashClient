@@ -97,7 +97,7 @@ public class PickFriendsScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		//#if MC < 1.20.2
+		//#if MC < 1.21.6
 		//$ extractBackground(g, mx, my, delta);
 		//#endif
 		hits.clear();
@@ -257,6 +257,8 @@ public class PickFriendsScreen extends Screen {
 	@Override
 	//#endif
 	public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		g.fill(0, 0, width, height, 0x50000000);
+		// opened from the main menu there is no world behind: its panorama, as in the friends window
+		if (minecraft.level == null) extractPanorama(g, delta);
+		g.fill(0, 0, width, height, minecraft.level == null ? 0x800A0D14 : 0x50000000);
 	}
 }

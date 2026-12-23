@@ -107,7 +107,7 @@ public class SlashPauseScreen extends MenuScreen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		//#if MC < 1.20.2
+		//#if MC < 1.21.6
 		//$ extractBackground(g, mx, my, delta);
 		//#endif
 		super.extractRenderState(g, mx, my, delta);

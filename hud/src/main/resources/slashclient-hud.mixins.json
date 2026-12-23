@@ -5,6 +5,7 @@
 	"client": [
 		"DropGlowColorMixin",
 		"RecipeBookAccessor",
+		"ScreenBackgroundMixin",
 		"SoundBufferMixin",
 		"EnchantNameMixin",
 		"DropGlowMixin",
