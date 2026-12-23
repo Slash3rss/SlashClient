@@ -41,7 +41,7 @@ These parts are not SlashClient's own. They keep their own licences, whatever [L
 | androidbrowserhelper and AndroidX | phone app | Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0) |
 | Gradle Wrapper | build scripts in `hud/` and `android/` | Apache-2.0 |
 
-- **JLayer** (© JavaZoom and others) is shipped unchanged as a separate jar inside the mod (`META-INF/jars/`), so it can be
+- **JLayer** (© JavaZoom and others) is shipped unchanged as a separate jar inside the mod (`META-INF/jars/`, on NeoForge `META-INF/jarjar/`), so it can be
   replaced with another build. Its source:
   https://repo1.maven.org/maven2/javazoom/jlayer/1.0.1/jlayer-1.0.1-sources.jar
 - **Electron** also contains Chromium and Node.js; their notices are in `LICENSES.chromium.html` in the launcher's folder.
