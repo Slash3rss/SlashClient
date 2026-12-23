@@ -10,7 +10,7 @@ displayName = "SlashClient"
 description = "Nakładki w grze: FPS, ping, CPS, współrzędne, pancerz, efekty i klawisze. Prawy Shift otwiera edycję."
 authors = "slash3rss"
 displayURL = "https://slash3rss.dev"
-logoFile = "assets/slashclient-hud/icon.png"
+iconFile = "assets/slashclient-hud/icon.png"
 
 [[mixins]]
 config = "slashclient-hud.mixins.json"
