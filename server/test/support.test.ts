@@ -498,6 +498,41 @@ describe('Stripe webhooks', () => {
   }
   const inDays = (n: number) => Math.floor((clock + n * DAY) / 1000);
 
+  it('goes on with a subscription after new payments are switched off, and with live ones while test is chosen', async () => {
+    const setup = (b: unknown) => call('POST', '/v1/admin/support/providers/stripe', admin.token, b);
+    const zoe = await login('Zoe');
+    const made = await call('POST', '/v1/support/checkout', zoe.token, { tier: 'supporter', kind: 'monthly', provider: 'stripe', terms: true, consent: true });
+    const session = `cs_test_${sessions}`;
+    const price = Number(stripeCalls.filter((c) => c.path === '/v1/checkout/sessions').at(-1)!.params.get('line_items[0][price_data][unit_amount]'));
+    const invoice = (id: string, end: number) => stripeEvent('invoice.paid', {
+      id, object: 'invoice', amount_paid: price, currency: 'pln', customer: 'cus_zoe', subscription: 'sub_zoe', payment_intent: `pi_${id}`,
+      subscription_details: { metadata: { payment: made.body.payment } }, lines: { data: [{ period: { end: Math.floor(end / 1000) } }] },
+    });
+    const start = clock;
+    await sendStripe(stripeEvent('checkout.session.completed', { id: session, object: 'checkout.session', mode: 'subscription', client_reference_id: made.body.payment, metadata: { payment: made.body.payment }, subscription: 'sub_zoe', customer: 'cus_zoe', amount_total: price, currency: 'pln', payment_status: 'paid' }));
+    await sendStripe(invoice('in_zoe1', start + 30 * DAY));
+    const live = 'whsec_' + 'z'.repeat(24);
+    try {
+      assert.equal((await setup({ enabled: false })).status, 200);
+      assert.equal((await call('POST', '/v1/support/checkout', alice.token, { tier: 'supporter', kind: 'one_time', provider: 'stripe', terms: true, consent: true })).body.error, 'provider_disabled');
+      clock = start + 30 * DAY;
+      assert.equal((await sendStripe(invoice('in_zoe2', start + 60 * DAY))).status, 200);
+      clock = start + 40 * DAY;
+      const mine = await mySupport(zoe.token);
+      assert.equal(mine.supporter.tier, 'supporter');
+      assert.equal(mine.portal, true);
+      assert.equal((await call('POST', '/v1/support/portal', zoe.token)).status, 200);
+      // real money counts whatever mode the panel is in; test events only while test is chosen
+      assert.equal((await setup({ live: { secretKey: `sk_live_${'a'.repeat(24)}`, webhookSecret: live } })).status, 200);
+      assert.deepEqual((await sendStripe(stripeEvent('invoice.upcoming', {}, { livemode: true }), { secret: live })).body, { received: true });
+      assert.equal((await setup({ mode: 'live' })).status, 200);
+      assert.equal((await sendStripe(invoice('in_zoe3', start + 90 * DAY))).status, 400);
+    } finally {
+      clock = start;
+      await setup({ mode: 'test', enabled: true, live: { secretKey: null, webhookSecret: null } });
+    }
+  });
+
   it('keeps the tier when an old month is given back while a later one is paid', async () => {
     const s = await subscriber('StaryMies', 'sub_old');
     // the invoices out of order: which month is later is told by the period paid for

@@ -123,6 +123,16 @@ describe('group chats', () => {
     // bob and cyr are not friends, but in one group they can encrypt for each other
     const keys = (await call('GET', `/v1/groups/${group.id}/keys`, bob.token)).body.keys as { user: string; device: string; pub: string }[];
     for (const p of [ala, bob, cyr]) assert.equal(keys.filter((k) => k.user === p.user.id).length, 4);
+    // every key of theirs, only to check who a message is from
+    const senders = async () => (await call('GET', `/v1/groups/${group.id}/keys`, ala.token)).body.senders as Record<string, string[]>;
+    assert.equal((await senders())[bob.user.id].length, 6);
+    // someone who wrote and left can still be checked; someone who never wrote is not listed any more
+    await call('POST', `/v1/groups/${group.id}/messages`, bob.token, { text: 'pa' });
+    await call('DELETE', `/v1/chat-keys/devices/${'20'.padEnd(24, '0')}`, bob.token);
+    await call('DELETE', `/v1/groups/${group.id}/members/${bob.user.id}`, bob.token);
+    const after = (await call('GET', `/v1/groups/${group.id}/keys`, ala.token)).body;
+    assert.ok(!after.keys.some((k: any) => k.user === bob.user.id));
+    assert.ok(after.senders[bob.user.id].includes(pub(20)), 'a removed device still counts');
     const encrypted = 'e2e1:' + Buffer.from('x'.repeat(30_000)).toString('base64');
     assert.equal((await call('POST', `/v1/groups/${group.id}/messages`, cyr.token, { text: encrypted })).status, 200);
     assert.equal((await call('POST', `/v1/groups/${group.id}/messages`, cyr.token, { text: 'x'.repeat(2001) })).body.error, 'too_long');

@@ -119,6 +119,14 @@ export function supportRoutes(ctx: SupportContext) {
     return p.enabled && p.configured && !!ctx.box ? p : undefined;
   }
 
+  /**
+   * The modes whose events and customers still count: real money always, whatever the switch and the mode say
+   * now (a subscription goes on after new payments are switched off), test ones only while test is chosen.
+   */
+  const servedModes = (p: ReturnType<typeof provider>) => [...new Set(['live', p.mode] as const)].filter((m) => !!ctx.box && p.has(m));
+  /** Whose Stripe portal a player may open: the mode their subscription was made in. */
+  const portalMode = (user: string) => servedModes(provider('stripe')).find((m) => !!store.customer(user, 'stripe', m));
+
   const stripeOf = (mode: 'test' | 'live') => stripeClient({ secretKey: provider('stripe').key(mode, 'secretKey'), apiBase: ctx.apiBase?.stripe ?? STRIPE_API, fetchImpl: ctx.fetchImpl });
   const paypals = new Map<string, ReturnType<typeof paypalClient>>();
   function paypalOf(mode: 'test' | 'live') {
@@ -517,16 +525,18 @@ export function supportRoutes(ctx: SupportContext) {
       }
       const id = hook[1] as ProviderId;
       const p = provider(id);
-      if (!p.enabled || !p.has(p.mode) || !ctx.box) {
+      const modes = servedModes(p);
+      if (!modes.length) {
         json(res, 503, { error: 'provider_disabled' });
         return true;
       }
       let event: Record<string, any>;
       let outcome: Outcome;
       if (id === 'stripe') {
-        const check = verifyStripeSignature(raw, req.headers['stripe-signature'] as string | undefined, p.key(p.mode, 'webhookSecret'), now());
-        if (!check.ok) {
-          console.error(`wsparcie: odrzucony webhook Stripe (${check.reason})`);
+        const checks = modes.map((m) => ({ m, ...verifyStripeSignature(raw, req.headers['stripe-signature'] as string | undefined, p.key(m, 'webhookSecret'), now()) }));
+        const mode = checks.find((c) => c.ok)?.m;
+        if (!mode) {
+          console.error(`wsparcie: odrzucony webhook Stripe (${checks.map((c) => (c.ok ? '' : c.reason)).join(', ')})`);
           json(res, 400, { error: 'bad_signature' });
           return true;
         }
@@ -540,25 +550,37 @@ export function supportRoutes(ctx: SupportContext) {
           json(res, 400, { error: 'bad_request' });
           return true;
         }
-        // an event of the other mode (a test key's webhook while live) does nothing
-        if (!!event.livemode !== (p.mode === 'live')) {
+        // an event of another mode than its key's does nothing
+        if (!!event.livemode !== (mode === 'live')) {
           json(res, 200, { received: true, ignored: 'mode' });
           return true;
         }
-        if (event.type === 'invoice.paid') await invoiceIntent(event.data?.object, p.mode);
-        outcome = once('stripe', event.id, event.type, () => stripeEvent(event, p.mode));
+        if (event.type === 'invoice.paid') await invoiceIntent(event.data?.object, mode);
+        outcome = once('stripe', event.id, event.type, () => stripeEvent(event, mode));
       } else {
         const text = raw.toString('utf8');
-        let check: { ok: boolean; reason?: string };
-        try {
-          check = await verifyPayPalWebhook(paypalOf(p.mode), req.headers, text, p.key(p.mode, 'webhookId'), now());
-        } catch (err) {
-          console.error(`wsparcie: weryfikacja webhooka PayPal: ${scrub((err as Error).message)}`);
+        let mode: 'test' | 'live' | undefined;
+        let reason: string | undefined;
+        let unsure = false;
+        for (const m of modes) {
+          try {
+            const check = await verifyPayPalWebhook(paypalOf(m), req.headers, text, p.key(m, 'webhookId'), now());
+            if (check.ok) {
+              mode = m;
+              break;
+            }
+            reason = check.reason;
+          } catch (err) {
+            console.error(`wsparcie: weryfikacja webhooka PayPal: ${scrub((err as Error).message)}`);
+            unsure = true;
+          }
+        }
+        if (!mode && unsure) {
           json(res, 503, { error: 'provider_error' });
           return true;
         }
-        if (!check.ok) {
-          console.error(`wsparcie: odrzucony webhook PayPal (${check.reason})`);
+        if (!mode) {
+          console.error(`wsparcie: odrzucony webhook PayPal (${reason})`);
           json(res, 400, { error: 'bad_signature' });
           return true;
         }
@@ -572,7 +594,7 @@ export function supportRoutes(ctx: SupportContext) {
           const pay = store.paymentByRef('paypal', String(event.resource?.id ?? ''));
           if (pay?.status === 'pending') {
             try {
-              await capturePayPalOrder(paypalOf(p.mode), pay.ref, pay.id);
+              await capturePayPalOrder(paypalOf(mode), pay.ref, pay.id);
             } catch (err) {
               console.error(`wsparcie: przechwycenie zamówienia PayPal ${pay.id}: ${scrub((err as Error).message)}`);
             }
@@ -737,14 +759,13 @@ export function supportRoutes(ctx: SupportContext) {
     // the player's own: tier, grants, payments, subscriptions, choices
     ['GET', /^\/v1\/me\/support$/, (req) => {
       const me = ctx.authed(req);
-      const stripe = ready('stripe');
       return {
         supporter: summary(me), grants: store.grantsOf(me).map(grantView),
         // which payments can be asked back on the account page, and until when (refunds.ts)
         payments: store.paymentsOf(me).map((p) => ({ ...userView(p), refundable: refunds.refundable(p), refundUntil: refunds.until(p) || null })),
         refunds: refunds.refunds.of(me).map(refunds.mine), refundWindowDays: ctx.refundWindowDays?.() ?? REFUND_WINDOW_DAYS,
         subscriptions: store.subscriptionsOf(me).map((s) => ({ id: s.id, provider: s.provider, tier: s.tier, status: s.status, amount: s.amount, currency: s.currency, periodEnd: s.periodEnd || null, cancelAtPeriodEnd: s.cancelAtPeriodEnd, test: s.mode === 'test' })),
-        prefs: store.prefs(me), portal: !!stripe && !!store.customer(me, 'stripe', stripe.mode),
+        prefs: store.prefs(me), portal: !!portalMode(me),
       };
     }],
     ['POST', /^\/v1\/me\/support\/prefs$/, async (req) => {
@@ -846,10 +867,11 @@ export function supportRoutes(ctx: SupportContext) {
     ['POST', /^\/v1\/support\/portal$/, async (req) => {
       const me = ctx.authed(req);
       ctx.limitCheckout(`portal:${me}`);
-      const p = ready('stripe') ?? fail(400, 'provider_disabled');
-      const customer = store.customer(me, 'stripe', p.mode) || fail(404, 'no_customer');
+      if (!servedModes(provider('stripe')).length) fail(400, 'provider_disabled');
+      const mode = portalMode(me) ?? fail(404, 'no_customer');
+      const customer = store.customer(me, 'stripe', mode);
       try {
-        return { url: await stripePortal(stripeOf(p.mode), customer, `${base}/konto#wsparcie`) };
+        return { url: await stripePortal(stripeOf(mode), customer, `${base}/konto#wsparcie`) };
       } catch (err) {
         console.error(`wsparcie: portal: ${scrub((err as Error).message)}`);
         return fail(424, 'provider_error');

@@ -47,7 +47,7 @@ const pages: Record<string, unknown[]> = {};
 const keys: Record<string, { device: string; publicKey: string }> = {};
 const stored = new Map<string, unknown>();
 /** What the fake browser and server do next. */
-const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false };
+const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false, groupSenders: undefined as Record<string, string[]> | undefined };
 let onVisible = () => {};
 let chat: any, e2e: any, crypto_: any, phoneKey: any, ala: any;
 
@@ -94,7 +94,8 @@ before(async () => {
       await new Promise((r) => setTimeout(r, now.keysMs));
       const k = keys[at.slice('/v1/keys/'.length)];
       body = { keys: k ? [{ device: k.device, pub: k.publicKey }] : [] };
-    } else if (at === '/v1/keys' && now.revoked) {
+    } else if (at.endsWith('/g1/keys')) body = { keys: [], ...(now.groupSenders ? { senders: now.groupSenders } : {}) };
+    else if (at === '/v1/keys' && now.revoked) {
       status = 403;
       body = { error: 'device_revoked' };
     } else if (at.includes('/wraps')) body = { wraps: [] };
@@ -176,6 +177,22 @@ describe('the phone app: the open conversation', () => {
 });
 
 describe('the phone app: its key', () => {
+  it('a group message sealed with a key that is not its sender\'s says so', async () => {
+    const eve = await crypto_.newDeviceKey(false);
+    const sealed = (k: unknown) => crypto_.encrypt('hej', k, [{ device: phoneKey.device, pub: phoneKey.publicKey }], crypto_.groupAad('g1', 'ala2'));
+    const open = async (k: unknown) => e2e.openGroup({ id: 1, group: 'g1', from: 'ala2', text: await sealed(k) });
+    // an older server cannot tell: shown as before
+    assert.equal((await open(eve)).unverified, undefined);
+    e2e.groupsChanged();
+    now.groupSenders = { ala2: [ala.publicKey] };
+    assert.equal((await open(ala)).text, 'hej');
+    const forged = await open(eve);
+    assert.equal(forged.unverified, true);
+    assert.ok(forged.text.endsWith('hej') && forged.text !== 'hej');
+    now.groupSenders = undefined;
+    e2e.groupsChanged();
+  });
+
   it('a storage that fails for a moment does not cost the kept key', async () => {
     now.readFails = 1;
     await e2e.startKeys('me');

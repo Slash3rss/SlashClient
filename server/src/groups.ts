@@ -125,6 +125,12 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(grou
     return (this.sql.prepare('SELECT uuid FROM chat_group_members WHERE group_id = ? ORDER BY joined_at, rowid').all(id) as { uuid: string }[]).map((r) => r.uuid);
   }
 
+  /** Who wrote the messages a member sees, those who left since too. */
+  authors(id: string, reader: string): string[] {
+    return (this.sql.prepare(`SELECT DISTINCT from_uuid AS uuid FROM chat_group_messages WHERE group_id = ?
+      AND id > (SELECT since_id FROM chat_group_members WHERE group_id = ? AND uuid = ?)`).all(id, id, reader) as { uuid: string }[]).map((r) => r.uuid);
+  }
+
   members(id: string): { uuid: string; joinedAt: number }[] {
     return this.sql.prepare('SELECT uuid, joined_at AS joinedAt FROM chat_group_members WHERE group_id = ? ORDER BY joined_at, rowid').all(id) as never;
   }
@@ -456,11 +462,15 @@ export function createGroups(deps: Deps) {
       store.markRead(id, me);
       return { ok: true };
     }],
-    // the public keys of every member's most recent launchers, to encrypt a message for the group
+    // the public keys of every member's most recent launchers, to encrypt a message for the group;
+    // `senders` (0.9.89+): every key, now or before, of the members and of who wrote what this player sees,
+    // only to check who a message is from, never to encrypt for
     ['GET', /^\/v1\/groups\/([\w-]{1,32})\/keys$/, (req, [id]) => {
       const me = authed(req);
       groupOf(me, id);
-      return { keys: store.memberIds(id).flatMap((user) => db.deviceKeysFor(user, KEYS_PER_MEMBER).map((k) => ({ user, ...k }))) };
+      const members = store.memberIds(id);
+      const senders = Object.fromEntries([...new Set([...members, ...store.authors(id, me)])].map((user) => [user, [...db.deviceKeys(user).map((k) => k.pub), ...db.pastDeviceKeys(user)]]));
+      return { keys: members.flatMap((user) => db.deviceKeysFor(user, KEYS_PER_MEMBER).map((k) => ({ user, ...k }))), senders };
     }],
     // any member may bring in their own friends
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/members$/, async (req, [id]) => {

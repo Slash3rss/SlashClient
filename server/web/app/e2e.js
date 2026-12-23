@@ -128,15 +128,37 @@ async function keysOf(userId) {
 const sendersOf = (userId) => keysOf(userId).catch(() => keysOf(userId)).then(() => seenKeys.get(userId), () => undefined);
 
 /**
- * Whether a direct message surely comes from `from` (main.ts `openMessageText`): its key is one of their
+ * Whether a message surely comes from `from` (main.ts `openMessageText`): its key is one of their
  * devices' (ours for our own), and a key handed over later came from a device of this account.
- * Group messages are not checked, as in the launcher.
  */
-async function fromSender(opened, from) {
-  const theirs = await sendersOf(from);
+async function fromSender(opened, from, group) {
+  const theirs = group ? await groupSendersOf(group, from, opened.sender) : await sendersOf(from);
   if (!theirs) return true;
   const mine = new Set([own.publicKey, ...((await sendersOf(me)) ?? [])]);
   return (theirs.has(opened.sender) || (from === me && mine.has(opened.sender))) && (!opened.handedBy || mine.has(opened.handedBy));
+}
+
+/** A group's keys to encrypt for, asked once for a page of messages; `checked`: the server (0.9.89+) also said who the messages may come from. */
+function groupInfo(group, maxAge = 60_000) {
+  const hit = groupKeys.get(group);
+  if (hit && Date.now() - hit.at < maxAge) return hit.info;
+  const info = api('GET', `/v1/groups/${group}/keys`).then(({ keys, senders }) => {
+    for (const [user, pubs] of Object.entries(senders ?? {})) seenKeys.set(user, new Set([...(seenKeys.get(user) ?? []), ...pubs]));
+    return { keys, checked: !!senders };
+  });
+  groupKeys.set(group, { at: Date.now(), info });
+  info.catch(() => groupKeys.get(group)?.info === info && groupKeys.delete(group));
+  return info;
+}
+
+/** The keys a group message of `from` may come from; undefined when the server cannot tell. A key not seen yet (a member's new device) is asked for again. */
+async function groupSendersOf(group, from, sender) {
+  for (const maxAge of [60_000, 2_000]) {
+    if (seenKeys.get(from)?.has(sender)) break;
+    const info = await groupInfo(group, maxAge).catch(() => groupInfo(group)).catch(() => undefined);
+    if (!info?.checked) return undefined;
+  }
+  return seenKeys.get(from) ?? new Set();
 }
 
 /** A direct message as it goes to the server: for the friend's devices and ours (as it is when the friend has no key: an old launcher). */
@@ -150,18 +172,13 @@ export async function sealDirect(to, text) {
 
 export async function sealGroup(group, text) {
   if (!own || text.length > 2000) return text;
-  let hit = groupKeys.get(group);
-  if (!hit || Date.now() - hit.at > 60_000) {
-    hit = { at: Date.now(), keys: (await api('GET', `/v1/groups/${group}/keys`)).keys };
-    groupKeys.set(group, hit);
-  }
-  return encrypt(text, own, groupDevices(hit.keys, own), groupAad(group, me));
+  return encrypt(text, own, groupDevices((await groupInfo(group)).keys, own), groupAad(group, me));
 }
 
 /** A message with its text (and its picture's key) opened when this phone can; `aad` is the conversation's. */
 async function openWith(m, aad, kind) {
   const out = { ...m };
-  const verified = async (opened) => kind === 'g' || !opened || (await fromSender(opened, m.from));
+  const verified = async (opened) => !opened || (await fromSender(opened, m.from, kind === 'g' ? m.group : undefined));
   if (m.image?.id) {
     const opened = own && isEncrypted(m.image.key) ? await decrypt(m.image.key, own, aad, wraps.get(`${kind}${m.id}:image`)) : undefined;
     // a picture whose key is not surely the friend's stays closed

@@ -150,7 +150,7 @@ function providerCard(p) {
     el('div', { class: 'row' }, icon(info.icon), el('h3', { class: 'grow', textContent: info.name }),
       p.enabled ? el('span', { class: `chip ${p.mode === 'live' ? 'green' : 'gold'}`, textContent: p.mode === 'live' ? 'LIVE' : 'TEST' }) : el('span', { class: 'chip', textContent: 'wyłączony' })),
     el('p', { class: 'muted small', textContent: info.note }),
-    el('label', { class: 'row small' }, el('span', { class: 'switch' }, enabled, el('span')), 'Włączony (strona „Wesprzyj” go pokazuje)'),
+    el('label', { class: 'row small' }, el('span', { class: 'switch' }, enabled, el('span')), 'Włączony (strona „Wesprzyj” go pokazuje). Wyłączenie wstrzymuje tylko nowe wpłaty, trwające subskrypcje działają dalej.'),
     el('label', { class: 'st-field' }, el('span', { textContent: 'Tryb' }), mode),
     keyFields('test'), keyFields('live'),
     methods ? el('label', { class: 'st-field' }, el('span', { textContent: 'Metody płatności (po przecinku, np. card,blik,p24)' }), methods) : '',
