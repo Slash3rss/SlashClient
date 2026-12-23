@@ -5,11 +5,12 @@ import { decrypt, encrypt, isEncrypted, type DeviceKey, type PublicDevice } from
  * messages (chatCrypto.ts): a fresh key per message, wrapped for the launchers of everyone in the
  * group at the moment it is sent. Someone added later was not in the keys of what came before;
  * someone who left is not in the keys of what comes after. `aad` ties a message to its group and
- * sender, so the server cannot move it to another group or pass it off as someone else's.
+ * sender, so it cannot be moved to another group; that it was sealed with one of the sender's own
+ * keys is checked when it is opened (main.ts), as in direct messages.
  */
 
 export interface GroupKey { user: string; device: string; pub: string }
-export interface GroupChatMessage { group: string; from: string; text: string; encrypted?: boolean; unreadable?: boolean }
+export interface GroupChatMessage { group: string; from: string; text: string; encrypted?: boolean; unreadable?: boolean; unverified?: boolean }
 
 const MAX_TEXT = 2000;
 
@@ -35,11 +36,15 @@ export function sealGroupText(text: string, own: DeviceKey, keys: GroupKey[], gr
 
 /**
  * A message as this launcher reads it; one not sealed for it says so instead of the envelope. `own`
- * is the launcher's key, or a function that also tries history handed over to it (chatKeys.ts).
+ * is the launcher's key, or a function that also tries history handed over to it and checks the
+ * sender (chatKeys.ts); one not surely its sender's is shown with `unverifiedText` around it.
  */
-export function openGroupMessage<T extends GroupChatMessage>(m: T, own: DeviceKey | ((text: string, aad: string) => string | undefined), unreadableText: string): T {
+export function openGroupMessage<T extends GroupChatMessage>(m: T, own: DeviceKey | ((text: string, aad: string) => { text: string; verified: boolean } | undefined), unreadableText: string,
+  unverifiedText = (text: string) => text): T {
   if (!isEncrypted(m.text)) return m;
   const aad = groupAad(m.group, m.from);
-  const text = typeof own === 'function' ? own(m.text, aad) : decrypt(m.text, own, aad);
-  return text === undefined ? { ...m, text: unreadableText, encrypted: true, unreadable: true } : { ...m, text, encrypted: true };
+  const plain = typeof own === 'function' ? undefined : decrypt(m.text, own, aad);
+  const opened = typeof own === 'function' ? own(m.text, aad) : plain === undefined ? undefined : { text: plain, verified: true };
+  if (!opened) return { ...m, text: unreadableText, encrypted: true, unreadable: true };
+  return opened.verified ? { ...m, text: opened.text, encrypted: true } : { ...m, text: unverifiedText(opened.text), encrypted: true, unverified: true };
 }

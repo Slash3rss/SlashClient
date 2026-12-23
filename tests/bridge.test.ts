@@ -1,8 +1,25 @@
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import { describe, it } from 'node:test';
 import { GameBridge } from '../src/main/bridge';
 
 describe('game bridge', () => {
+  it('puts a letter cut between two chunks together', async () => {
+    let got: unknown;
+    const bridge = new GameBridge({ call: async (_m, _p, body) => ((got = body), {}), state: () => ({}) });
+    const { url, key } = await bridge.start();
+    const body = Buffer.from(JSON.stringify({ text: 'zażółć' }));
+    const cut = body.indexOf('ż') + 1;
+    const socket = net.connect(Number(new URL(url).port), '127.0.0.1');
+    socket.write(`POST /v1/messages/abc HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer ${key}\r\nContent-Length: ${body.length}\r\n\r\n`);
+    socket.write(body.subarray(0, cut));
+    await new Promise((r) => setTimeout(r, 100));
+    socket.write(body.subarray(cut));
+    await new Promise((r) => socket.resume().on('close', r));
+    bridge.stop();
+    assert.deepEqual(got, { text: 'zażółć' });
+  });
+
   it('needs the key, passes only friends and messages, and streams events', async () => {
     const calls: string[] = [];
     const bridge = new GameBridge({

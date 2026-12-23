@@ -248,7 +248,6 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
   // a jar there both on and off counts as on
   const byName = new Map<string, ModFile>();
   for (const f of files) if (!byName.get(f.filename)?.enabled) byName.set(f.filename, f);
-  const manifest = await readManifest(gameDir);
   const ready = plan.items.filter((i) => i.status === 'ready');
   // every new version is downloaded aside first: one failed download leaves the profile as it was, not half moved
   const swaps: { item: MoveItem; f: ModFile; next: MoveVersion; filename: string; tmp: string; extra?: boolean }[] = [];
@@ -274,6 +273,8 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
     for (const s of swaps) await fs.rm(s.tmp, { force: true }).catch(() => {});
     throw err;
   }
+  // read after the downloads: something installed meanwhile stays on the list
+  const manifest = await readManifest(gameDir);
   const moved: MoveVersion[] = [];
   try {
     for (const { item, f, next, filename, tmp, extra } of swaps) {

@@ -289,6 +289,8 @@ export class GameBridge {
   }
 
   private async body(req: http.IncomingMessage): Promise<unknown> {
+    // a letter cut between two chunks is put together again
+    req.setEncoding('utf8');
     let raw = '';
     for await (const chunk of req) {
       raw += chunk;

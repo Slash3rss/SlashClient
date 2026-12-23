@@ -238,7 +238,17 @@ const MOD_CHECK_MS = 6 * 60 * 60_000;
 
 /** Mod ids that are already installed (by Modrinth project id), so a pack doesn't reinstall them. */
 export async function installedProjectIds(gameDir: string): Promise<Set<string>> {
-  return new Set((await readManifest(gameDir)).map((m) => m.projectId));
+  return new Set((await presentManifest(gameDir)).map((m) => m.projectId));
+}
+
+/** The notes whose files are really there (on or off): one the player deleted in the folder is not installed any more. */
+export async function presentManifest(gameDir: string): Promise<ManifestEntry[]> {
+  const manifest = await readManifest(gameDir);
+  const files = new Set<string>();
+  for (const [type, folder] of Object.entries(FOLDERS)) {
+    for (const f of await fs.readdir(inGame(gameDir, folder)).catch(() => [] as string[])) files.add(`${type}:${f.replace(/\.disabled$/, '')}`);
+  }
+  return manifest.filter((m) => files.has(`${m.type}:${m.filename}`));
 }
 
 // ---------- installed content, tracked per instance ----------
@@ -285,8 +295,17 @@ async function readList(root: string): Promise<ManifestEntry[]> {
 }
 
 async function writeList(root: string, entries: ManifestEntry[]): Promise<void> {
-  await fs.mkdir(path.dirname(manifestPath(root)), { recursive: true });
-  await fs.writeFile(manifestPath(root), JSON.stringify(entries, null, 2));
+  const file = manifestPath(root);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  // written aside and moved in: a list cut short by a crash would read as an empty one
+  const tmp = `${file}.${process.pid}.tmp`;
+  const json = JSON.stringify(entries, null, 2);
+  await fs.writeFile(tmp, json);
+  // an antivirus holding the old list for a moment (Windows): written straight into it, an installed mod must not count as failed
+  await fs.rename(tmp, file).catch(async () => {
+    await fs.writeFile(file, json);
+    await fs.rm(tmp, { force: true }).catch(() => {});
+  });
 }
 
 const isPack = (m: ManifestEntry) => m.type === 'resourcepack';
@@ -297,7 +316,22 @@ export async function readManifest(gameDir: string): Promise<ManifestEntry[]> {
   return sharesPacks(gameDir) ? [...own.filter((m) => !isPack(m)), ...(await readList(sharedPacksRoot())).filter(isPack)] : own;
 }
 
-export async function writeManifest(gameDir: string, entries: ManifestEntry[]): Promise<void> {
+/** Changes to the lists go one after another (all profiles together: they may share the packs' list), or two installs would drop each other's notes. */
+let listChanges: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const run = listChanges.then(change);
+  listChanges = run.catch(() => undefined);
+  return run;
+}
+
+/** Changes the list as it is at that moment, not as it was when a long download began. */
+export function changeManifest(gameDir: string, change: (current: ManifestEntry[]) => ManifestEntry[]): Promise<void> {
+  return inTurn(async () => saveManifest(gameDir, change(await readManifest(gameDir))));
+}
+
+export const writeManifest = (gameDir: string, entries: ManifestEntry[]): Promise<void> => changeManifest(gameDir, () => entries);
+
+async function saveManifest(gameDir: string, entries: ManifestEntry[]): Promise<void> {
   if (!sharesPacks(gameDir)) return writeList(gameDir, entries);
   // the notes about the profile's own packs stay: they are there again once sharing is switched off
   const own = (await readList(gameDir)).filter(isPack);
@@ -306,9 +340,11 @@ export async function writeManifest(gameDir: string, entries: ManifestEntry[]): 
 }
 
 /** The profile's notes about its own packs put on the shared list, for those just copied there (sharedPacks.ts). */
-export async function shareManifest(gameDir: string, copied: string[]): Promise<void> {
-  const notes = (await readList(gameDir)).filter((m) => isPack(m) && copied.includes(m.filename));
-  if (notes.length) await writeList(sharedPacksRoot(), mergeManifest(await readList(sharedPacksRoot()), notes));
+export function shareManifest(gameDir: string, copied: string[]): Promise<void> {
+  return inTurn(async () => {
+    const notes = (await readList(gameDir)).filter((m) => isPack(m) && copied.includes(m.filename));
+    if (notes.length) await writeList(sharedPacksRoot(), mergeManifest(await readList(sharedPacksRoot()), notes));
+  });
 }
 
 /** Everything in mods/, resourcepacks/ and shaderpacks/, including files added by hand. */
@@ -344,7 +380,7 @@ export async function removeContent(gameDir: string, type: ContentType, filename
   const file = contentFile(gameDir, type, filename);
   await fs.rm(file, { force: true });
   await fs.rm(`${file}.disabled`, { force: true });
-  await writeManifest(gameDir, (await readManifest(gameDir)).filter((m) => !(m.type === type && m.filename === filename)));
+  await changeManifest(gameDir, (current) => current.filter((m) => !(m.type === type && m.filename === filename)));
 }
 
 /** The file of a datapack to download: the given version, or the newest one for this game version. */
@@ -386,7 +422,8 @@ export async function installProject(
   versionId?: string,
   role: InstallRole = 'direct',
 ): Promise<string[]> {
-  let manifest = await readManifest(gameDir);
+  let manifest = await presentManifest(gameDir);
+  const added: ManifestEntry[] = [];
   const installed: string[] = [];
   const queue = [projectId];
   const seen = new Set<string>();
@@ -427,6 +464,7 @@ export async function installProject(
       ...dependencyMark(id === projectId, role, manifest.find((m) => m.projectId === id)),
     };
     manifest = [...manifest.filter((m) => !gone.includes(m) && !(m.type === type && m.filename === entry.filename)), entry];
+    added.push(entry);
     installed.push(project.title);
 
     if (type === 'mod') {
@@ -435,7 +473,8 @@ export async function installProject(
       }
     }
   }
-  await writeManifest(gameDir, await readManifest(gameDir).then((current) => mergeManifest(current, manifest)));
+  // only what is new: what the player removed meanwhile must not come back to the list
+  await changeManifest(gameDir, (current) => mergeManifest(current, added));
   return installed;
 }
 
@@ -489,13 +528,16 @@ export async function checkUpdates(gameDir: string, gameVersion: string, loader:
   if (unknown.length) {
     const ids = [...new Set(unknown.map((f) => current[f.sha1].project_id))];
     const projects = await get<ProjectSummary[]>(`${API}/projects?ids=${encodeURIComponent(JSON.stringify(ids))}`);
+    const adopted: ManifestEntry[] = [];
     for (const f of unknown) {
       const v = current[f.sha1];
       const p = projects.find((x) => x.id === v.project_id);
       // put there by the player (or a modpack), not pulled in as a dependency: never offered as a leftover library
-      manifest.push({ type: f.type, filename: f.filename, projectId: v.project_id, versionId: v.id, versionNumber: v.version_number, title: p?.title ?? f.filename, iconUrl: p?.icon_url, dependency: false });
+      adopted.push({ type: f.type, filename: f.filename, projectId: v.project_id, versionId: v.id, versionNumber: v.version_number, title: p?.title ?? f.filename, iconUrl: p?.icon_url, dependency: false });
     }
-    await writeManifest(gameDir, manifest);
+    manifest.push(...adopted);
+    // a note written meanwhile knows more than this one
+    await changeManifest(gameDir, (current) => mergeManifest(adopted, current));
   }
 
   // files installed from CurseForge are checked there (curseforge.ts), not here

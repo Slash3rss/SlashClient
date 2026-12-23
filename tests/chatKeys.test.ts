@@ -126,6 +126,32 @@ describe('who sent an encrypted message', () => {
     assert.equal(keys.openVerified(encrypt('hej', bob, [{ device: eve.device, pub: eve.publicKey }], 'bob|ala'), 'bob|ala', 'bob', bobs), undefined);
   });
 
+  it('does not hand a group message over as someone\'s when its key is not theirs', async () => {
+    const [ala, bob, eve, phone] = [newDeviceKey(), newDeviceKey(), newDeviceKey(), newDeviceKey()];
+    const forAla = [{ device: ala.device, pub: ala.publicKey }];
+    const aad = 'group:g1|bob';
+    const items = [bob, eve].map((k, i) => ({ kind: 'g', id: i + 1, from: 'bob', group: 'g1', text: encrypt('hej', k, forAla, aad) }));
+    const handed = async (groupSenders?: () => Promise<ReadonlySet<string> | undefined>) => {
+      let shares: any[] = [{ account: 'ala', device: phone.device, pub: phone.publicKey, cursor: 'm0', done: 0 }];
+      const ids: number[] = [];
+      const keys = new ChatKeys({
+        call: async (method, url, body) => {
+          if (url === '/v1/chat-keys') return { devices: [], backup: null, limits: { wrapsPerRequest: 200, historyPerRequest: 200, handoverDays: 30 } } as any;
+          if (url.startsWith('/v1/chat-keys/history')) return { items, next: null } as any;
+          if (method === 'POST' && url === '/v1/chat-keys/wraps') ids.push(...(body as any).wraps.map((w: any) => w.id));
+          return { wraps: [], next: null } as any;
+        },
+        own: () => ala, me: () => 'ala', shares: () => shares, saveShares: (list) => { shares = list; }, emit: () => {}, senders: async () => new Set(), groupSenders,
+      });
+      await keys.refresh();
+      await keys.resume();
+      return ids;
+    };
+    assert.deepEqual(await handed(async () => new Set([bob.publicKey])), [1]);
+    // an older server cannot tell: as before
+    assert.deepEqual(await handed(async () => undefined), [1, 2]);
+  });
+
   it('still shows the player\'s own messages from a device removed since as theirs', async () => {
     const ala = newDeviceKey();
     const oldPc = newDeviceKey();

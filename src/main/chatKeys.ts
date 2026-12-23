@@ -60,6 +60,8 @@ export interface ChatKeysDeps {
   me: () => string | undefined;
   /** a friend's device keys, current and past, to check who sent a message before handing it over; throws when they cannot be fetched now */
   senders: (user: string) => Promise<ReadonlySet<string>>;
+  /** the same for a message of a group; undefined when the server cannot tell (an older one) */
+  groupSenders?: (group: string, from: string, text: string) => Promise<ReadonlySet<string> | undefined>;
   shares: () => ShareTarget[];
   saveShares: (list: ShareTarget[]) => void;
   /** to the page and the game: 'chat-keys-state', 'chat-device-new', 'chat-history', 'chat-share-done' */
@@ -250,15 +252,10 @@ export class ChatKeys {
       await this.deps.call('POST', `/v1/chat-keys/devices/${device}`, { handover: 'declined' });
       return this.refresh();
     }
-    this.addShare({ account: me, device, pub: d.pub, cursor: 'm0', done: 0 });
+    this.saveShare({ account: me, device, pub: d.pub, cursor: 'm0', done: 0 });
     await this.deps.call('POST', `/v1/chat-keys/devices/${device}`, { handover: 'sharing' }).catch(() => undefined);
     this.resume();
     return this.view();
-  }
-
-  private addShare(t: ShareTarget) {
-    const list = this.deps.shares().filter((s) => !(s.account === t.account && s.device === t.device));
-    this.deps.saveShares([...list, t]);
   }
 
   private saveShare(t: ShareTarget | undefined, remove = false) {
@@ -308,8 +305,9 @@ export class ChatKeys {
           const env = item[field];
           if (!env || envelopeDevices(env).includes(t.device)) continue;
           const ref = { kind: item.kind, id: item.id, field };
-          // a message that is not surely its sender's is not passed on as theirs (group messages are not checked anywhere yet)
-          if (item.kind === 'm' && !this.openVerified(env, aad, item.from, await this.deps.senders(item.from), ref)?.verified) continue;
+          // a message that is not surely its sender's is not passed on as theirs
+          const senders = item.kind === 'm' ? await this.deps.senders(item.from) : await this.deps.groupSenders?.(item.group!, item.from, env);
+          if (senders && !this.openVerified(env, aad, item.from, senders, ref)?.verified) continue;
           const key = this.key(env, aad, ref);
           if (key) wraps.push({ ...ref, ...rewrap(key, own, { device: t.device, pub: t.pub }, aad) });
         }
@@ -357,7 +355,7 @@ export class ChatKeys {
     await this.deps.call('POST', '/v1/chat-keys/backup', { device: key.device, pub: key.publicKey, blob });
     // a backup replaced: the old one's hand-over is moot
     for (const s of this.deps.shares().filter((x) => x.account === me && x.backup)) this.saveShare(s, true);
-    this.addShare({ account: me, device: key.device, pub: key.publicKey, cursor: 'm0', done: 0, backup: true });
+    this.saveShare({ account: me, device: key.device, pub: key.publicKey, cursor: 'm0', done: 0, backup: true });
     this.backupKey = key;
     await this.refresh();
     return this.view();
@@ -417,7 +415,7 @@ export class ChatKeys {
     await this.loadWraps(key.device);
     this.deps.emit({ type: 'chat-history' });
     const own = this.deps.own();
-    this.addShare({ account: me!, device: own.device, pub: own.publicKey, cursor: 'm0', done: 0, own: true });
+    this.saveShare({ account: me!, device: own.device, pub: own.publicKey, cursor: 'm0', done: 0, own: true });
     this.changed();
     void this.resume();
     return this.view();

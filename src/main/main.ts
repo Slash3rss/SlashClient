@@ -28,7 +28,7 @@ import { initChangelog } from './changelog';
 import { DiscordPresence, presenceFromLog, type Presence } from './discord';
 import { activityFromLog, SocialClient, SocialError, type Activity, type SocialUser, type Status } from './social';
 import { decorate, serverKey, StatusRules, Throttle, type GameStatus } from './serverStatus';
-import { encrypt, isEncrypted, newDeviceKey, type DeviceKey, type PublicDevice } from './chatCrypto';
+import { encrypt, isEncrypted, newDeviceKey, senderKey, type DeviceKey, type PublicDevice } from './chatCrypto';
 import { groupAad, openGroupMessage, sealGroupText, type GroupChatMessage, type GroupKey } from './groupChat';
 import { ChatKeys, type WrapRef } from './chatKeys';
 import { createGifMedia } from './gifMedia';
@@ -2683,7 +2683,8 @@ const social = new SocialClient({
   emit: (raw) => {
     // a friend's message waits for their devices' keys (fetched once, kept a while) so it can be checked; the events keep their order
     const direct = (raw.type === 'message' || raw.type === 'message-edit' || raw.type === 'message-delete') && raw.message ? (raw.message as ChatMessage) : undefined;
-    socialEvents = socialEvents.then(() => (direct ? knowSenders([direct]) : undefined)).then(() => socialEvent(raw)).catch((err) => console.error('zdarzenie:', (err as Error).message));
+    const grouped = typeof raw.type === 'string' && raw.type.startsWith('group-message') && raw.message ? (raw.message as GroupChatMessage) : undefined;
+    socialEvents = socialEvents.then(() => (direct ? knowSenders([direct]) : grouped ? knowGroupSenders(grouped.group, [grouped]) : undefined)).then(() => socialEvent(raw)).catch((err) => console.error('zdarzenie:', (err as Error).message));
   },
   onReady: () => {
     // another account than before: nothing of the old one's keys stays in memory
@@ -3137,6 +3138,10 @@ const historyKeys = new ChatKeys({
     if ((err as SocialError).httpStatus === 403 || (err as SocialError).httpStatus === 404) return new Set<string>();
     throw err;
   }),
+  groupSenders: async (group, from, text) => {
+    await knowGroupSenders(group, [{ from, text }]);
+    return groupSenderOf(group, from)?.senders;
+  },
   shares: () => store.settings.chatShares ?? [],
   saveShares: (list) => {
     store.settings.chatShares = list;
@@ -3256,23 +3261,44 @@ function openMessageText(m: ChatMessage): ChatMessage {
 
 /** Group chats: the members' launcher keys, kept a little (dropped when the group or someone's keys change). */
 const groupKeys = new Map<string, { at: number; keys: GroupKey[] }>();
+/** Groups whose server also says who the messages may come from (0.9.89+), by whether it does. */
+const groupChecked = new Map<string, boolean>();
+async function groupKeysOf(group: string): Promise<GroupKey[]> {
+  const { keys, senders } = await social.call<{ keys: GroupKey[]; senders?: Record<string, string[]> }>('GET', `/v1/groups/${group}/keys`);
+  groupKeys.set(group, { at: Date.now(), keys });
+  for (const [user, pubs] of Object.entries(senders ?? {})) seenKeys.set(user, new Set([...(seenKeys.get(user) ?? []), ...pubs]));
+  groupChecked.set(group, !!senders);
+  return keys;
+}
 async function sealGroup(group: string, text: string): Promise<string> {
   const me = social.state().user?.id;
   if (!me) return text;
-  let hit = groupKeys.get(group);
-  if (!hit || Date.now() - hit.at > 60_000) {
-    hit = { at: Date.now(), keys: (await social.call<{ keys: GroupKey[] }>('GET', `/v1/groups/${group}/keys`)).keys };
-    groupKeys.set(group, hit);
-  }
-  return sealGroupText(text, chatKey(), hit.keys, group, me);
+  const hit = groupKeys.get(group);
+  return sealGroupText(text, chatKey(), hit && Date.now() - hit.at <= 60_000 ? hit.keys : await groupKeysOf(group), group, me);
 }
+/** Before opening these messages of a group: its senders' keys, asked for again only when one of them has a key not seen yet (a member's new device). */
+async function knowGroupSenders(group: string, messages: { from: string; text?: string; image?: unknown }[]): Promise<void> {
+  const known = (from: string, env: unknown) => typeof env !== 'string' || !isEncrypted(env) || !!seenKeys.get(from)?.has(senderKey(env) ?? '');
+  const hit = groupKeys.get(group);
+  // an older server cannot tell: not asked with every message
+  if (groupChecked.get(group) === false && hit && Date.now() - hit.at <= 60_000) return;
+  if (groupChecked.has(group) && messages.every((m) => known(m.from, m.text) && known(m.from, (m.image as { key?: unknown } | undefined)?.key))) return;
+  // tried twice; when it cannot be asked, the messages are not marked unverified for that
+  await groupKeysOf(group).catch(() => groupKeysOf(group)).catch(() => groupChecked.delete(group));
+}
+const groupSenderOf = (group: string, from: string) => (groupChecked.get(group) ? { from, senders: seenKeys.get(from) ?? new Set<string>() } : undefined);
 /** A group message as the page and the game get it: its text and its picture's key opened, when this launcher can. */
 function openGroup<T extends GroupChatMessage>(m: T): T {
   const id = (m as { id?: unknown }).id;
   const ref = (field: WrapRef['field']): WrapRef | undefined => (typeof id === 'number' ? { kind: 'g', id, field } : undefined);
-  const opened = openGroupMessage(m, (text, aad) => historyKeys.open(text, aad, ref('text')), t('Wiadomość zaszyfrowana dla innego urządzenia.'));
+  const sender = groupSenderOf(m.group, m.from);
+  const opened = openGroupMessage(m, (text, aad) => {
+    if (sender) return historyKeys.openVerified(text, aad, sender.from, sender.senders, ref('text'));
+    const plain = historyKeys.open(text, aad, ref('text'));
+    return plain === undefined ? undefined : { text: plain, verified: true };
+  }, t('Wiadomość zaszyfrowana dla innego urządzenia.'), (text) => t('[Nie można potwierdzić nadawcy] {0}', text));
   const image = (m as { image?: unknown }).image;
-  if (image) return { ...opened, image: openImageKey(image, groupAad(m.group, m.from), ref('image')) };
+  if (image) return { ...opened, image: openImageKey(image, groupAad(m.group, m.from), ref('image'), sender) };
   const gone = removedText((m as { imageRemoved?: RemovedImage }).imageRemoved, t);
   return gone ? { ...opened, text: gone } : opened;
 }
@@ -3284,7 +3310,7 @@ const imageCache = new ImageCache();
 
 /**
  * A message's picture with its key opened (`aad`: what the key's encryption is bound to: the two people, or the group and sender).
- * `sender`: in a conversation with a friend, a key that is not surely theirs leaves the picture closed.
+ * `sender`: a key that is not surely theirs leaves the picture closed.
  */
 function openImageKey(image: unknown, aad: string, ref?: WrapRef, sender?: { from: string; senders: ReadonlySet<string> }): ChatImageView | undefined {
   const i = image as { id?: unknown; key?: unknown; size?: unknown };
@@ -3487,7 +3513,9 @@ async function chatCall(method: string, apiPath: string, body?: unknown) {
   // the Multimedia panel (0.9.36+): each picture's key opened as in its conversation
   if (method === 'GET' && /^\/v1\/(messages|groups)\/[\w-]+\/media(\?.*)?$/.test(apiPath)) {
     const res = await social.call<{ media?: MediaItem[] }>(method, apiPath, body);
-    const media = (res?.media ?? []).map((m) => ({ ...m, image: openImageKey(m.image, m.group ? groupAad(m.group, m.from) : `${m.from}|${m.to}`, { kind: m.group ? 'g' : 'm', id: m.id, field: 'image' }) }));
+    const inGroup = (res?.media ?? []).filter((m) => m.group);
+    if (inGroup.length) await knowGroupSenders(inGroup[0].group!, inGroup);
+    const media = (res?.media ?? []).map((m) => ({ ...m, image: openImageKey(m.image, m.group ? groupAad(m.group, m.from) : `${m.from}|${m.to}`, { kind: m.group ? 'g' : 'm', id: m.id, field: 'image' }, m.group ? groupSenderOf(m.group, m.from) : undefined) }));
     return { ...res, media };
   }
   // a new message, or an edited one (server 0.9.23+): the new text is sealed exactly like a new message
@@ -3502,6 +3530,7 @@ async function chatCall(method: string, apiPath: string, body?: unknown) {
       body = { ...(body as object), text: await sealGroup(group[1], (body as { text: string }).text) };
     }
     const res = await social.call<{ messages?: GroupChatMessage[]; message?: GroupChatMessage }>(method, apiPath, body);
+    await knowGroupSenders(group[1], [...(res?.messages ?? []), ...(res?.message ? [res.message] : [])]);
     if (Array.isArray(res?.messages)) return { ...res, messages: res.messages.map(openGroup) };
     if (res?.message) return { ...res, message: openGroup(res.message) };
     return res;

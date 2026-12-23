@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { t } from '../shared/i18n';
-import { contentFile, FOLDERS, mergeManifest, readManifest, writeManifest, type ContentType, type ManifestEntry } from './modrinth';
+import { changeManifest, contentFile, FOLDERS, mergeManifest, readManifest, type ContentType, type ManifestEntry } from './modrinth';
 import { move } from './sharedPacks';
 
 /**
@@ -44,7 +44,7 @@ export async function binContent(gameDir: string, items: { type: ContentType; fi
     await fs.writeFile(path.join(dir, 'batch.json'), JSON.stringify(batch, null, 2));
   }
   const gone = new Set(batch.items.map((i) => `${i.type}:${i.filename}`));
-  if (gone.size) await writeManifest(gameDir, manifest.filter((m) => !gone.has(`${m.type}:${m.filename}`)));
+  if (gone.size) await changeManifest(gameDir, (current) => current.filter((m) => !gone.has(`${m.type}:${m.filename}`)));
   return { id, removed: batch.items.length };
 }
 
@@ -71,7 +71,7 @@ export async function restoreContent(gameDir: string, id: string): Promise<{ res
     if (item.entry) back.push(item.entry);
     restored++;
   }
-  if (back.length) await writeManifest(gameDir, mergeManifest(await readManifest(gameDir), back));
+  if (back.length) await changeManifest(gameDir, (current) => mergeManifest(current, back));
   if (left.length) await fs.writeFile(path.join(dir, 'batch.json'), JSON.stringify({ ...batch, items: left }, null, 2));
   else await fs.rm(dir, { recursive: true, force: true }); // only the empty folders and the note are left
   return { restored, skipped };

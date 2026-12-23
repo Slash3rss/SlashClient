@@ -38,6 +38,13 @@ describe('group chat encryption', () => {
     assert.deepEqual(read('', bob), { group: 'g1', from: 'ala', text: '' });
   });
 
+  it('says when a message is not surely its sender\'s', () => {
+    const m = { group: 'g1', from: 'ala', text: sealGroupText('hasło?', dan, members, 'g1', 'ala') };
+    const open = (verified: boolean) => openGroupMessage<GroupChatMessage>(m, () => ({ text: 'hasło?', verified }), '?', (text) => `[!] ${text}`);
+    assert.deepEqual(open(false), { group: 'g1', from: 'ala', text: '[!] hasło?', encrypted: true, unverified: true });
+    assert.deepEqual(open(true), { group: 'g1', from: 'ala', text: 'hasło?', encrypted: true });
+  });
+
   it('wraps the key once per launcher, its own last', () => {
     const devices = groupDevices([...members, key('ala', alaPc)], alaPc);
     assert.equal(devices.length, 4);

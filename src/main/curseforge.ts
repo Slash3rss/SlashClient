@@ -6,7 +6,7 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  contentFile, dependencyMark, dropOldPackFiles, FOLDERS, mergeManifest, packTarget, playerKeeps, readManifest, removeContent, switchOffAgain, writeManifest, writePackSnapshot,
+  changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, mergeManifest, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
 import { inGame, keepsOldPacks } from './sharedPacks';
@@ -241,7 +241,8 @@ export async function installCurseForgeProject(
   fileId?: string,
   role: InstallRole = 'direct',
 ): Promise<{ installed: string[]; manual: ManualFile[] }> {
-  let manifest = await readManifest(gameDir);
+  let manifest = await presentManifest(gameDir);
+  const added: ManifestEntry[] = [];
   const installed: string[] = [];
   const manual: ManualFile[] = [];
   const queue = [projectId];
@@ -285,6 +286,7 @@ export async function installCurseForgeProject(
         ...dependencyMark(id === projectId, role, manifest.find((m) => m.source === 'curseforge' && m.projectId === id)),
       };
       manifest = [...manifest.filter((m) => !gone.includes(m) && !(m.type === type && m.filename === filename)), entry];
+      added.push(entry);
       installed.push(mod.name);
     }
 
@@ -295,7 +297,7 @@ export async function installCurseForgeProject(
       }
     }
   }
-  await writeManifest(gameDir, mergeManifest(await readManifest(gameDir), manifest));
+  await changeManifest(gameDir, (current) => mergeManifest(current, added));
   return { installed, manual };
 }
 
