@@ -10,6 +10,7 @@ const DISCARD = { title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytor
 const LANG_NAMES = { pl: 'polski', en: 'angielski' };
 
 export async function legalPage() {
+  const main = $('#main');
   const res = await guard(() => api('GET', '/v1/admin/legal'));
   if (!res) return;
 
@@ -56,7 +57,7 @@ export async function legalPage() {
       el('label', { class: 'st-field' }, el('span', { textContent: 'Baner „Projekt / wersja robocza — do weryfikacji przez prawnika”' }), banner));
   });
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Dokumenty' })),
     el('p', { class: 'muted', textContent: 'Regulamin, polityka prywatności i regulamin wsparcia, po polsku i po angielsku. Strona pokazuje ostatnią opublikowaną wersję; szkice widzisz tylko tutaj. Każdy zapis zostaje w historii i w dzienniku.' }),
     varsCard,
@@ -117,6 +118,7 @@ const HELP = [
 ];
 
 async function editor(doc, lang) {
+  const main = $('#main');
   let state = await guard(() => api('GET', `/v1/admin/legal/${doc}/${lang}`));
   if (!state) return;
   const area = el('textarea', { class: 'lg-source', spellcheck: true });
@@ -247,7 +249,7 @@ async function editor(doc, lang) {
     el('a', { class: 'btn', href: state.path, target: '_blank', rel: 'noopener' }, icon('fa-solid fa-arrow-up-right-from-square'), 'Na stronie'),
     el('button', { onclick: async () => { if (!dirty() || await confirmModal(DISCARD)) editor(doc, other); } }, icon('fa-solid fa-language'), `Wersja: ${LANG_NAMES[other]}`));
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     head,
     status,
     el('div', { class: 'glass card lg-publish' },

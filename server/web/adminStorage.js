@@ -61,9 +61,10 @@ function meter(used, total) {
 let timer;
 
 export async function storagePage() {
+  const main = $('#main');
   clearTimeout(timer);
   const s = await guard(() => api('GET', '/v1/admin/storage'));
-  if (!s || !$('#main')) return;
+  if (!s || !main.isConnected) return;
   const others = (b) => s.backends.filter((x) => x.id !== b.id && x.available);
 
   const cards = s.backends.map((b) => {
@@ -135,7 +136,7 @@ export async function storagePage() {
       el('tbody', {}, ...s.top.map((t) => el('tr', {}, el('td', { textContent: t.handle ? `@${t.handle}` : 'usunięte konto' }), el('td', { textContent: String(t.files) }), el('td', { textContent: bytes(t.bytes) })))))
     : el('p', { class: 'muted', textContent: 'Nikt jeszcze niczego nie wrzucił.' }));
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Miejsce na pliki' }), el('div', { class: 'grow' }),
       el('button', { onclick: storagePage }, icon('fa-solid fa-rotate'), 'Odśwież'),
       el('button', { class: 'primary', onclick: () => openForm(s) }, icon('fa-solid fa-plus'), 'Dodaj miejsce')),

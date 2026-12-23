@@ -20,7 +20,8 @@ function left(at) {
 }
 
 export async function challengesPage() {
-  if (!(await load())) return;
+  const main = $('#main');
+  if (!(await load()) || !main.isConnected) return;
   renderList();
 }
 

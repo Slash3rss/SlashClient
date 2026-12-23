@@ -107,7 +107,7 @@ export async function dashboardPage(ctx, fresh = false) {
   if (!main.querySelector('.dash')) main.replaceChildren(el('p', { class: 'muted', textContent: 'Liczenie…' }));
   // `ready`: the cosmetics' names (admin.js), asked for at the same time as the numbers
   const [s] = await Promise.all([guard(() => api('GET', `/v1/admin/stats?days=${period}${fresh ? '&fresh=1' : ''}`)), ctx.ready]);
-  if (!s || !$('#main')) return;
+  if (!s || !main.isConnected) return;
   const days = s.days ?? period;
   const a = s.activity;
   const from = a ? s.from : new Date(Date.now() - (days - 1) * DAY_MS).toISOString().slice(0, 10);
@@ -267,5 +267,5 @@ export async function dashboardPage(ctx, fresh = false) {
       return el('div', { class: 'bar' }, cosmeticEl(id, ctx.capeSlots[id] ?? 'cape', true), el('span', { textContent: ctx.capeNames[id] ?? id }), el('div', { class: 'track' }, fill), el('b', { textContent: String(n) }));
     }) : [el('p', { class: 'muted', textContent: 'Nikt jeszcze nie nosi peleryny.' })])))));
 
-  $('#main').replaceChildren(el('div', { class: 'dash' }, ...out));
+  main.replaceChildren(el('div', { class: 'dash' }, ...out));
 }

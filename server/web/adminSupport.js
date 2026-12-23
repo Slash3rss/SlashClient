@@ -47,12 +47,13 @@ const PROVIDERS = {
 let data;
 
 export async function supportPage() {
+  const main = $('#main');
   data = await guard(() => api('GET', '/v1/admin/support'));
   if (!data) return;
   const month = new Date().toISOString().slice(0, 7);
   const thisMonth = data.revenue.filter((r) => r.month === month);
   const stat = (cls, label, value, note) => el('div', { class: 'glass stat' }, el('small', {}, icon(cls), label), el('b', { textContent: String(value) }), note ? el('em', { textContent: note }) : '');
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Wsparcie' })),
     el('p', { class: 'muted', textContent: 'Dobrowolne wsparcie projektu: poziomy z rangą, kosmetykami i większymi limitami, bez przewag w grze i bez sprzedaży Iskier. Rangę przyznaje tylko potwierdzenie od operatora płatności (webhook).' }),
     data.keyReady ? '' : el('div', { class: 'glass card st-warn' }, icon('fa-solid fa-triangle-exclamation'),
