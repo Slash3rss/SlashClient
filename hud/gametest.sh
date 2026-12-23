@@ -49,6 +49,11 @@ share() {
       sleep 15
       size=$(wc -c < "build/gametest-$i.log" 2> /dev/null || echo 0)
       if [ "$size" = "$last" ]; then still=$((still + 15)); else still=0; last=$size; fi
+      # NeoForge keeps a window with the error open after a failed test, until someone closes it
+      if [ "$still" -ge 15 ] && grep -q "Client gametests failed with an exception" "build/gametest-$i.log"; then
+        stop_game "$i"
+        break
+      fi
       if [ "$still" -ge "${HANG_SECONDS:-240}" ]; then
         hung=1
         stop_game "$i"

@@ -64,16 +64,6 @@ dependencies {
 	}
 }
 
-// a crash ends the test game at once, as on Fabric: NeoForge's own loading window would stay open with the
-// error until someone clicks it, and gametest.sh would take that for a hung game and run it again
-if (testApi) tasks.matching { it.name == 'runClientGameTest' }.configureEach { run ->
-	run.doFirst {
-		def config = new File(run.workingDir, 'config/fml.toml')
-		config.parentFile.mkdirs()
-		config.text = 'earlyWindowControl = false\n'
-	}
-}
-
 // the tests' list is Fabric's own (fabric.mod.json), written out in NeoForge's format
 if (testApi) processGametestResources {
 	def list = file('src/gametest/resources/fabric.mod.json')
