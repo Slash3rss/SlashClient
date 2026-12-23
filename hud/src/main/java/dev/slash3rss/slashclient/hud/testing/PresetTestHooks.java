@@ -26,6 +26,9 @@ public final class PresetTestHooks {
 
 	public static void reset() {
 		HudPresets.clearForTest();
+		// an earlier test (GameHudParts) leaves the game's parts dragged away
+		SlashHud.config.modules.keySet().removeAll(GameParts.IDS);
+		GameParts.defaults(SlashHud.config);
 	}
 
 	/** The modules as the config file holds them, for comparing. */

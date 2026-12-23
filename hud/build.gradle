@@ -2,6 +2,8 @@ plugins {
 	// 26.1+ ships without obfuscation (no remapping); older versions use Mojang's mappings
 	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
 	id 'fabric-loom' version "${loom_version}" apply false
+	// the same mod for NeoForge: -Ploader=neoforge (versions with neoforge_version in their properties)
+	id 'net.neoforged.moddev' version "${moddev_version}" apply false
 }
 
 // ---------- which game version: ./gradlew build -Pmc=26.2 (versions/<mc>.properties) ----------
@@ -18,16 +20,25 @@ ext.fabric_api_version = v.getProperty('fabric_api_version')
 // a version's own loader when its Fabric API needs a newer one (gradle.properties has the default)
 ext.loader_version = v.getProperty('loader_version') ?: project.loader_version
 
-apply plugin: obfuscated ? 'fabric-loom' : 'net.fabricmc.fabric-loom'
+// ---------- which loader: Fabric, or NeoForge with -Ploader=neoforge ----------
+
+def loader = (project.findProperty('loader') ?: 'fabric').toString()
+if (!(loader in ['fabric', 'neoforge'])) throw new GradleException("No loader ${loader}: fabric or neoforge")
+def neoforge = loader == 'neoforge'
+if (neoforge && !v.getProperty('neoforge_version')) throw new GradleException("versions/${mc}.properties has no neoforge_version")
+
+if (neoforge) apply plugin: 'net.neoforged.moddev'
+else apply plugin: obfuscated ? 'fabric-loom' : 'net.fabricmc.fabric-loom'
 
 // every version builds in its own folder: build/<mc>/libs/slashclient-hud-<mc>-<version>.jar
-layout.buildDirectory = file("build/${mc}")
+// (NeoForge: build/<mc>-neoforge/libs/slashclient-hud-neoforge-<mc>-<version>.jar)
+layout.buildDirectory = file(neoforge ? "build/${mc}-neoforge" : "build/${mc}")
 
 base {
-	archivesName = "slashclient-hud-${mc}"
+	archivesName = neoforge ? "slashclient-hud-neoforge-${mc}" : "slashclient-hud-${mc}"
 }
 
-dependencies {
+if (!neoforge) dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
 	if (obfuscated) {
 		mappings loom.officialMojangMappings()
@@ -46,6 +57,7 @@ dependencies {
 // Lines between `//#if MC >= 26.2`, `//#elif …`, `//#else` and `//#endif` are kept only for
 // the versions they name. The code for the newest version is written plainly; the other
 // branches are commented out with `//$ ` and come alive when their version is built.
+// `//#if FABRIC` and `//#if NEOFORGE` do the same for the loader (also after `&&`).
 // `rename.Old=New` in versions/<mc>.properties renames whole words (for API renames),
 // `replace.old=new` replaces exact text (for calls whose name alone is too common).
 
@@ -62,8 +74,9 @@ static int compareVersions(String a, String b) {
 	return 0
 }
 
-static boolean condition(String expr, String mc, String where) {
+static boolean condition(String expr, String mc, String loader, String where) {
 	return expr.split('&&').every { part ->
+		if (part.trim() in ['FABRIC', 'NEOFORGE']) return part.trim().equalsIgnoreCase(loader)
 		def m = (part.trim() =~ /^MC\s*(>=|<=|==|!=|>|<)\s*([\d.]+)$/)
 		if (!m.matches()) throw new GradleException("${where}: bad condition '${part.trim()}'")
 		int c = compareVersions(mc, m.group(2))
@@ -78,7 +91,7 @@ static boolean condition(String expr, String mc, String where) {
 	}
 }
 
-static String preprocess(String text, String mc, Map<String, String> renames, Map<String, String> replaces, Map<String, String> regexes, String where) {
+static String preprocess(String text, String mc, String loader, Map<String, String> renames, Map<String, String> replaces, Map<String, String> regexes, String where) {
 	// a stack of [this branch is on, a branch of this block was already taken]
 	def stack = []
 	def out = new StringBuilder()
@@ -88,7 +101,7 @@ static String preprocess(String text, String mc, Map<String, String> renames, Ma
 		def t = line.trim()
 		boolean parentOn = stack.every { it[0] }
 		if (t.startsWith('//#if ')) {
-			boolean on = condition(t.substring(6), mc, "${where}:${n}")
+			boolean on = condition(t.substring(6), mc, loader, "${where}:${n}")
 			stack << [on, on]
 			out << '\n'
 			continue
@@ -96,7 +109,7 @@ static String preprocess(String text, String mc, Map<String, String> renames, Ma
 		if (t.startsWith('//#elif ')) {
 			if (stack.isEmpty()) throw new GradleException("${where}:${n}: //#elif without //#if")
 			def top = stack[-1]
-			boolean on = !top[1] && condition(t.substring(8), mc, "${where}:${n}")
+			boolean on = !top[1] && condition(t.substring(8), mc, loader, "${where}:${n}")
 			stack[-1] = [on, top[1] || on]
 			out << '\n'
 			continue
@@ -137,29 +150,40 @@ def regexes = v.stringPropertyNames().findAll { it.startsWith('regex.') }.sort()
 	def parts = v.getProperty(it).split(' => ', 2)
 	[(parts[0]): parts.length > 1 ? parts[1] : '']
 }
+// NeoForge: Fabric's API calls go to stand-ins with the same names (src/neoforge); in the tests only
+// the screens' do, the test library itself keeps Fabric's names there too
+def loaderRegexes = [main: [:], gametest: [:]]
+if (neoforge) {
+	def ours = 'dev.slash3rss.slashclient.hud.neoforge.'
+	loaderRegexes.main = ['\\bnet\\.fabricmc\\.(?:[a-z0-9_]+\\.)+(?=[A-Z])': ours]
+	loaderRegexes.gametest = ['\\bnet\\.fabricmc\\.fabric\\.api\\.client\\.screen\\.v1\\.(?=[A-Z])': ours]
+}
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 
 // done while configuring, so Loom and the IDE see plain Java folders
-['main', 'gametest'].each { set ->
+['main', 'gametest', 'neoforge'].each { set ->
 	def from = file("src/${set}/java")
 	def to = new File(generated, "${set}/java")
 	project.delete(to)
-	if (!from.exists()) return
+	if (!from.exists() || set == 'neoforge' && !neoforge) return
 	from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
 		def rel = from.toPath().relativize(f.toPath()).toString()
 		def target = new File(to, rel)
 		target.parentFile.mkdirs()
-		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, renames, replaces, regexes, "src/${set}/java/${rel}") : f.text
+		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, loader, renames, replaces, regexes + (loaderRegexes[set] ?: [:]), "src/${set}/java/${rel}") : f.text
 	}
 }
-sourceSets.main.java.srcDirs = [new File(generated, 'main/java')]
+sourceSets.main.java.srcDirs = neoforge ? [new File(generated, 'main/java'), new File(generated, 'neoforge/java')] : [new File(generated, 'main/java')]
+if (neoforge) sourceSets.main.resources.srcDir 'src/neoforge/resources'
 
 processResources {
-	def props = [version: project.version, minecraft: minecraft_version, range: v.getProperty('range'), java: javaLevel]
+	def props = [version: project.version, minecraft: minecraft_version, range: v.getProperty('range'), java: javaLevel,
+		neoforge: v.getProperty('neoforge_version') ?: '', neoforge_range: v.getProperty('neoforge_range') ?: '']
 	inputs.properties props
-	filesMatching(["fabric.mod.json", "*.mixins.json"]) {
+	filesMatching(["fabric.mod.json", "*.mixins.json", "META-INF/neoforge.mods.toml"]) {
 		expand props
 	}
+	if (neoforge) exclude 'fabric.mod.json'
 	// the licences travel with the mod: SlashClient's own and those of the parts it ships
 	from(['../LICENSE.md', '../THIRD-PARTY.md']) { into 'META-INF/licenses' }
 	from('../LICENSES') { into 'META-INF/licenses/LICENSES' }
@@ -179,7 +203,7 @@ java {
 // of the HUD and the editor to build/<mc>/run/clientGameTest/screenshots
 // versions before the client gametest API (gametest=false) build without the test source set
 def gametests = v.getProperty('gametest') != 'false'
-if (gametests) fabricApi {
+if (gametests && !neoforge) fabricApi {
 	configureTests {
 		createSourceSet = true
 		modId = "slashclient-hud-test"
@@ -192,11 +216,24 @@ afterEvaluate {
 	if (sourceSets.findByName('gametest')) sourceSets.gametest.java.srcDirs = [new File(generated, 'gametest/java')]
 }
 
+if (neoforge) apply from: 'neoforge.gradle'
+// the settings of a run by its name, written the same way for both loaders
+def gameRuns = { String name, Closure settings ->
+	if (neoforge) neoForge.runs.matching { it.name == name }.configureEach { run ->
+		// Java's arguments go on the command line: NeoForge's own way is a file shared by the games running side by side
+		def on = [vmArg: { arg -> tasks.matching { it.name == "run${name.capitalize()}".toString() }.configureEach { it.jvmArgs arg.toString() } },
+			programArgs: { Object... all -> all.each { run.programArgument(it.toString()) } },
+			runDir: { run.gameDirectory = file(it) }]
+		settings.rehydrate(new Expando(on), project, project).call()
+	}
+	else loom.runs.matching { it.name == name }.configureEach(settings)
+}
+
 // the test game's memory: without a limit Java takes a quarter of the computer's RAM, and a test
 // world needs far less, so several runs fit side by side (gradlew runClientGameTest -PtestMemory=2G)
 if (gametests) {
 	def testMemory = project.findProperty('testMemory') ?: '1536M'
-	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+	gameRuns('clientGameTest') {
 		vmArg "-Xmx${testMemory}"
 		// test_graphics=opengl: 26.4.1 on Vulkan loses the graphics card when the test resizes the window
 		// (the game alone does it too, NVIDIA 616.92), so its tests draw with OpenGL
@@ -207,7 +244,7 @@ if (gametests) {
 // only some tests: -Ptests=GameProps,HudScreenshots; a share of them in a game of its own, with its
 // own folder: -Pshard=2/4 (gametest.sh runs all the shares side by side)
 if (gametests) {
-	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+	gameRuns('clientGameTest') {
 		if (project.hasProperty('tests')) vmArg "-Dslashclient.test.only=${project.property('tests')}"
 		// as the launcher starts it: SlashClient's version on F3, in the title and to the servers
 		vmArg "-Dslashclient.version=9.9.9-test"
@@ -223,14 +260,14 @@ if (gametests) {
 // on 1.21.x the test framework's network sync trips over the server list's pings (the
 // pinned SkyUp.pl is pinged in the tests); the game itself has no such sync
 if (obfuscated) {
-	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+	gameRuns('clientGameTest') {
 		vmArg "-Dfabric.client.gametest.disableNetworkSynchronizer=true"
 	}
 }
 
 // the website's screenshots: gradlew runClientGameTest -Pshots[=<nick>] (the player has that nick, and the skin in gametest resources)
 if (project.hasProperty('shots')) {
-	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+	gameRuns('clientGameTest') {
 		vmArg "-Dslashclient.test.shots=true"
 		def nick = project.property('shots') ?: ''
 		programArgs "--username", nick.isEmpty() ? "Slash3rss" : nick
@@ -240,7 +277,7 @@ if (project.hasProperty('shots')) {
 // the benchmark's test scene, measured once and the game closed: gradlew runClient -PbenchScene
 // (results in build/<mc>/run/config/slashclient-benchmarks.json; run it a few times to see the spread)
 if (project.hasProperty('benchScene')) {
-	loom.runs.matching { it.name == 'client' }.configureEach {
+	gameRuns('client') {
 		vmArg "-Dslashclient.benchmark=true"
 		vmArg "-Dslashclient.benchmark.scene=true"
 		vmArg "-Dslashclient.benchmark.quit=true"
@@ -249,14 +286,14 @@ if (project.hasProperty('benchScene')) {
 
 // partner servers from a running SlashClient server: gradlew runClientGameTest -PsocialUrl=http://localhost:8787
 if (project.hasProperty('socialUrl')) {
-	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+	gameRuns('clientGameTest') {
 		vmArg "-Dslashclient.test.socialUrl=${project.property('socialUrl')}"
 	}
 }
 
 // the friends test talks to a running launcher: gradlew runClientGameTest -Pbridge=<url> -PbridgeKey=<key>
 if (project.hasProperty('bridge')) {
-	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+	gameRuns('clientGameTest') {
 		vmArg "-Dslashclient.bridge=${project.property('bridge')}"
 		vmArg "-Dslashclient.bridgeKey=${project.property('bridgeKey')}"
 		vmArg "-Dslashclient.test.friendsOnly=true"
@@ -266,7 +303,7 @@ if (project.hasProperty('bridge')) {
 // the obfuscated versions' jar: a mixin naming one of the game's own classes after remapping (an injection
 // point without its descriptor, which the remapper leaves as it is) finds nothing in the real game and
 // crashes it at start, while the tests (named classes) pass – the build stops instead
-if (obfuscated) tasks.named('remapJar').configure {
+if (obfuscated && !neoforge) tasks.named('remapJar').configure {
 	doLast {
 		// classes the game keeps their names for in every version
 		def kept = java.util.regex.Pattern.compile('^net/minecraft/(class_\\d+|client/main/|server/MinecraftServer|client/ClientBrandRetriever)')
@@ -288,11 +325,12 @@ if (obfuscated) tasks.named('remapJar').configure {
 
 // every target version gets a copy named after it, for the launcher (dist/hud/slashclient-hud-<target>.jar)
 tasks.register('bundle', Copy) {
-	dependsOn tasks.named(obfuscated ? 'remapJar' : 'jar')
-	def jarFile = tasks.named(obfuscated ? 'remapJar' : 'jar').flatMap { it.archiveFile }
+	def jarTask = obfuscated && !neoforge ? 'remapJar' : 'jar'
+	dependsOn tasks.named(jarTask)
+	def jarFile = tasks.named(jarTask).flatMap { it.archiveFile }
 	def targets = v.getProperty('targets').split(',')*.trim()
 	into rootProject.file('build/bundle')
 	targets.each { target ->
-		from(jarFile) { rename { "slashclient-hud-${target}.jar" } }
+		from(jarFile) { rename { neoforge ? "slashclient-hud-neoforge-${target}.jar" : "slashclient-hud-${target}.jar" } }
 	}
 }

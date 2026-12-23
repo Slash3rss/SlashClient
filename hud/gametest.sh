@@ -3,6 +3,7 @@
 # own folder, 1.5 GB and a free port), then puts all screenshots in build/run/clientGameTest-all.
 #   ./gametest.sh 26.3            4 games
 #   ./gametest.sh 26.3 3 -Pshots  3 games, more gradle arguments after the count
+#   ./gametest.sh 26.2 4 -Ploader=neoforge  the NeoForge build
 # Only some tests, in one game: ./gradlew runClientGameTest -Pmc=26.3 -Ptests=GameProps,HudScreenshots
 set -u
 cd "$(dirname "$0")"
@@ -11,7 +12,7 @@ n=${2:-4}
 shift
 [ $# -gt 0 ] && shift
 # compiled once, so the games only start (several builds of the same classes at once would collide)
-./gradlew compileGametestJava processGametestResources -Pmc="$mc" -q || exit 1
+./gradlew compileGametestJava processGametestResources -Pmc="$mc" "$@" -q || exit 1
 
 NO_COMPILE="-x compileJava -x processResources -x compileGametestJava -x processGametestResources"
 export NO_COMPILE
@@ -48,6 +49,11 @@ share() {
       sleep 15
       size=$(wc -c < "build/gametest-$i.log" 2> /dev/null || echo 0)
       if [ "$size" = "$last" ]; then still=$((still + 15)); else still=0; last=$size; fi
+      # NeoForge keeps a window with the error open after a failed test, until someone closes it
+      if [ "$still" -ge 15 ] && grep -q "Client gametests failed with an exception" "build/gametest-$i.log"; then
+        stop_game "$i"
+        break
+      fi
       if [ "$still" -ge "${HANG_SECONDS:-240}" ]; then
         hung=1
         stop_game "$i"

@@ -1,0 +1,89 @@
+// The NeoForge build of the mod (applied by build.gradle with -Ploader=neoforge): the same sources as
+// Fabric's, with src/neoforge in place of Fabric API. Players need nothing besides NeoForge itself.
+
+def v = new Properties()
+file("versions/${project.findProperty('mc') ?: '26.3'}.properties").withInputStream { v.load(it) }
+def testApi = v.getProperty('neoforge_gametest_version')
+
+if (testApi) {
+	sourceSets {
+		gametest {
+			compileClasspath += main.output
+			runtimeClasspath += main.output
+		}
+	}
+	configurations {
+		gametestImplementation.extendsFrom implementation
+		gametestRuntimeOnly.extendsFrom runtimeOnly
+	}
+	repositories {
+		// Forgified Fabric API: the client gametest API the tests are written for, never in the mod's jar
+		exclusiveContent {
+			forRepository {
+				maven {
+					name = 'Sinytra'
+					url = 'https://maven.su5ed.dev/releases'
+				}
+			}
+			filter { includeGroupAndSubgroups 'org.sinytra' }
+		}
+	}
+}
+
+neoForge {
+	version = v.getProperty('neoforge_version')
+	accessTransformers.from file("src/neoforge/resources/META-INF/accesstransformer.cfg")
+	if (testApi) addModdingDependenciesTo sourceSets.gametest
+
+	mods {
+		slashclient_hud { sourceSet sourceSets.main }
+		if (testApi) slashclient_hud_test { sourceSet sourceSets.gametest }
+	}
+	runs {
+		client {
+			client()
+			loadedMods = [mods.slashclient_hud]
+		}
+		if (testApi) clientGameTest {
+			client()
+			sourceSet = sourceSets.gametest
+			gameDirectory = file('build/run/clientGameTest')
+			systemProperty 'fabric.client.gametest', 'true'
+		}
+	}
+}
+
+dependencies {
+	// an MP3 file as a notice's own sound (CustomSounds), as on Fabric: shipped inside the mod
+	implementation 'javazoom:jlayer:1.0.1'
+	jarJar 'javazoom:jlayer:1.0.1'
+	if (testApi) {
+		gametestImplementation "org.sinytra.forgified-fabric-api:fabric-client-gametest-api-v1:${testApi}"
+		// the test library's own loader names, for the list of tests (TestFilter)
+		gametestImplementation 'org.sinytra:forgified-fabric-loader:2.5.90+0.19.5+26.1.2'
+	}
+}
+
+// the tests' list is Fabric's own (fabric.mod.json), written out in NeoForge's format
+if (testApi) processGametestResources {
+	def list = file('src/gametest/resources/fabric.mod.json')
+	inputs.file list
+	exclude 'fabric.mod.json'
+	doLast {
+		def tests = new groovy.json.JsonSlurper().parse(list).entrypoints['fabric-client-gametest']
+		def out = new File(destinationDir, 'META-INF/neoforge.mods.toml')
+		out.parentFile.mkdirs()
+		out.text = """modLoader = "javafml"
+loaderVersion = "*"
+license = "GPL-3.0-only"
+
+[[mods]]
+modId = "slashclient_hud_test"
+version = "1.0.0"
+displayName = "SlashClient tests"
+
+[modproperties.slashclient_hud_test]
+"fabric:entrypoints" = { "fabric-client-gametest" = [${tests.collect { "\"${it}\"" }.join(', ')}] }
+"""
+	}
+}

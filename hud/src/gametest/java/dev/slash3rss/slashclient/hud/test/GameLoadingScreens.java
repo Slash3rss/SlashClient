@@ -184,7 +184,7 @@ public class GameLoadingScreens implements FabricClientGameTest {
 
 		// a join to a server that takes the connection and never answers
 		List<Socket> held = new CopyOnWriteArrayList<>();
-		try (ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+		try (ServerSocket server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))) {
 			Thread accept = new Thread(() -> {
 				while (!server.isClosed()) {
 					try {

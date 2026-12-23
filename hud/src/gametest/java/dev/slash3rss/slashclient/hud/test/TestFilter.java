@@ -70,7 +70,7 @@ final class TestFilter {
 	private static Set<String> choose() {
 		List<String> all = new ArrayList<>();
 		for (var e : FabricLoader.getInstance().getEntrypointContainers("fabric-client-gametest", FabricClientGameTest.class)) {
-			if (e.getProvider().getMetadata().getId().equals("slashclient-hud-test")) all.add(e.getEntrypoint().getClass().getSimpleName());
+			if (e.getProvider().getMetadata().getId().replace('_', '-').equals("slashclient-hud-test")) all.add(e.getEntrypoint().getClass().getSimpleName());
 		}
 		String only = System.getProperty("slashclient.test.only", "").trim();
 		if (!only.isEmpty()) {
