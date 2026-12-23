@@ -1,10 +1,11 @@
 import AdmZip from 'adm-zip';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { exportWorld, folderNameFor, importWorldZip, listDatapacks, readWorldZip, removeDatapack, safeEntryName } from '../src/main/worldFiles';
+import { exportWorld, folderNameFor, importWorldZip, installDatapack, listDatapacks, readWorldZip, removeDatapack, safeEntryName } from '../src/main/worldFiles';
 import { levelDat } from './helpers';
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-worldzip-'));
@@ -84,6 +85,25 @@ describe('world export and import', () => {
 });
 
 describe('datapacks in a world', () => {
+  it('keeps the notes of two installed at once, so an update replaces the old version', async () => {
+    const game = await gameWithWorld();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL) => {
+      const name = path.basename(String(input));
+      await new Promise((r) => setTimeout(r, name.startsWith('slow') ? 200 : 10));
+      return new Response(name);
+    }) as typeof fetch;
+    const pack = (projectId: string, name: string) => installDatapack(game, 'Moj Swiat', {
+      url: `https://cdn.test/${name}`, sha1: createHash('sha1').update(name).digest('hex'), size: name.length, filename: `${name}.zip`, projectId, versionId: name, versionNumber: name, title: projectId,
+    });
+    try {
+      await Promise.all([pack('A', 'slow-a1'), pack('B', 'b1')]);
+      await pack('B', 'b2');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.deepEqual((await listDatapacks(game, 'Moj Swiat')).map((d) => d.filename).sort(), ['b2.zip', 'slow-a1.zip']);
+  });
   it('lists zips and folder packs, and removes them', async () => {
     const game = await gameWithWorld();
     const packs = path.join(game, 'saves', 'Moj Swiat', 'datapacks');

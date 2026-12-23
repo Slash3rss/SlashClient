@@ -26,7 +26,15 @@ export async function readSessions(file = statsFile()): Promise<SessionRecord[]>
   }
 }
 
-export async function appendSession(record: SessionRecord, file = statsFile()): Promise<void> {
+/** One after another: two games closed at the same moment would each write a list without the other's session. */
+let appending: Promise<void> = Promise.resolve();
+export function appendSession(record: SessionRecord, file = statsFile()): Promise<void> {
+  const run = appending.then(() => appendNow(record, file));
+  appending = run.catch(() => {});
+  return run;
+}
+
+async function appendNow(record: SessionRecord, file: string): Promise<void> {
   // very short runs are crashes on start, not play time
   if (record.end - record.start < 10_000) return;
   const list = [...(await readSessions(file)), record].slice(-MAX_SESSIONS);

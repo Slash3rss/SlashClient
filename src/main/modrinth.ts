@@ -318,7 +318,7 @@ export async function readManifest(gameDir: string): Promise<ManifestEntry[]> {
 
 /** Changes to the lists go one after another (all profiles together: they may share the packs' list), or two installs would drop each other's notes. */
 let listChanges: Promise<unknown> = Promise.resolve();
-function inTurn<T>(change: () => Promise<T>): Promise<T> {
+export function inTurn<T>(change: () => Promise<T>): Promise<T> {
   const run = listChanges.then(change);
   listChanges = run.catch(() => undefined);
   return run;

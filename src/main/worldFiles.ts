@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadAll, type ProgressFn } from './download';
+import { inTurn } from './modrinth';
 import { readNbt } from './nbt';
 import { zipWorld } from './worlds';
 import { t } from '../shared/i18n';
@@ -204,21 +205,26 @@ export async function installDatapack(
   if (!(await exists(path.join(gameDir, 'saves', world, 'level.dat')))) throw new Error(t('Nie znaleziono świata.'));
   const filename = plainName(file.filename);
   await fs.mkdir(dir, { recursive: true });
-  const manifest = await readDatapackManifest(gameDir);
   await downloadAll([{ url: file.url, dest: path.join(dir, filename), sha1: file.sha1, size: file.size }], onProgress, { verifyHash: true });
-  // the old version goes only once the new one is here: a failed download leaves the world as it was
-  for (const old of manifest.filter((m) => m.world === world && m.projectId === file.projectId && m.filename !== filename)) {
-    await fs.rm(path.join(dir, plainName(old.filename)), { force: true }).catch(() => {});
-  }
   const entry: DatapackEntry = {
     world, filename, projectId: file.projectId, versionId: file.versionId, versionNumber: file.versionNumber, title: file.title, iconUrl: file.iconUrl,
   };
-  await writeDatapackManifest(gameDir, [...manifest.filter((m) => !(m.world === world && (m.projectId === file.projectId || m.filename === filename))), entry]);
+  // the list as it is after the download, one change at a time: two installs at once would drop each other's notes
+  await inTurn(async () => {
+    const manifest = await readDatapackManifest(gameDir);
+    // the old version goes only once the new one is here: a failed download leaves the world as it was
+    for (const old of manifest.filter((m) => m.world === world && m.projectId === file.projectId && m.filename !== filename)) {
+      await fs.rm(path.join(dir, plainName(old.filename)), { force: true }).catch(() => {});
+    }
+    await writeDatapackManifest(gameDir, [...manifest.filter((m) => !(m.world === world && (m.projectId === file.projectId || m.filename === filename))), entry]);
+  });
 }
 
 export async function removeDatapack(gameDir: string, world: string, filename: string): Promise<void> {
   await fs.rm(path.join(datapacksDir(gameDir, world), plainName(filename)), { recursive: true, force: true });
-  const manifest = await readDatapackManifest(gameDir);
-  const left = manifest.filter((m) => !(m.world === world && m.filename === filename));
-  if (left.length !== manifest.length) await writeDatapackManifest(gameDir, left);
+  await inTurn(async () => {
+    const manifest = await readDatapackManifest(gameDir);
+    const left = manifest.filter((m) => !(m.world === world && m.filename === filename));
+    if (left.length !== manifest.length) await writeDatapackManifest(gameDir, left);
+  });
 }

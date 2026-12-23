@@ -211,6 +211,23 @@ describe('server list ping', () => {
     assert.equal(res.motd[1][0].color, '#FFAA00');
     assert.ok(res.latency >= 0);
   });
+  it('ends as offline when the server hangs up or answers something else', { timeout: 10_000 }, async () => {
+    const broken = Buffer.from('{oops');
+    const answers: Record<string, (c: net.Socket) => void> = {
+      'hangs up': (c) => c.end(),
+      'a web server': (c) => c.end(`HTTP/1.1 400 Bad Request\r\n\r\n${'x'.repeat(300)}`),
+      'broken JSON': (c) => c.write(Buffer.concat([Buffer.from([broken.length + 2, 0, broken.length]), broken])),
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+      const server = net.createServer((c) => {
+        c.on('error', () => {});
+        c.once('data', () => answer(c));
+      });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      await assert.rejects(pingServer(`127.0.0.1:${(server.address() as net.AddressInfo).port}`), /Serwer nie odpowiada|Nieprawidłowa odpowiedź serwera/, name);
+      server.close();
+    }
+  });
 });
 
 describe('Discord presence', () => {

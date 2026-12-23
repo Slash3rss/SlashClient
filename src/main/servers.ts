@@ -250,7 +250,7 @@ export async function pingServer(address: string, timeoutMs = 6000): Promise<Pin
       // handshake (protocol -1 = "just asking"), next state 1 = status; then status request
       socket.write(Buffer.concat([packet(0x00, varint(-1 >>> 0), mcString(host), portBuf, varint(1)), packet(0x00)]));
     });
-    socket.on('data', (chunk: Buffer) => {
+    const read = (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
       for (;;) {
         const len = readVarint(buf, 0);
@@ -280,10 +280,20 @@ export async function pingServer(address: string, timeoutMs = 6000): Promise<Pin
           return;
         }
       }
+    };
+    socket.on('data', (chunk: Buffer) => {
+      try {
+        read(chunk);
+      } catch {
+        // not a Minecraft server's answer (a web server, broken JSON)
+        fail(new Error(t('Nieprawidłowa odpowiedź serwera')));
+      }
     });
     socket.on('close', () => {
       // some servers close without answering the ping packet; status alone is still useful
       if (status) resolve({ ...status, latency: Math.round(performance.now() - pingSentAt) });
+      // a proxy in front of a stopped server just hangs up: the timeout does not fire on a closed socket
+      else fail(new Error(t('Serwer nie odpowiada')));
     });
   });
 }

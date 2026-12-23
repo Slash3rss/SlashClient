@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
-  curseForgeMoveCheck, curseForgePackIcon, CurseForgeUnavailable, filePage, installCurseForgePack, installCurseForgeProject, listCurseForgeVersions, logoOf, packByName, parseCurseManifest,
+  checkCurseForgeUpdates, curseForgeMoveCheck, curseForgePackIcon, CurseForgeUnavailable, filePage, installCurseForgePack, installCurseForgeProject, listCurseForgeVersions, logoOf, packByName, parseCurseManifest,
   searchCurseForge, setCurseForgeServer, updateCurseForgePack,
   type CfFile, type CfMod,
 } from '../src/main/curseforge';
@@ -307,5 +307,16 @@ describe('curseforge: moving a profile to another game version', () => {
     assert.deepEqual(res.target[jei].game_versions, ['1.21.4']);
     assert.deepEqual(res.target[jei].loaders, ['fabric']);
     assert.deepEqual(res.projects, [{ id: 'cf:1', title: 'JEI' }]);
+  });
+});
+
+describe('curseforge updates', () => {
+  it('offers none for a mod the player deleted in the folder', async () => {
+    const game = await tmp();
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '21');
+    files.push(file(22, 2, 'new.jar', { fileDate: '2026-02-01T00:00:00Z' }));
+    assert.deepEqual((await checkCurseForgeUpdates(game, '1.20.1', 'fabric')).map((u) => u.latestVersionId), ['22']);
+    await fs.rm(path.join(game, 'mods', 'lib.jar'));
+    assert.deepEqual(await checkCurseForgeUpdates(game, '1.20.1', 'fabric'), []);
   });
 });

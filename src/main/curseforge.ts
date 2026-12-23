@@ -306,7 +306,8 @@ export async function installCurseForgeProject(
  * or alpha. (Modrinth's check by file hash skips these files.)
  */
 export async function checkCurseForgeUpdates(gameDir: string, gameVersion: string, loader: string | undefined): Promise<UpdateInfo[]> {
-  const tracked = (await readManifest(gameDir)).filter((m) => m.source === 'curseforge');
+  // one the player deleted in the folder must not come back as an update
+  const tracked = (await presentManifest(gameDir)).filter((m) => m.source === 'curseforge');
   if (!tracked.length) return [];
   const current = await call<CfFile[]>('/mods/files', { fileIds: tracked.map((m) => Number(m.versionId)) });
   const updates: UpdateInfo[] = [];

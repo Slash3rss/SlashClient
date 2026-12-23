@@ -41,4 +41,9 @@ describe('statistics', () => {
     await appendSession({ ...rec(at('2026-10-15T12:00:00'), 0), end: at('2026-10-15T12:00:03') }, file);
     assert.equal((await readSessions(file)).length, 1);
   });
+  it('keeps both sessions of two games closed at the same moment', async () => {
+    const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'stats-')), 'stats.json');
+    await Promise.all([1, 2, 3].map((h) => appendSession(rec(at('2026-10-15T10:00:00'), h), file)));
+    assert.equal((await readSessions(file)).length, 3);
+  });
 });
