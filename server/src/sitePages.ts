@@ -121,7 +121,7 @@ export function disabledPage(lang: SiteLang = 'pl'): string {
 }
 
 /** The systems' names on the download pages. */
-const SYSTEM_NAMES: Record<string, string> = { windows: 'Windows', mac: 'macOS (Apple Silicon)', 'mac-intel': 'macOS (Intel)', linux: 'Linux', 'linux-arm': 'Linux (ARM)' };
+const SYSTEM_NAMES: Record<string, string> = { windows: 'Windows', mac: 'macOS (Apple Silicon)', 'mac-intel': 'macOS (Intel)', linux: 'Linux', 'linux-arm': 'Linux (ARM)', android: 'Android' };
 
 /** 404 at /pobierz/<system>: the latest release has no installer for it (yet); the other systems' downloads instead. */
 export function noInstallerPage(lang: SiteLang, os: string): string {

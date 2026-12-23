@@ -10,6 +10,8 @@ import { compareBeta, releaseNews } from '../src/downloads.ts';
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-downloads-'));
 let base = '';
 let app: ReturnType<typeof createApp>;
+/** Whether a release has the launcher for Android. */
+let android = true;
 const seen: { url: string; auth: string | null }[] = [];
 
 /** GitHub as a private repository would answer: the release list, then a signed link per file. */
@@ -21,6 +23,7 @@ const fakeGitHub = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url === 'https://objects.githubusercontent.com/signed/5') return new Response('version: 0.6.0\npath: SlashClient-Setup-0.6.0.exe\n');
   // the beta's
   if (url === 'https://objects.githubusercontent.com/signed/20') return new Response('version: 0.5.1-beta.2\npath: SlashClient-Setup-0.5.1-beta.2.exe\n');
+  if (url === 'https://objects.githubusercontent.com/signed/41') return new Response('version: 0.3\nversionCode: 3\npath: SlashClient-0.3-arm64.apk\n');
   if (auth !== 'Bearer sekret') return new Response('{"message":"Not Found"}', { status: 404 });
   if (url.endsWith('/releases/latest')) {
     const asset = (name: string, id: number) => ({ name, url: `https://api.github.com/repos/x/y/releases/assets/${id}`, browser_download_url: `https://github.com/x/y/releases/download/v0.5.0/${name}` });
@@ -34,14 +37,12 @@ const fakeGitHub = (async (input: string | URL | Request, init?: RequestInit) =>
       { tag_name: 'v0.5.1-beta.1', prerelease: true, assets: [asset('latest.yml', 22), asset('SlashClient-0.5.1-beta.1-win.zip', 23)] },
       { tag_name: 'v0.5.1-beta.2', prerelease: true, assets: [asset('latest.yml', 20), asset('SlashClient-0.5.1-beta.2-win.zip', 21)] },
       { tag_name: 'v0.5.0', assets: [asset('latest.yml', 5), asset('latest-linux.yml', 24)] },
-    ]);
-  }
-  // an older release, which still has a Linux build
-  if (url.endsWith('/releases?per_page=10')) {
-    return Response.json([
-      { assets: [{ name: 'SlashClient-Setup-0.5.0.exe', url: 'https://api.github.com/repos/x/y/releases/assets/1', browser_download_url: '' }] },
-      { draft: true, assets: [{ name: 'SlashClient-0.4.9.AppImage', url: 'https://api.github.com/repos/x/y/releases/assets/8', browser_download_url: '' }] },
-      { assets: [{ name: 'SlashClient-0.4.0.AppImage', url: 'https://api.github.com/repos/x/y/releases/assets/9', browser_download_url: '' }] },
+      { tag_name: 'v0.4.9', draft: true, assets: [asset('SlashClient-0.4.9.AppImage', 8)] },
+      // an older release, which still has a Linux build
+      { tag_name: 'v0.4.0', assets: [asset('SlashClient-0.4.0.AppImage', 9)] },
+      // releases without the phone launcher since the one that has it
+      ...Array.from({ length: 20 }, (_, i) => ({ tag_name: `v0.3.${40 - i}`, assets: [] })),
+      ...(android ? [{ tag_name: 'v0.3.1', assets: [asset('SlashClient-0.3-arm64.apk', 40), asset('latest-android.yml', 41)] }] : []),
     ]);
   }
   const id = /assets\/(\d+)$/.exec(url)?.[1];
@@ -114,7 +115,7 @@ describe('downloads', () => {
     const linux = await fetch(`${base}/pobierz/linux`, { redirect: 'manual' });
     assert.equal(linux.status, 302);
     assert.equal(linux.headers.get('location'), 'https://objects.githubusercontent.com/signed/9');
-    assert.equal((await fetch(`${base}/pobierz/android`, { redirect: 'manual' })).status, 404);
+    assert.equal((await fetch(`${base}/pobierz/amiga`, { redirect: 'manual' })).status, 404);
     // Linux on ARM has a build of its own (none in these releases yet)
     const arm = await fetch(`${base}/pobierz/linux-arm`, { redirect: 'manual' });
     assert.equal(arm.status, 404);
@@ -123,6 +124,27 @@ describe('downloads', () => {
     assert.match(arm.headers.get('content-type') ?? '', /text\/html/);
     assert.match(page, /Linux \(ARM\)/);
     assert.match(page, /#pobierz/);
+  });
+
+  it('has the launcher for Android from whichever release brought it, for the site and for the phones\' updates', async () => {
+    for (const [at, id] of [['pobierz/android', 40], ['download/android', 40], ['aktualizacje/SlashClient-0.3-arm64.apk', 40]] as const) {
+      assert.equal((await fetch(`${base}/${at}`, { redirect: 'manual' })).headers.get('location'), `https://objects.githubusercontent.com/signed/${id}`, at);
+    }
+    assert.match(await (await fetch(`${base}/aktualizacje/latest-android.yml`)).text(), /versionCode: 3/);
+    // no release has it yet: the site's own page, and the home page asks the feed, which has nothing
+    android = false;
+    const none = createApp({ dbFile: path.join(dir, 'none.db'), publicUrl: 'http://localhost', allowDevLogin: false, oauth: {}, fetchImpl: fakeGitHub, releasesRepo: 'x/y', releasesToken: 'sekret' });
+    try {
+      await new Promise<void>((r) => none.server.listen(0, '127.0.0.1', r));
+      const at = `http://127.0.0.1:${(none.server.address() as AddressInfo).port}`;
+      assert.equal((await fetch(`${at}/aktualizacje/latest-android.yml`)).status, 404);
+      const page = await fetch(`${at}/pobierz/android`);
+      assert.equal(page.status, 404);
+      assert.match(await page.text(), /Android/);
+    } finally {
+      android = true;
+      await none.close();
+    }
   });
 
   it('puts the newest release badge on the home page, in each language', async () => {

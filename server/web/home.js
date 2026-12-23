@@ -15,6 +15,7 @@ const SYSTEMS = {
   mac: ['macOS', 'fa-brands fa-apple'],
   linux: ['Linux', 'fa-brands fa-linux'],
   'linux-arm': ['Linux (ARM)', 'fa-brands fa-linux'],
+  android: ['Android', 'fa-brands fa-android'],
 };
 // Linux on ARM says so ("Linux aarch64"): its own build
 const linux = /aarch64|arm64|armv8/i.test(ua) ? 'linux-arm' : 'linux';
@@ -22,6 +23,18 @@ const mine = /Mac/i.test(ua) ? 'mac' : /Linux|X11|CrOS/i.test(ua) ? linux : 'win
 // the button's words from the page ({os} is the system's name)
 const words = $('#download-main').dataset;
 const downloadPath = words.path || '/pobierz/';
+const note = $('#download-note');
+/** The main buttons give this system's installer. */
+function offer(os) {
+  $('#os-label').textContent = (words.label ?? '').replaceAll('{os}', SYSTEMS[os][0]);
+  $('#os-icon').className = SYSTEMS[os][1];
+  for (const id of ['#download-main', '#download-final']) {
+    const b = $(id);
+    b.href = `${downloadPath}${os}`;
+    b.classList.remove('disabled');
+    b.removeAttribute('aria-disabled');
+  }
+}
 if (phone) {
   // nothing to install on a phone: say so instead of offering a file it can't open
   for (const id of ['#download-main', '#download-final']) {
@@ -32,19 +45,28 @@ if (phone) {
   }
   $('#os-icon').className = 'fa-solid fa-desktop';
   $('#os-label').textContent = words.phone;
+  $('#download-final').dataset.label = $('#download-final').textContent.trim();
   $('#download-final').replaceChildren(icon('fa-solid fa-desktop'), ` ${words.phone}`);
-  $('#download-note').textContent = words.phoneNote ?? '';
+  note.textContent = words.phoneNote ?? '';
 } else {
-  $('#os-label').textContent = (words.label ?? '').replaceAll('{os}', SYSTEMS[mine][0]);
-  $('#os-icon').className = SYSTEMS[mine][1];
-  for (const id of ['#download-main', '#download-final']) $(id).href = `${downloadPath}${mine}`;
+  offer(mine);
   // the others, and the Intel build for older Macs (the main macOS button is Apple Silicon)
   const links = [['windows', 'Windows'], ['mac', 'macOS (Apple Silicon)'], ['mac-intel', 'macOS (Intel)'], ['linux', 'Linux'], ['linux-arm', 'Linux (ARM)']]
     .filter(([os]) => os !== mine)
     .map(([os, name]) => el('a', { href: `${downloadPath}${os}` }, name));
-  const note = $('#download-note');
   note.replaceChildren(words.other ? `${words.other} ` : '');
   links.forEach((a, i) => note.append(...(i ? [' · ', a] : [a])));
+}
+// the launcher for Android, once a release has one (the same file the phones ask for updates)
+if (!phone || /Android/i.test(ua)) {
+  fetch('/aktualizacje/latest-android.yml').then((r) => {
+    if (!r.ok) return;
+    if (!phone) return note.append(' · ', el('a', { href: `${downloadPath}android` }, 'Android'));
+    const final = $('#download-final').dataset.label;
+    offer('android');
+    $('#download-final').replaceChildren(icon('fa-solid fa-download'), ` ${final}`);
+    note.textContent = words.androidNote ?? '';
+  }).catch(() => {});
 }
 
 // ---------- the language ----------

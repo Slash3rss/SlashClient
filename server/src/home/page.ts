@@ -120,7 +120,7 @@ function hero(c: Content, lang: Lang): string {
           <a class="btn huge ghost" ${linkAttrs(str(h.secondaryHref) || '#funkcje')}>${withIcon(h.secondaryIcon, esc(str(h.secondaryLabel)))}</a>`
     : '';
   // the scripts put the visitor's system in place of {os} (home.js), and the other systems below
-  const data = `data-label="${esc(str(h.download))}" data-other="${esc(str(h.otherSystems))}" data-phone="${esc(str(h.phoneLabel))}" data-phone-note="${esc(str(h.phoneNote))}" data-path="${UI[lang].download}"`;
+  const data = `data-label="${esc(str(h.download))}" data-other="${esc(str(h.otherSystems))}" data-phone="${esc(str(h.phoneLabel))}" data-phone-note="${esc(str(h.phoneNote))}" data-android-note="${esc(str(h.androidNote))}" data-path="${UI[lang].download}"`;
   return `
     <section class="hero2">
       <div class="wrap center">${pill}

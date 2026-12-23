@@ -15,7 +15,7 @@
 import type http from 'node:http';
 import { compareVersion, notesFor, parseVersion, pausedUntil } from './releaseNotes.ts';
 
-export type DownloadOs = 'windows' | 'mac' | 'mac-intel' | 'linux' | 'linux-arm';
+export type DownloadOs = 'windows' | 'mac' | 'mac-intel' | 'linux' | 'linux-arm' | 'android';
 
 /** Which file of a release is for which system (names from electron-builder). */
 const FILES: Record<DownloadOs, RegExp> = {
@@ -24,6 +24,8 @@ const FILES: Record<DownloadOs, RegExp> = {
   'mac-intel': /^SlashClient-[\d.]+\.dmg$/,
   linux: /^SlashClient-[\d.]+\.AppImage$/,
   'linux-arm': /^SlashClient-[\d.]+-arm64\.AppImage$/,
+  // the phone launcher has its own version numbers and comes with only some releases (tools/wydanie.mjs in its project)
+  android: /^SlashClient-[\d.]+-arm64\.apk$/,
 };
 
 export function isDownloadOs(os: string): os is DownloadOs {
@@ -205,16 +207,8 @@ export function createDownloads(opts: { repo: string; token?: string; fetchImpl:
     return location;
   }
 
-  let recent: { at: number; releases: Asset[][] } | undefined;
-  /** The assets of the last few published releases, newest first. */
-  async function recentReleases(): Promise<Asset[][]> {
-    if (recent && Date.now() - recent.at < CACHE_MS) return recent.releases;
-    const res = await opts.fetchImpl(`https://api.github.com/repos/${opts.repo}/releases?per_page=10`, { headers: headers('application/vnd.github+json') });
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
-    const list = (await res.json()) as GhRelease[];
-    recent = { at: Date.now(), releases: list.filter((r) => !r.draft && !r.prerelease).map((r) => r.assets ?? []) };
-    return recent.releases;
-  }
+  /** The assets of the last hundred published releases, newest first (the one for Android may be many releases back). */
+  const recentReleases = async () => (await page(1)).filter((r) => !r.draft && !r.prerelease).map((r) => r.assets ?? []);
 
   /**
    * Where to send the visitor for this system's installer: from the latest release, or, while that
