@@ -45,10 +45,15 @@ textarea:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(5
 .bug-ticket .grow { flex: 1 1 240px; }
 .bug-ticket { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .comments { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-.comment { padding: 14px 18px; }
+.comment { padding: 14px 18px; align-self: flex-start; max-width: min(80%, 720px); border-bottom-left-radius: 4px; }
+.comment.right { align-self: flex-end; border-bottom-left-radius: var(--radius, 16px); border-bottom-right-radius: 4px; }
 .comment.staff { border-color: rgba(59, 130, 246, .35); background: rgba(29, 78, 216, .10); }
 .comment .who { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .bug-facts .chip .avatar { width: 18px; height: 18px; border-radius: 5px; margin-left: -4px; }
+@media (max-width: 640px) {
+  .comment { max-width: 90%; }
+  .comment .who { flex-wrap: wrap; row-gap: 2px; }
+}
 .comment p { margin: 0; white-space: pre-wrap; word-wrap: break-word; }
 .bug-form { display: flex; flex-direction: column; gap: 10px; }
 .bug-form input[type=text] { width: 100%; }

@@ -1049,9 +1049,15 @@ export function createApp(cfg: Config) {
     throw new HttpError(status, code);
   };
   const botLog = createBotLog({ sql: db.sql, settings, admin, body, fail: refuse });
-  const bugTickets = createBugTickets({ db, settings, publicUrl: cfg.publicUrl, body, isTeam, replied: bugReplied, fail: refuse, botAuth: botLog.auth });
+  /** The most important rank someone has, whatever badge they picked: what a team member's answer in a report is signed with. */
+  const topRank = (userId: string) => {
+    const user = db.user(userId);
+    const rank = user && ranks.held(user)[0];
+    return rank && { name: rank.name, nameEn: rank.nameEn, color: rank.color, icon: rank.icon };
+  };
+  const bugTickets = createBugTickets({ db, settings, publicUrl: cfg.publicUrl, body, isTeam, topRank, replied: bugReplied, fail: refuse, botAuth: botLog.auth });
   const tracker = trackerRoutes({
-    db, authed, isAdmin, isTeam, tickets: bugTickets, replied: bugReplied, openPerPlayer: () => settings.num('bugs.openPerPlayer'), body, clientIp, limit: limitReports, limitViews: limiter('logs.viewsPerMinute'), dir: path.join(path.dirname(cfg.dbFile), 'logs'),
+    db, authed, isAdmin, isTeam, topRank, tickets: bugTickets, replied: bugReplied, openPerPlayer: () => settings.num('bugs.openPerPlayer'), body, clientIp, limit: limitReports, limitViews: limiter('logs.viewsPerMinute'), dir: path.join(path.dirname(cfg.dbFile), 'logs'),
     logDays: () => settings.num('logs.days'), maxLog: () => settings.num('logs.maxBytes'), maxAnonymousLog: () => settings.num('logs.maxAnonymousBytes'),
     dailyBytes: () => settings.num('logs.dailyMb') * 1024 * 1024, dailyBytesEach: () => settings.num('logs.dailyMbEach') * 1024 * 1024,
     diskFree: async (dir) => (await (cfg.storage?.diskSpace ?? realDiskSpace)(dir)).free, minFreeBytes: () => settings.num('storage.minFreeMb') * 1024 * 1024,

@@ -41,6 +41,8 @@ export interface BugTicketDeps {
   botAuth: (req: http.IncomingMessage) => void;
   /** Admins and support. */
   isTeam: (uuid: string) => boolean;
+  /** The person's most important rank. */
+  topRank: (uuid: string) => { name: string; color: string } | undefined;
   /** The player has an answer from someone else (a notification). */
   replied: (bug: Bug) => void;
 }
@@ -98,7 +100,10 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
     if (!base.channel) return undefined;
     if (task.kind === 'comment') {
       const c = db.bugComments(task.bugId).find((x) => x.id === data.comment);
-      return c && { ...base, author: c.authorHandle ?? '', staff: !!c.staff || deps.isTeam(c.author), body: c.body };
+      if (!c) return undefined;
+      const staff = !!c.staff || deps.isTeam(c.author);
+      const rank = staff ? deps.topRank(c.author) : undefined;
+      return { ...base, author: c.authorHandle ?? '', staff, rank: rank?.name, color: rank?.color, body: c.body };
     }
     if (task.kind === 'status') return { ...base, closed: !!data.closed, status: bug?.status ?? 'removed' };
     return { ...base, message: data.message };

@@ -41,6 +41,9 @@ export function cleanDetails(raw: unknown): BugDetails {
 const pack = promisify(gzip);
 const unpack = promisify(gunzip);
 
+/** A rank as the report's page and the bot show it. */
+export interface TopRank { name: string; nameEn: string; color: string; icon?: string }
+
 export interface TrackerContext {
   db: Db;
   dir: string;
@@ -48,6 +51,8 @@ export interface TrackerContext {
   isAdmin: (userId: string) => boolean;
   /** Admins and support: they see and answer every report. */
   isTeam: (userId: string) => boolean;
+  /** The person's most important rank, next to a team member's answer. */
+  topRank: (userId: string) => TopRank | undefined;
   tickets: ReturnType<typeof createBugTickets>;
   /** Open reports one player may have. */
   openPerPlayer: () => number;
@@ -113,7 +118,10 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
     return day;
   };
   /** Answers from the team (admins and support) stand out on the page. */
-  const comments = (bugId: number) => db.bugComments(bugId).map(({ authorRole, discordId, staff, ...c }) => ({ ...c, discord: !!c.name, staff: !!staff || ctx.isAdmin(c.author) || authorRole === 'support' }));
+  const comments = (bugId: number) => db.bugComments(bugId).map(({ authorRole, discordId, staff, ...c }) => {
+    const team = !!staff || ctx.isAdmin(c.author) || authorRole === 'support';
+    return { ...c, discord: !!c.name, staff: team, rank: team ? ctx.topRank(c.author) : undefined };
+  });
 
   const routes: [string, RegExp, Handler][] = [
     // ---- logs ----

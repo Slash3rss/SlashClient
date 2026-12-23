@@ -3,6 +3,7 @@
 // with what it knows about the game and the computer (?szkic=, kept on the server while the player signs in).
 import { go } from '/router.js';
 import { $, L, api, ago, avatarEl, confirmModal, el, english, fmtDate, guard, icon, localizePage, toast, token } from './common.js';
+import { rankChip } from './ranks.js';
 
 localizePage('SlashClient – Bug reports');
 const STATUS = english() ? {
@@ -208,8 +209,9 @@ async function renderBug(fresh) {
     const del = me && (res.canModerate || c.author === me.id) ? el('button', { class: 'chip', title: L('Usuń komentarz', 'Delete the comment'), onclick: async () => {
       if (await confirmModal({ title: L('Usunąć komentarz?', 'Delete the comment?'), ok: L('Usuń', 'Delete'), danger: true }) && await guard(() => api('DELETE', `/v1/bugs/${bug.id}/comments/${c.id}`))) renderBug();
     } }, icon('fa-solid fa-xmark')) : '';
-    return el('div', { class: `glass comment${staff ? ' staff' : ''}` },
-      el('div', { class: 'who' }, face(c), el('b', { textContent: c.authorHandle ? author(c.authorHandle) : c.name || author(null) }), c.discord ? el('span', { class: 'chip', title: L('Napisane w tickecie na Discordzie', 'Written in the ticket on Discord') }, icon('fa-brands fa-discord')) : '', staff ? el('span', { class: 'chip blue', textContent: L('Zespół', 'Team') }) : '',
+    // as in a chat: whoever wrote the report on the left, the team on the right
+    return el('div', { class: `glass comment${staff ? ' staff' : ''}${staff && c.author !== bug.author ? ' right' : ''}` },
+      el('div', { class: 'who' }, face(c), el('b', { textContent: c.authorHandle ? author(c.authorHandle) : c.name || author(null) }), c.discord ? el('span', { class: 'chip', title: L('Napisane w tickecie na Discordzie', 'Written in the ticket on Discord') }, icon('fa-brands fa-discord')) : '', staff ? c.rank ? rankChip(c.rank, english()) : el('span', { class: 'chip blue', textContent: L('Zespół', 'Team') }) : '',
         el('span', { class: 'muted small', title: fmtDate(c.createdAt), textContent: ago(c.createdAt) }), el('span', { class: 'push' }), del),
       el('p', { textContent: c.body }));
   }));

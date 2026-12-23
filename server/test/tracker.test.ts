@@ -195,6 +195,7 @@ describe('bug tracker', () => {
     assert.equal(comments[0].authorAvatar, 'https://x/szef.png');
     assert.equal(comments.length, 1);
     assert.equal(comments[0].staff, true);
+    assert.equal(comments[0].rank.name, 'Właściciel');
     const view = (await call('GET', `/v1/bugs/${bug.id}`, player.token)).body;
     assert.equal(view.canModerate, false);
     assert.equal(view.bug.comments, 1);
