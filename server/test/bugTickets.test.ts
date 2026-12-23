@@ -121,6 +121,38 @@ describe('the bot\'s console in the panel', () => {
 });
 
 describe('a report\'s ticket on Discord', () => {
+  it('takes a report from the form on Discord, also from someone without an account, who gets it once linked', async () => {
+    app.db.sql.exec('DELETE FROM bug_outbox');
+    const boss = await login('Szef'), stranger = await login('Obcy');
+    const from = '333333333333333333';
+    const send = (more = {}) => bot('POST', '', { discordId: from, name: 'gracz z dc', title: 'Gra znika', body: 'Znika po wejściu', version: '0.9.88, 26.3', log: 'https://pastebin.com/abc', ...more });
+    assert.equal((await call('POST', '/v1/bot/bugs', boss.token, {})).status, 401);
+    assert.equal((await send({ title: ' ' })).status, 400);
+    const made = (await send()).body;
+    assert.deepEqual([made.linked, made.url], [false, `https://slashclient.pl/zgloszenia/${made.bug}`]);
+    // the ticket is opened like any other, with its player in it
+    const task = (await bot('GET', '')).body.work[0];
+    assert.deepEqual([task.kind, task.author, task.fromDiscord, task.discordIds], ['open', 'gracz z dc', true, [from]]);
+    assert.match(task.body, /Log: https:\/\/pastebin\.com\/abc/);
+    // private: not for visitors, not for others; the team sees whose it is
+    assert.equal((await call('GET', `/v1/bugs/${made.bug}`)).status, 403);
+    assert.equal((await call('GET', `/v1/bugs/${made.bug}`, stranger.token)).status, 403);
+    assert.ok(!(await call('GET', '/v1/bugs')).body.bugs.some((b: any) => b.id === made.bug));
+    assert.equal((await call('GET', `/v1/bugs/${made.bug}`, boss.token)).body.bug.authorName, 'gracz z dc');
+    app.settings.set({ 'bugs.openPerPlayer': 1 }, 'test');
+    assert.equal((await send()).body.error, 'too_many_open');
+    app.settings.set({ 'bugs.openPerPlayer': 5, 'bugs.fromDiscord': false }, 'test');
+    assert.equal((await send()).body.error, 'from_discord_off');
+    app.settings.set({ 'bugs.fromDiscord': true }, 'test');
+    // Discord linked later: the report is theirs
+    const me = await login('Zdiscorda');
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', ?, ?)").run(from, me.user.id);
+    await bot('GET', '');
+    assert.equal((await call('GET', `/v1/bugs/${made.bug}`, me.token)).body.bug.authorHandle, 'Zdiscorda');
+    assert.equal((await send()).body.linked, true);
+    app.db.sql.exec('DELETE FROM bug_outbox');
+  });
+
   it('lets only the bot in', async () => {
     const boss = await login('Szef');
     assert.equal((await call('GET', '/v1/bot/bugs', boss.token)).status, 401);

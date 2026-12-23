@@ -161,7 +161,9 @@ export interface Bug { id: number; author: string; authorHandle: string | null; 
   /** What the launcher said about the computer and the game (BugDetails as JSON). */
   details: string;
   /** Its ticket on Discord (bugTickets.ts): the channel and the newest message taken from it. */
-  channel: string; ticketLast: string }
+  channel: string; ticketLast: string;
+  /** The name on Discord of whoever wrote the report there ('': written on the site). Without a linked account `author` is `discord:<their id>`. */
+  authorName: string }
 /** `author` is empty for someone who wrote on Discord without a linked account: then `name` says who. */
 export interface BugComment { id: number; author: string; authorHandle: string | null; authorAvatar?: string; authorRole: string | null; body: string; createdAt: number; name: string; staff: number; discordId: string }
 
@@ -280,7 +282,7 @@ CREATE INDEX IF NOT EXISTS profile_shares_owner ON profile_shares(owner, created
     // private reports with a ticket on Discord (bugTickets.ts): reports from before stay public
     const bugColumns = (this.db.prepare('PRAGMA table_info(bugs)').all() as { name: string }[]).map((c) => c.name);
     if (!bugColumns.includes('private')) this.db.exec('ALTER TABLE bugs ADD COLUMN private INTEGER NOT NULL DEFAULT 0');
-    for (const c of ['details', 'channel', 'ticket_last']) if (!bugColumns.includes(c)) this.db.exec(`ALTER TABLE bugs ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+    for (const c of ['details', 'channel', 'ticket_last', 'author_name']) if (!bugColumns.includes(c)) this.db.exec(`ALTER TABLE bugs ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
     const commentColumns = (this.db.prepare('PRAGMA table_info(bug_comments)').all() as { name: string }[]).map((c) => c.name);
     for (const c of ['name', 'discord_id']) if (!commentColumns.includes(c)) this.db.exec(`ALTER TABLE bug_comments ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
     if (!commentColumns.includes('staff')) this.db.exec('ALTER TABLE bug_comments ADD COLUMN staff INTEGER NOT NULL DEFAULT 0');
@@ -1180,10 +1182,10 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
 
   // ---- bug reports ----
 
-  addBug(b: { author: string; title: string; body: string; logId: string; version: string; os: string; details?: string }): number {
+  addBug(b: { author: string; title: string; body: string; logId: string; version: string; os: string; details?: string; authorName?: string }): number {
     const now = Date.now();
-    const { lastInsertRowid } = this.stmt('INSERT INTO bugs (author, title, body, log_id, version, os, details, private, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
-      .run(b.author, b.title, b.body, b.logId, b.version, b.os, b.details ?? '', 'open', now, now);
+    const { lastInsertRowid } = this.stmt('INSERT INTO bugs (author, title, body, log_id, version, os, details, author_name, private, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
+      .run(b.author, b.title, b.body, b.logId, b.version, b.os, b.details ?? '', b.authorName ?? '', 'open', now, now);
     return Number(lastInsertRowid);
   }
 
@@ -1194,14 +1196,14 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
       AND (b.private = 0 OR ? IS NULL OR b.author = ?)`;
     const args = [status, status, like, like, viewer, viewer];
     const total = (this.stmt(`SELECT COUNT(*) AS n FROM bugs b ${where}`).get(...args) as { n: number }).n;
-    const rows = this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast,
+    const rows = this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast, b.author_name AS authorName,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comments
       FROM bugs b LEFT JOIN users u ON u.uuid = b.author ${where} ORDER BY b.updated_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset) as unknown as Bug[];
     return { bugs: rows, total };
   }
 
   bug(id: number): Bug | undefined {
-    return this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, ${AVATAR('u')} AS authorAvatar, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast,
+    return this.stmt(`SELECT b.id, b.author, u.handle AS authorHandle, ${AVATAR('u')} AS authorAvatar, b.title, b.body, b.log_id AS logId, b.version, b.os, b.status, b.created_at AS createdAt, b.updated_at AS updatedAt, b.private, b.details, b.channel, b.ticket_last AS ticketLast, b.author_name AS authorName,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comments
       FROM bugs b LEFT JOIN users u ON u.uuid = b.author WHERE b.id = ?`).get(id) as Bug | undefined;
   }

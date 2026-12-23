@@ -35,13 +35,13 @@ function form(res) {
     about.focus();
     count();
   };
-  const tickets = el('input', { type: 'checkbox', checked: s.tickets }), roles = el('input', { type: 'checkbox', checked: s.roles });
+  const tickets = el('input', { type: 'checkbox', checked: s.tickets }), fromDiscord = el('input', { type: 'checkbox', checked: s.fromDiscord }), roles = el('input', { type: 'checkbox', checked: s.roles });
   const field = (label, input, ...note) => el('label', { class: 'field' }, el('span', { textContent: label }), input, ...note);
   const opt = (label, input) => el('label', { class: 'opt' }, label, el('span', { class: 'switch' }, input, el('span')));
   const save = async (e) => {
     e.preventDefault();
     if (length() > ABOUT_MAX) return toast('Opis „O mnie” jest za długi.', true);
-    const values = { 'bot.presence': presence.value, 'bot.status': status.value, 'bugs.tickets': tickets.checked, 'discordRoles.enabled': roles.checked };
+    const values = { 'bot.presence': presence.value, 'bot.status': status.value, 'bugs.tickets': tickets.checked, 'bugs.fromDiscord': fromDiscord.checked, 'discordRoles.enabled': roles.checked };
     if (about.value !== start) values['bot.about'] = about.value;
     if (await guard(() => api('POST', '/v1/admin/settings', { values }))) toast('Zapisane. Bot weźmie zmiany w kilkanaście sekund.');
   };
@@ -50,7 +50,7 @@ function form(res) {
     field('O mnie', about, left),
     names.length ? el('details', {}, el('summary', { textContent: 'Wstaw emoji bota' }),
       el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:8px' }, ...names.map((n) => el('button', { type: 'button', class: 'small', textContent: `{${n}}`, onclick: () => put(n) })))) : '',
-    opt('Tickety na Discordzie ze zgłoszeń ze strony', tickets), opt('Role na Discordzie za rangi', roles),
+    opt('Tickety na Discordzie ze zgłoszeń ze strony', tickets), opt('Zgłoszenia z Discorda na stronie (formularz „Zgłoś błąd”)', fromDiscord), opt('Role na Discordzie za rangi', roles),
     el('div', { class: 'row' }, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-check'), 'Zapisz')));
 }
 

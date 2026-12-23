@@ -21,6 +21,8 @@ const STATUS = english() ? {
 };
 const statusChip = (s) => el('span', { class: `chip st-${s}` }, icon(STATUS[s]?.[1] ?? 'fa-regular fa-circle'), STATUS[s]?.[0] ?? s);
 const author = (handle) => (handle ? `@${handle}` : L('usunięte konto', 'deleted account'));
+/** Who wrote it: the account, or the name on Discord of someone without one. */
+const writer = (b) => (b.authorHandle ? author(b.authorHandle) : b.authorName || author(null));
 /** The author's picture, or the first letter (someone known only from Discord, an older server). */
 const face = (x) => avatarEl({ avatar: x.authorAvatar, handle: x.authorHandle || x.name });
 
@@ -99,7 +101,7 @@ async function renderList() {
     list.replaceChildren(...res.bugs.map((b) => el('a', { class: 'glass bug-row', href: `/zgloszenia/${b.id}` },
       statusChip(b.status),
       el('div', { class: 'grow' }, el('h4', { textContent: b.title }),
-        el('p', { class: 'muted small', textContent: `#${b.id} · ${author(b.authorHandle)} · ${ago(b.createdAt)}${b.version ? ` · ${b.version}` : ''}` })),
+        el('p', { class: 'muted small', textContent: `#${b.id} · ${writer(b)} · ${ago(b.createdAt)}${b.version ? ` · ${b.version}` : ''}` })),
       el('span', { class: 'count' }, icon('fa-regular fa-comment'), ` ${b.comments}`))));
     if (!res.bugs.length) list.append(el('div', { class: 'glass card muted', textContent: p.size ? L('Nic nie pasuje.', 'Nothing matches.') : me ? L('Nie masz jeszcze zgłoszeń.', 'You have no reports yet.') : L('Zaloguj się, żeby zobaczyć swoje zgłoszenia.', 'Sign in to see your reports.') }));
     const pages = Math.ceil(res.total / res.pageSize);
@@ -176,7 +178,7 @@ async function renderBug(fresh) {
   const { bug } = res;
   document.title = `#${bug.id} ${bug.title} – SlashClient`;
   const facts = el('div', { class: 'bug-facts' },
-    el('span', { class: 'chip' }, bug.authorAvatar ? face(bug) : icon('fa-regular fa-user'), author(bug.authorHandle)),
+    el('span', { class: 'chip' }, bug.authorAvatar ? face(bug) : icon(bug.authorName ? 'fa-brands fa-discord' : 'fa-regular fa-user'), writer(bug)),
     el('span', { class: 'chip', title: fmtDate(bug.createdAt) }, icon('fa-regular fa-clock'), ago(bug.createdAt)),
     bug.version ? el('span', { class: 'chip' }, icon('fa-solid fa-code-branch'), bug.version) : '',
     bug.os ? el('span', { class: 'chip' }, icon('fa-solid fa-desktop'), bug.os) : '',

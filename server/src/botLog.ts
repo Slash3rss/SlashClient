@@ -106,7 +106,7 @@ export function createBotLog({ sql, settings, admin, body, fail, audit }: BotLog
         lines, seenAt, hasToken: !!settings.str('discordRoles.botToken'), info,
         settings: {
           presence: settings.str('bot.presence'), status: settings.str('bot.status'), about: settings.str('bot.about'),
-          tickets: settings.bool('bugs.tickets'), roles: settings.bool('discordRoles.enabled'),
+          tickets: settings.bool('bugs.tickets'), fromDiscord: settings.bool('bugs.fromDiscord'), roles: settings.bool('discordRoles.enabled'),
         },
       };
     }],

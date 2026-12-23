@@ -12,6 +12,9 @@ import type { SettingDef, Settings } from './settings.ts';
  * - from the site: a new report opens a ticket, a reply is posted in it, closing or reopening follows.
  * - from Discord: messages in the ticket become replies here (`last` = the newest one taken, so the bot can
  *   send what it missed), and the ticket's own close button closes the report.
+ * - a report written in the bot's own form on Discord (POST /v1/bot/bugs) is a report like any other: it is on
+ *   the site, and its ticket is opened the same way. Its player may have no account here: then the author is
+ *   `discord:<id>`, and the report becomes theirs once they link that Discord.
  * - `open` lists the tickets with their players' Discord accounts, so someone who joins the Discord server
  *   or links Discord later is still let in.
  */
@@ -20,6 +23,9 @@ export const BUG_TICKET_DEFS: SettingDef[] = ([
   { key: 'bugs.tickets', label: 'Tickety na Discordzie ze zgłoszeń', labelEn: 'Discord tickets from reports',
     description: 'Każde nowe zgłoszenie ze strony dostaje ticket na Discordzie, a odpowiedzi idą w obie strony. Potrzebuje tokenu bota (kategoria Discord) i działającego bota. Wyłączone: zgłoszenia są tylko na stronie.',
     descriptionEn: 'Every new report from the site gets a ticket on Discord, and replies go both ways. Needs the bot\'s token (Discord category) and the bot running. Off: reports live only on the site.', type: 'bool', default: true },
+  { key: 'bugs.fromDiscord', label: 'Zgłoszenia z Discorda na stronie', labelEn: 'Reports from Discord on the site',
+    description: 'Kategoria „Zgłoś błąd” w panelu ticketów na Discordzie otwiera formularz, a z niego powstaje prywatne zgłoszenie na stronie z ticketem. Wyłączone: powstaje zwykły ticket, widoczny tylko na Discordzie.',
+    descriptionEn: 'The "Zgłoś błąd" category of the ticket panel on Discord opens a form, which makes a private report on the site with a ticket. Off: it makes a plain ticket, seen only on Discord.', type: 'bool', default: true },
   { key: 'bugs.openPerPlayer', label: 'Otwarte zgłoszenia na gracza', labelEn: 'Open reports per player',
     description: 'Ile niezamkniętych zgłoszeń może mieć jeden gracz (każde to osobny kanał na Discordzie).',
     descriptionEn: 'How many reports one player may have open (each is a channel of its own on Discord).', type: 'int', default: 5, min: 1, max: 50 },
@@ -27,6 +33,8 @@ export const BUG_TICKET_DEFS: SettingDef[] = ([
 
 export const isActive = (status: string) => status === 'open' || status === 'confirmed';
 const SNOWFLAKE = /^\d{15,20}$/;
+/** The author of a report from Discord whose player has no account here (never empty: an empty author would match visitors who are not signed in). */
+export const UNLINKED = 'discord:';
 const newer = (a: string, b: string) => BigInt(a) > BigInt(b || '0');
 /** A task other than opening the ticket is given up after this many tries (about a day). */
 const TRIES = 30;
@@ -81,7 +89,10 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
   const drop = (id: number) => sql.prepare('DELETE FROM bug_outbox WHERE id = ?').run(id);
   /** The report has a ticket, or one on its way. */
   const hasTicket = (bug: Bug) => !!bug.channel || !!sql.prepare("SELECT 1 FROM bug_outbox WHERE bug_id = ? AND kind = 'open'").get(bug.id);
-  const discordIds = (uuid: string) => (sql.prepare("SELECT subject FROM identities WHERE provider = 'discord' AND uuid = ? ORDER BY rowid").all(uuid) as { subject: string }[]).map((r) => r.subject);
+  const discordIds = (uuid: string) => (uuid.startsWith(UNLINKED) ? [uuid.slice(UNLINKED.length)] : (sql.prepare("SELECT subject FROM identities WHERE provider = 'discord' AND uuid = ? ORDER BY rowid").all(uuid) as { subject: string }[]).map((r) => r.subject));
+  /** Reports from Discord whose players have linked it since: from now on their own. */
+  const claim = () => sql.prepare(`UPDATE bugs SET author = (SELECT uuid FROM identities WHERE provider = 'discord' AND subject = substr(bugs.author, ${UNLINKED.length + 1}))
+    WHERE author LIKE '${UNLINKED}%' AND EXISTS (SELECT 1 FROM identities WHERE provider = 'discord' AND subject = substr(bugs.author, ${UNLINKED.length + 1}))`).run();
 
   /** What the bot has to know for one task; undefined when there is nothing left to do (a reply taken back meanwhile). */
   function describe(task: Task): object | undefined {
@@ -92,7 +103,7 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
       if (!bug || bug.channel || !isActive(bug.status)) return undefined;
       const site = deps.publicUrl.replace(/\/$/, '');
       return {
-        ...base, title: bug.title, body: bug.body, author: bug.authorHandle ?? '', discordIds: discordIds(bug.author), details: JSON.parse(bug.details || '{}'),
+        ...base, title: bug.title, body: bug.body, author: bug.authorHandle ?? bug.authorName, fromDiscord: !!bug.authorName, discordIds: discordIds(bug.author), details: JSON.parse(bug.details || '{}'),
         version: bug.version, os: bug.os, url: `${site}/zgloszenia/${bug.id}`, logUrl: bug.logId ? `${site}/logi/${bug.logId}` : '',
       };
     }
@@ -144,6 +155,7 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
   const routes: [string, RegExp, Handler][] = [
     ['GET', /^\/v1\/bot\/bugs$/, async (req, _p, url) => {
       bot(req);
+      claim();
       let tasks = work();
       const seconds = Math.min(25, Number(url.searchParams.get('wait')) || 0);
       if (!tasks.length && seconds > 0) {
@@ -151,6 +163,24 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
         tasks = work();
       }
       return { work: tasks, open: openTickets() };
+    }],
+    // the form on Discord
+    ['POST', /^\/v1\/bot\/bugs$/, async (req) => {
+      bot(req);
+      if (!settings.bool('bugs.fromDiscord')) fail(403, 'from_discord_off');
+      const b = await deps.body(req);
+      const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+      const from = String(b.discordId ?? ''), title = text(b.title, 120), body = text(b.body, 7500), link = text(b.log, 200);
+      if (!SNOWFLAKE.test(from) || !title || !body) fail(400, 'bad_request');
+      const linked = db.owner('discord', from);
+      const author = linked ?? UNLINKED + from;
+      if (db.openBugs(author) >= settings.num('bugs.openPerPlayer')) fail(409, 'too_many_open');
+      const log = /([A-Za-z0-9]{10})\/?$/.exec(link)?.[1] ?? '';
+      const logId = log && db.sharedLog(log) ? log : '';
+      // not one of our logs: what they pasted stays in the text
+      const id = db.addBug({ author, authorName: text(b.name, 40) || 'Discord', title, body: link && !logId ? `${body}\n\nLog: ${link}` : body, logId, version: text(b.version, 60), os: '' });
+      put(id, 'open');
+      return { bug: id, linked: !!linked, url: `${deps.publicUrl.replace(/\/$/, '')}/zgloszenia/${id}` };
     }],
     ['POST', /^\/v1\/bot\/bugs\/work\/(\d+)$/, async (req, [id]) => {
       bot(req);
@@ -198,7 +228,7 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
       if (!text) return { ok: true };
       const author = db.owner('discord', from) ?? '';
       db.addBugComment(bug.id, author, text, { name: String(b.name ?? '').slice(0, 40), staff: b.staff === true, discordId: message });
-      if (author !== bug.author) deps.replied(bug);
+      if ((author || UNLINKED + from) !== bug.author) deps.replied(bug);
       return { ok: true };
     }],
     // closed or opened again with the ticket's buttons or /ticket

@@ -289,8 +289,8 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
 
   /** A deleted account's shared logs, with their files (a bug report's log stays for its time). */
   async function removeOwner(uuid: string) {
-    // the reports stay for the team, without what they said about the player's computer
-    db.sql.prepare("UPDATE bugs SET details = '' WHERE author = ?").run(uuid);
+    // the reports stay for the team, without the player's name on Discord and what they said about the computer
+    db.sql.prepare("UPDATE bugs SET details = '', author_name = '' WHERE author = ?").run(uuid);
     for (const id of db.ownedLogs(uuid)) {
       await rm(fileOf(id), { force: true });
       db.removeLog(id);
