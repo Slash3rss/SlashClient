@@ -189,3 +189,8 @@ Status odnawia się co 30 s, więc pojawi się też, gdy Discord zostanie urucho
 ## Ograniczenia
 
 - Wersje sprzed 1.19 na Macach z Apple Silicon działają przez Rosettę (Java x64).
+
+## Licencja
+
+Launcher i mod: GPL-3.0 z wyjątkiem dla Minecrafta. Serwer i strona: AGPL-3.0. Nazwa, logo, kosmetyki i grafiki są
+zastrzeżone. Szczegóły: [LICENSE.md](LICENSE.md), cudze części: [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -15,6 +15,8 @@ await Promise.all([
   build({ ...common, platform: 'browser', format: 'iife',
     entryPoints: ['src/renderer/converter.ts'], outfile: 'dist/renderer/converter.js' }),
 ]);
+// the licences travel with the launcher: SlashClient's own and those of the parts it ships
+for (const f of ['LICENSE.md', 'THIRD-PARTY.md', 'LICENSES']) cpSync(f, `dist/licenses/${f}`, { recursive: true });
 cpSync('src/renderer/index.html', 'dist/renderer/index.html');
 cpSync('src/renderer/console.html', 'dist/renderer/console.html');
 cpSync('src/renderer/converter.html', 'dist/renderer/converter.html');
