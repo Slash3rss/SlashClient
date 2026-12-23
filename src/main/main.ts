@@ -42,7 +42,7 @@ import type { JavaChoice } from './javaVendors';
 import { effectiveJavaVendor, type JavaVendor } from '../shared/javaVendors';
 import { paths } from './paths';
 import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, storeReadOnly, storeRecovered, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
-import { LOADER_NAMES, loaderVersions, type Loader } from './loaders';
+import { LOADER_NAMES, loaderVersions, pickLoaderVersion, type Loader } from './loaders';
 import {
   checkUpdates, contentFile, datapackFile, downloadModpack, identifyModpack, installMrpack, installProject, latestModpackVersion, listContentVersions,
   findFitting, installedProjectIds, listInstalled, modrinthLinks, projectGallery, projectsByIds, readManifest, search, setEnabled, updateMrpack, type ManifestEntry,
@@ -2394,7 +2394,7 @@ async function startGame(profileId: string, accountId: string, server: string | 
   // the benchmark runs inside SlashClient HUD: it starts by itself once the world is loaded; on the
   // test scene the mod opens (the first time makes) its own world from the menu
   if (benchmark) {
-    if (!hud.jvmArgs.length) throw new Error(t('Benchmark działa z modem SlashClient: w profilu Fabric lub vanilla w wersji, którą mod obsługuje.'));
+    if (!hud.jvmArgs.length) throw new Error(t('Benchmark działa z modem SlashClient: w profilu Fabric, Quilt lub vanilla w wersji, którą mod obsługuje.'));
     hud.jvmArgs.push('-Dslashclient.benchmark=true');
     if (benchmark === 'scene') {
       hud.jvmArgs.push('-Dslashclient.benchmark.scene=true');
@@ -2635,7 +2635,7 @@ handle('hud:pasteCode', async (profileId: string) => {
 });
 
 /**
- * How a profile is started with SlashClient HUD, the way Feather does it: Fabric profiles get the
+ * How a profile is started with SlashClient HUD, the way Feather does it: Fabric and Quilt profiles get the
  * HUD (and Fabric API, if they lack it) injected; vanilla profiles are started through a hidden
  * Fabric Loader that loads only our jars (its mods folder points at an empty one), so the profile
  * stays vanilla for the player and nothing lands in mods/.
@@ -2644,13 +2644,15 @@ async function prepareProfileHud(profile: Profile): Promise<{ profile: Profile; 
   const gameVersion = await resolveVersionId(profile.versionId);
   const hidden = profile.loader === 'vanilla' && (profile.hud ?? true) && hudSupported.includes(gameVersion);
   const loader = hidden ? 'fabric' : profile.loader;
+  // an old Quilt refuses the HUD: the version it will really start with (offline, the newest known here may be old)
+  const loaderVersion = loader === 'quilt' ? await pickLoaderVersion(loader, gameVersion, profile.loaderVersion) : profile.loaderVersion;
   const cacheDir = path.join(paths.root, 'hud');
   const jars = await prepareHud(HUD_DIR, profileGameDir(profile), {
-    enabled: profile.hud ?? true, loader, gameVersion, cacheDir, socialUrl: store.settings.socialUrl, seasonal: seasonAllowed,
+    enabled: profile.hud ?? true, loader, loaderVersion, gameVersion, cacheDir, socialUrl: store.settings.socialUrl, seasonal: seasonAllowed,
     // the hidden Fabric has no mods of its own: Fabric API always comes from us
     ignoreProfileMods: hidden,
   }, () => send('launch:stage', { stage: t('Pobieranie Fabric API dla moda SlashClient'), done: 0, total: 1 }));
-  if (!hidden || !jars.length) return { profile, jvmArgs: addModsArgs(jars) };
+  if (!hidden || !jars.length) return { profile, jvmArgs: addModsArgs(jars, loader) };
   const noMods = path.join(cacheDir, 'no-mods');
   await fsp.mkdir(noMods, { recursive: true });
   return {

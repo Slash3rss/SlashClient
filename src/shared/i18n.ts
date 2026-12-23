@@ -199,7 +199,7 @@ const EN: Record<string, string> = {
   'Noc': 'Night',
   'Scena testowa SlashClient to za każdym razem ten sam przelot kamery: las, panorama, wioska, woda, stworzenia, cząsteczki i noc, około półtorej minuty. Wyniki porównasz między ustawieniami, modami i komputerami, a każda scena ma swój wynik. We własnym świecie kamera obraca się w miejscu przez około 30 sekund.': 'The SlashClient test scene is the same camera flight every time: forest, panorama, village, water, entities, particles and night, about a minute and a half. Compare results between settings, mods and computers, with a result for each scene. In your own world the camera turns in place for about 30 seconds.',
   'Benchmark: średnio {0} FPS, 1% low {1} FPS': 'Benchmark: {0} FPS on average, 1% low {1} FPS',
-  'Benchmark działa z modem SlashClient: w profilu Fabric lub vanilla w wersji, którą mod obsługuje.': 'The benchmark runs with the SlashClient mod: in a Fabric or vanilla profile on a version the mod supports.',
+  'Benchmark działa z modem SlashClient: w profilu Fabric, Quilt lub vanilla w wersji, którą mod obsługuje.': 'The benchmark runs with the SlashClient mod: in a Fabric, Quilt or vanilla profile on a version the mod supports.',
   'Wydajność': 'Performance',
   ' Wydajność': ' Performance',
   ' Uruchom benchmark': ' Run benchmark',
@@ -446,7 +446,8 @@ const EN: Record<string, string> = {
   ' Wklej kod HUD': ' Paste HUD code',
   'Skopiowano kod HUD. Wklej go znajomemu albo w innym profilu.': 'HUD code copied. Send it to a friend or paste it in another profile.',
   'Wczytano ustawienia HUD z kodu. Zobaczysz je przy następnym uruchomieniu gry.': 'HUD settings loaded from the code. You will see them the next time the game starts.',
-  'działa w profilach vanilla i Fabric ({0})': 'works in vanilla and Fabric profiles ({0})',
+  'działa w profilach vanilla, Fabric i Quilt ({0})': 'works in vanilla, Fabric and Quilt profiles ({0})',
+  'potrzebuje Quilt Loadera {0} albo nowszego': 'needs Quilt Loader {0} or newer',
   'FPS, ping, CPS, pancerz, klawisze i więcej. W grze Prawy Shift otwiera edycję.': 'FPS, ping, CPS, armour, keystrokes and more. In game, Right Shift opens the editor.',
   'jeszcze nie dla {0}; dostępny dla {1}': 'not for {0} yet; available for {1}',
   'Mod SlashClient': 'SlashClient mod',
@@ -901,7 +902,7 @@ const EN: Record<string, string> = {
   'Wersja': 'Version',
   'Stare': 'Old',
   'Mod loader': 'Mod loader',
-  'Quilt nie wspiera wersji 26.x': 'Quilt does not support 26.x',
+  'stabilny Quilt nie wspiera jeszcze wersji 26.4': 'stable Quilt does not support 26.4 yet',
   'Brak (vanilla)': 'None (vanilla)',
   'Wersja loadera': 'Loader version',
   'Najnowsza stabilna': 'Latest stable',
@@ -1405,8 +1406,8 @@ const EN: Record<string, string> = {
     'Give the profile more RAM (e.g. 6–8 GB for modpacks) or use fewer mods and a lower render distance.',
   'Mod loader nie obsługuje tej wersji Javy': 'The mod loader does not support this Java version',
   'Gra wymaga Javy {0}, a loader albo któryś mod jest starszy i nie potrafi jej odczytać.': 'The game needs Java {0}, but the loader or a mod is older and cannot read it.',
-  'Zaktualizuj mod loader w profilu (np. Fabric zamiast Quilta dla wersji 26.x) i mody do wersji pod tę wersję gry.':
-    'Update the mod loader in the profile (e.g. Fabric instead of Quilt for 26.x) and the mods to versions for this game version.',
+  'Zaktualizuj mod loader w profilu (np. do najnowszej stabilnej) i mody do wersji pod tę wersję gry.':
+    'Update the mod loader in the profile (e.g. to the newest stable one) and the mods to versions for this game version.',
   'Mody nie pasują do siebie': 'The mods are not compatible',
   'Brakuje wymaganych modów: {0}.': 'Required mods are missing: {0}.',
   'Loader wykrył niezgodne wersje modów albo brakującą zależność. Szczegóły są w logu poniżej.':

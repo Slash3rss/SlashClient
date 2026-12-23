@@ -1,7 +1,7 @@
 // Headless entry point for testing installs and launches without the GUI:
 //   node dist/cli.js <version|latest-release> [nick] [server] [--fabric] [--loader=forge:47.4.23]
 // --fabric starts the game with Fabric and SlashClient HUD, as the launcher does; --loader picks
-// another mod loader (and its version) without the HUD.
+// another mod loader (and its version); Quilt gets the HUD too, Forge and NeoForge do not.
 import path from 'node:path';
 import { createOfflineAccount } from './auth';
 import { addModsArgs, prepareHud } from './hud';
@@ -16,10 +16,10 @@ async function main() {
   const [versionId = 'latest-release', nick = 'Gracz', server] = args.filter((a) => a !== '--fabric' && !a.startsWith('--loader='));
   const profile = newProfile({ name: 'cli', versionId, memoryMb: 2048, loader: fabric ? 'fabric' : ((loader || 'vanilla') as Profile['loader']), loaderVersion });
   let hudArgs: string[] = [];
-  if (fabric) {
+  if (profile.loader === 'fabric' || profile.loader === 'quilt') {
     hudArgs = addModsArgs(await prepareHud(path.join(__dirname, 'hud'), profileGameDir(profile), {
-      enabled: true, loader: 'fabric', gameVersion: await resolveVersionId(versionId), cacheDir: path.join(paths.root, 'hud'),
-    }));
+      enabled: true, loader: profile.loader, loaderVersion, gameVersion: await resolveVersionId(versionId), cacheDir: path.join(paths.root, 'hud'),
+    }), profile.loader);
     console.log(hudArgs.length ? 'Mod SlashClient: włączony' : 'Mod SlashClient: niedostępny dla tej wersji');
   }
   let lastStage = '';

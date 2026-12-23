@@ -43,7 +43,7 @@ const RULES: Rule[] = [
     explain: (m) => ({
       title: t('Mod loader nie obsługuje tej wersji Javy'),
       details: [t('Gra wymaga Javy {0}, a loader albo któryś mod jest starszy i nie potrafi jej odczytać.', Number(m[1]) - 44)],
-      fix: t('Zaktualizuj mod loader w profilu (np. Fabric zamiast Quilta dla wersji 26.x) i mody do wersji pod tę wersję gry.'),
+      fix: t('Zaktualizuj mod loader w profilu (np. do najnowszej stabilnej) i mody do wersji pod tę wersję gry.'),
     }),
   },
   {
