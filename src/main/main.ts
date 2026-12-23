@@ -2627,11 +2627,15 @@ handle('hud:copyCode', async (profileId: string) => {
   const profile = profileById(profileId);
   if (!profile) throw new Error(t('Nie znaleziono profilu.'));
   clipboard.writeText(await exportHud(profileGameDir(profile)));
+  return true;
 });
 handle('hud:pasteCode', async (profileId: string) => {
   const profile = profileById(profileId);
   if (!profile) throw new Error(t('Nie znaleziono profilu.'));
+  // a running game writes its own settings over them
+  if (profileBusy(profileId)) throw new Error(t('Najpierw zamknij grę tego profilu.'));
   await importHud(profileGameDir(profile), await clipboard.readText());
+  return true;
 });
 
 /**

@@ -191,11 +191,14 @@ describe('session summary: the card\'s texts', () => {
     assert.equal(earned.sparks, 75);
     assert.deepEqual(earned.achievements.map((a) => a.id), ['a']);
   });
-  it('reads challenges in the shapes a server may send, or none', () => {
+  it('reads the daily and weekly challenges as the server sends them, or none', () => {
     assert.deepEqual(parseChallenges(undefined), []);
     assert.deepEqual(parseChallenges({ error: 'not_found' }), []);
-    assert.deepEqual(parseChallenges({ challenges: [{ name: 'Zabij 10 mobów', progress: 4, goal: 10 }, { title: 'Bez celu' }] }), [{ name: 'Zabij 10 mobów', progress: 4, goal: 10, done: false }]);
-    assert.deepEqual(parseChallenges([{ name: 'Graj godzinę', value: 90, target: 60 }]), [{ name: 'Graj godzinę', progress: 60, goal: 60, done: true }]);
+    const one = (name: string, value: number, target: number, completedAt: number | null) => ({ id: name, period: 'daily', metric: 'mobs', icon: 'fa-skull', target, sparks: 20, name, nameEn: `${name} (en)`, value, progress: value / target, completedAt });
+    assert.deepEqual(parseChallenges({
+      enabled: true, now: 1, daily: { key: 'd', bonus: 10, challenges: [one('Zabij 10 mobów', 4, 10, null), { name: 'Bez celu' }] }, weekly: { key: 'w', bonus: 50, challenges: [one('Graj godzinę', 60, 60, 5)] },
+    }), [{ name: 'Zabij 10 mobów', progress: 4, goal: 10, done: false }, { name: 'Graj godzinę', progress: 60, goal: 60, done: true }]);
+    assert.deepEqual(parseChallenges({ enabled: false }), []);
   });
 });
 

@@ -504,8 +504,9 @@ let loadedProfileId: string | undefined;
 /** The game version, loader and its version the form was filled with (a modpack update can change them meanwhile). */
 let loadedVersion = '';
 const versionKey = (p: Profile) => JSON.stringify([p.versionId, p.loader ?? 'vanilla', p.loaderVersion ?? '']);
+const profileLabelUnsaved = () => t('w profilu „{0}”', store.profiles.find((p) => p.id === loadedProfileId)?.name ?? '');
 const profileUnsaved = trackUnsaved($<HTMLFormElement>('#profile-form'), {
-  label: () => t('w profilu „{0}”', store.profiles.find((p) => p.id === loadedProfileId)?.name ?? ''),
+  label: () => profileLabelUnsaved(),
   revert: () => {
     const profile = store.profiles.find((p) => p.id === loadedProfileId);
     if (profile) loadProfileForm(profile);
@@ -875,9 +876,19 @@ function renderPlay() {
 
 }
 
+/** Another profile about to be opened in the form: changes not saved yet are dropped only when the player says so (false: they stay). */
+async function leaveProfile(next: string): Promise<boolean> {
+  if (next === loadedProfileId || !profileUnsaved.isDirty()) return true;
+  if (!(await ask(t('Porzucić niezapisane zmiany?'), t('Porzuć'), { detail: t('Zmiany {0} przepadną.', profileLabelUnsaved()), danger: true }))) return false;
+  profileUnsaved.clean();
+  return true;
+}
+
 function renderProfiles() {
   // the remembered profile may have been deleted: fall back to one that exists
   const exists = (id?: string) => !!id && store.profiles.some((p) => p.id === id);
+  // a profile just made or copied does not take the form away from changes not saved yet
+  if (profileUnsaved.isDirty() && exists(loadedProfileId)) editingId = loadedProfileId;
   if (!exists(editingId)) editingId = exists(store.settings.selectedProfileId) ? store.settings.selectedProfileId : store.profiles[0]?.id;
   $('#profile-list').replaceChildren(
     ...store.profiles.map((p) => {
@@ -885,15 +896,17 @@ function renderProfiles() {
         profileIconImg(p),
         el('div', { className: 'grow' }, p.name, el('small', { textContent: [profileLabel(p), p.playTimeMs ? fmtPlaytime(p.playTimeMs) : ''].filter(Boolean).join(' · ') })));
       li.title = p.name;
-      const pick = () => {
+      const pick = async () => {
         const changed = editingId !== p.id;
+        if (changed && !(await leaveProfile(p.id))) return false;
         editingId = p.id;
         if (profilePane === 'stats') showPane('settings');
         renderProfiles();
         if (changed) refreshPane();
+        return true;
       };
       li.addEventListener('click', () => {
-        if (!li.querySelector('input')) pick();
+        if (!li.querySelector('input')) void pick();
       });
       li.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -907,12 +920,12 @@ function renderProfiles() {
 }
 
 /** Right-click on a profile in the list: its quick actions. */
-function profileMenu(p: Profile, li: HTMLElement, pick: () => void, x: number, y: number) {
+function profileMenu(p: Profile, li: HTMLElement, pick: () => Promise<boolean>, x: number, y: number) {
   const i = store.profiles.findIndex((o) => o.id === p.id);
   const running = (store.runningProfiles ?? []).includes(p.id);
   // the actions of the profile's own buttons, on it
-  const onIt = (button: string) => () => {
-    if (editingId !== p.id) pick();
+  const onIt = (button: string) => async () => {
+    if (editingId !== p.id && !(await pick())) return;
     $(button).click();
   };
   const move = (delta: number) => () => void guard(() => api.moveProfile(p.id, delta));
@@ -1084,7 +1097,8 @@ $('#stats-entry').addEventListener('click', () => showPane('stats'));
 document.querySelector('.nav[data-view="profiles"]')?.addEventListener('click', () => refreshPane());
 
 /** Opens Profiles on one pane, e.g. Mods from a hint elsewhere. */
-function openProfilePane(pane: ProfilePane, profileId?: string) {
+async function openProfilePane(pane: ProfilePane, profileId?: string) {
+  if (profileId && !(await leaveProfile(profileId))) return;
   if (profileId) editingId = profileId;
   showView('profiles');
   showPane(pane);
@@ -1350,12 +1364,15 @@ async function renderLoaderVersions(selected: string) {
     const list: { version: string; stable: boolean }[] = await api.loaderVersions(loader, $<HTMLSelectElement>('#version-select').value);
     if (request !== loaderRequest) return; // a newer choice replaced this one
     if (!list.length) {
-      fillSelect(select, [{ value: '', label: t('Brak wsparcia dla tej wersji') }], '');
+      fillSelect(select, [{ value: selected, label: selected || t('Brak wsparcia dla tej wersji') }], selected);
       return;
     }
+    // the profile's own version is there too, however old: saving the form must not change it to the newest
+    const shown = list.filter((v, i) => i < 40 || v.version === selected);
+    if (selected && !shown.some((v) => v.version === selected)) shown.push({ version: selected, stable: true });
     fillSelect(select, [
       { value: '', label: t('Najnowsza stabilna ({0})', (list.find((v) => v.stable) ?? list[0]).version) },
-      ...list.slice(0, 40).map((v) => ({ value: v.version, label: v.stable ? v.version : `${v.version} (beta)` })),
+      ...shown.map((v) => ({ value: v.version, label: v.stable ? v.version : `${v.version} (beta)` })),
     ], selected);
   } catch (err) {
     if (request === loaderRequest) fillSelect(select, [{ value: selected, label: t('Błąd: {0}', errorText(err)) }], selected);
@@ -1635,26 +1652,29 @@ function showView(name: string) {
 async function startGame(server?: string, world?: string, benchmark: boolean | 'scene' = false) {
   if (launching) return;
   if (selectedRunning()) return toast(t('Ten profil już działa.'), true);
+  // as picked now: the list may go back to another profile while the mods are checked (another game closing)
+  const profileId = pickedProfile();
+  const accountId = $<HTMLSelectElement>('#play-account').value;
   launching = true;
-  if (!(await confirmModsOk($<HTMLSelectElement>('#play-profile').value))) {
+  if (!(await confirmModsOk(profileId))) {
     launching = false;
     return;
   }
-  logs.set(pickedProfile(), []);
+  logs.set(profileId, []);
   consoleView = 'live';
   void setPlayTab('console');
   $('#console-live').classList.remove('hidden');
   $('#crash').classList.add('hidden');
   showView('play');
   renderPlay();
-  const profile = store.profiles.find((p) => p.id === $<HTMLSelectElement>('#play-profile').value);
+  const profile = store.profiles.find((p) => p.id === profileId);
   startTaskCard(LAUNCH_CARD, t(benchmark ? 'Benchmark: {0}' : 'Uruchamianie: {0}', profile?.name ?? 'Minecraft'), profile ? profileIconUrl(profile) : 'logo.png');
   try {
-    await api.launch($<HTMLSelectElement>('#play-profile').value, $<HTMLSelectElement>('#play-account').value, server, world, benchmark);
+    await api.launch(profileId, accountId, server, world, benchmark);
     finishTaskCard({ id: LAUNCH_CARD, ok: true, message: t('Gra uruchomiona') }, 3500);
   } catch (err) {
     finishTaskCard({ id: LAUNCH_CARD, ok: false, message: errorText(err) });
-    logTo(profile?.id ?? pickedProfile(), `[SlashClient] ${errorText(err)}`);
+    logTo(profileId, `[SlashClient] ${errorText(err)}`);
   } finally {
     launching = false;
     renderPlay();
@@ -2356,7 +2376,7 @@ $<HTMLSelectElement>('#settings-form select[name="launcherWindow"]').addEventLis
 $('#settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
-  await guard(() =>
+  const saved = await guard(() =>
     api.saveSettings({
       closeOnLaunch: (form.elements.namedItem('closeOnLaunch') as HTMLInputElement).checked,
       consoleWindow: (form.elements.namedItem('consoleWindow') as HTMLInputElement).checked,
@@ -2371,8 +2391,10 @@ $('#settings-form').addEventListener('submit', async (e) => {
       taskbarBadge: (form.elements.namedItem('taskbarBadge') as HTMLInputElement).checked,
       language: $<HTMLSelectElement>('#language-select').value,
       updateChannel: (form.elements.namedItem('updateChannel') as HTMLSelectElement).value === 'beta' ? 'beta' : 'stable',
-    }),
+    }).then(() => true),
   );
+  // the error is on screen, the changes stay in the form to try again
+  if (!saved) return;
   settingsUnsaved.clean();
   // the number on the icon shown or taken away at once
   pushIconBadge(true);

@@ -85,16 +85,17 @@ export function earnedDuring(summary: Pick<SessionSummary, 'start' | 'end'>, led
 }
 
 interface Challenge { name: string; progress: number; goal: number; done: boolean }
-/** Daily and weekly challenges, if the server has them (any of the shapes it may answer with). */
+/** The daily and weekly challenges of GET /v1/challenges (`value` of `target`; its `progress` is only a fraction); none from an older server. */
 export function parseChallenges(res: unknown): Challenge[] {
-  const list = Array.isArray(res) ? res : Array.isArray((res as { challenges?: unknown })?.challenges) ? (res as { challenges: unknown[] }).challenges : [];
+  const r = res as { daily?: { challenges?: unknown }; weekly?: { challenges?: unknown } } | undefined;
+  const list = [r?.daily?.challenges, r?.weekly?.challenges].flatMap((c): unknown[] => (Array.isArray(c) ? c : []));
   return list.slice(0, 8).flatMap((c): Challenge[] => {
     const o = (c ?? {}) as Record<string, unknown>;
-    const name = String((getLang() === 'en' ? o.nameEn ?? o.titleEn : undefined) ?? o.name ?? o.title ?? '').slice(0, 80);
-    const goal = Number(o.goal ?? o.target);
-    const progress = Number(o.progress ?? o.value ?? 0);
+    const name = String((getLang() === 'en' ? o.nameEn : undefined) ?? o.name ?? '').slice(0, 80);
+    const goal = Number(o.target);
+    const progress = Number(o.value ?? 0);
     if (!name || !Number.isFinite(goal) || goal <= 0 || !Number.isFinite(progress)) return [];
-    return [{ name, goal, progress: Math.min(goal, Math.max(0, progress)), done: Boolean(o.done ?? o.completed ?? o.completedAt) || progress >= goal }];
+    return [{ name, goal, progress: Math.min(goal, Math.max(0, progress)), done: Boolean(o.completedAt) || progress >= goal }];
   });
 }
 

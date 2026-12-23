@@ -88,7 +88,7 @@ export function mergeServerLists(base: Buffer, top: Buffer): Buffer | undefined 
 
 let writes = 0;
 /** A whole file or nothing: a crash halfway through never leaves a cut-off copy behind. Each write has its own temporary file. */
-async function writeAtomic(to: string, data: Buffer | string): Promise<void> {
+export async function writeAtomic(to: string, data: Buffer | string): Promise<void> {
   await fs.mkdir(path.dirname(to), { recursive: true });
   const tmp = `${to}.${process.pid}.${++writes}.tmp`;
   await fs.writeFile(tmp, data);
