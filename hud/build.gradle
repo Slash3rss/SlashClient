@@ -160,6 +160,9 @@ processResources {
 	filesMatching(["fabric.mod.json", "*.mixins.json"]) {
 		expand props
 	}
+	// the licences travel with the mod: SlashClient's own and those of the parts it ships
+	from(['../LICENSE.md', '../THIRD-PARTY.md']) { into 'META-INF/licenses' }
+	from('../LICENSES') { into 'META-INF/licenses/LICENSES' }
 }
 
 tasks.withType(JavaCompile).configureEach {

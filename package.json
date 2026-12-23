@@ -17,7 +17,7 @@
     "dist:linux": "npm run build && electron-builder --linux",
     "dmg-background": "electron scripts/make-dmg-background.cjs"
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE.md",
   "devDependencies": {
     "@fontsource-variable/outfit": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
