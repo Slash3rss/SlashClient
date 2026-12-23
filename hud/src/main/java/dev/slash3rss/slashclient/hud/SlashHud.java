@@ -164,6 +164,15 @@ public class SlashHud implements ClientModInitializer {
 	}
 	//#endif
 
+	/** Fabric API never got its event for drawing in the world on 1.21.9: there these things are not drawn, instead of the game stopping at start. */
+	private static void inWorld(Runnable register) {
+		try {
+			register.run();
+		} catch (NoClassDefFoundError e) {
+			LOG.warn("Nothing is drawn in the world, Fabric API has no {}", e.getMessage());
+		}
+	}
+
 	@Override
 	public void onInitializeClient() {
 		// our texts before the game loads its languages: the first notifications otherwise show their keys
@@ -199,11 +208,11 @@ public class SlashHud implements ClientModInitializer {
 		Cosmetics.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.slashclient-hud.emote", InputConstants.KEY_N, fun));
 		// sprays: no key by default (set in SlashClient's keys window or the game's Controls)
 		Sprays.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.slashclient-hud.spray", InputConstants.UNKNOWN.getValue(), fun));
-		SprayRender.register();
+		inWorld(SprayRender::register);
 		// the light level overlay (F9) and the third person camera's distance (V + the wheel in F5)
 		LightOverlay.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.slashclient-hud.lightOverlay", InputConstants.KEY_F9, fun));
-		LightOverlay.register();
-		LootHighlight.register();
+		inWorld(LightOverlay::register);
+		inWorld(LootHighlight::register);
 		CameraDistance.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.slashclient-hud.cameraDistance", InputConstants.KEY_V, camera));
 		// the dungeon map's zoom: = and - (free in the game)
 		DungeonMap.zoomInKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.slashclient-hud.dungeonZoomIn", InputConstants.KEY_EQUALS, partners));
