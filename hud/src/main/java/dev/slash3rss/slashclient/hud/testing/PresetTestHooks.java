@@ -29,6 +29,11 @@ public final class PresetTestHooks {
 		// an earlier test (GameHudParts) leaves the game's parts dragged away
 		SlashHud.config.modules.keySet().removeAll(GameParts.IDS);
 		GameParts.defaults(SlashHud.config);
+		//#if MC >= 26.3
+		// and another (GameSkyTasks) SkyUp's tasks and shamans, with which its modules are taller than for a new player
+		dev.slash3rss.slashclient.hud.skyup.SkyTasks.resetForTest();
+		dev.slash3rss.slashclient.hud.skyup.SkyShaman.resetForTest();
+		//#endif
 	}
 
 	/** The modules as the config file holds them, for comparing. */
