@@ -22,13 +22,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //#endif
 abstract class HeartsMixin {
 	/** The number of heart rows (the third Mth.ceil of the method): one when compact. */
+	//#if NEOFORGE
+	// NeoForge draws the health, the armour, the food and the air as layers of their own
+	//$ @ModifyExpressionValue(method = "extractHealthLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;ceil(F)I", ordinal = 2))
+	//#else
 	@ModifyExpressionValue(method = "extractPlayerHealth", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;ceil(F)I", ordinal = 2))
+	//#endif
 	private int slashclient$oneRow(int rows) {
 		return SlashHud.config != null && SlashHud.config.compactHearts ? Math.min(rows, 1) : rows;
 	}
 
 	/** After the game's bars: what the food held would give, on the food bar (FoodPreview). */
+	//#if NEOFORGE
+	// the food comes after the health there
+	//$ @Inject(method = "extractFoodLevel", at = @At("TAIL"))
+	//#else
 	@Inject(method = "extractPlayerHealth", at = @At("TAIL"))
+	//#endif
 	private void slashclient$foodPreview(GuiGraphicsExtractor g, CallbackInfo ci) {
 		Player player = net.minecraft.client.Minecraft.getInstance().player;
 		if (player != null) dev.slash3rss.slashclient.hud.gamehud.FoodPreview.draw(g, player);

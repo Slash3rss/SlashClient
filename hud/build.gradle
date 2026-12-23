@@ -220,7 +220,9 @@ if (neoforge) apply from: 'neoforge.gradle'
 // the settings of a run by its name, written the same way for both loaders
 def gameRuns = { String name, Closure settings ->
 	if (neoforge) neoForge.runs.matching { it.name == name }.configureEach { run ->
-		def on = [vmArg: { run.jvmArgument(it) }, programArgs: { Object... a -> a.each { run.programArgument(it.toString()) } },
+		// Java's arguments go on the command line: NeoForge's own way is a file shared by the games running side by side
+		def on = [vmArg: { arg -> tasks.matching { it.name == "run${name.capitalize()}".toString() }.configureEach { it.jvmArgs arg.toString() } },
+			programArgs: { Object... all -> all.each { run.programArgument(it.toString()) } },
 			runDir: { run.gameDirectory = file(it) }]
 		settings.rehydrate(new Expando(on), project, project).call()
 	}
