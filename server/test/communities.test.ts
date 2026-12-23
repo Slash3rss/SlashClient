@@ -148,6 +148,15 @@ describe('communities over HTTP', () => {
     assert.ok(ach.find((a: any) => a.id === 'community_found').unlockedAt);
   });
 
+  it('finds a name with Polish letters, whatever their case', async () => {
+    const owner = await login('Lowczy');
+    const { id } = (await call('POST', '/v1/communities', owner.token, { name: 'Łowcy Żubrów', joinMode: 'open' })).body.community;
+    for (const q of ['Łowcy', 'łowcy żubrów', 'ŻUBR']) {
+      const found = (await call('GET', `/v1/communities/discover?q=${encodeURIComponent(q)}`, owner.token)).body.communities;
+      assert.deepEqual(found.map((c: any) => c.id), [id], q);
+    }
+  });
+
   it('joins an open one at once, asks to join one by request, and keeps private ones out of sight', async () => {
     const owner = await login('JoinOwner');
     const open = (await call('POST', '/v1/communities', owner.token, { name: 'Otwarta', joinMode: 'open' })).body.community;

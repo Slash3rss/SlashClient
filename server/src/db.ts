@@ -214,6 +214,8 @@ export class Db {
 
   constructor(file: string) {
     this.db = new DatabaseSync(file);
+    // SQLite's own lower() only knows A-Z: a search for "łowcy" (or "Łowcy") would not find "Łowcy"
+    this.db.function('lower', { deterministic: true }, (text) => (typeof text === 'string' ? text.toLowerCase() : text));
     this.stmt = statements(this.db);
     // with WAL a write is safe without waiting for the disk each time (a power cut may lose only the last moments)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
