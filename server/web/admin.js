@@ -598,7 +598,9 @@ async function partnersPage() {
 // ---------- requests from launchers, games and pages ----------
 
 const reqState = { q: '', errors: false, client: '', user: '', handle: '', live: true };
-const CLIENTS = { launcher: ['Launcher', 'fa-solid fa-rocket'], mod: ['Gra (mod)', 'fa-solid fa-cube'], strona: ['Strona', 'fa-solid fa-globe'], inne: ['Inne', 'fa-solid fa-question'] };
+const CLIENTS = { launcher: ['Launcher', 'fa-solid fa-rocket'], mod: ['Gra (mod)', 'fa-solid fa-cube'],
+  android: ['Launcher (Android)', 'fa-brands fa-android'], 'mod-android': ['Gra (Android)', 'fa-solid fa-mobile-screen'], app: ['Aplikacja /app', 'fa-solid fa-mobile'],
+  strona: ['Strona', 'fa-solid fa-globe'], inne: ['Inne', 'fa-solid fa-question'] };
 const statusClass = (s) => (s >= 500 ? 'red' : s >= 400 ? 'gold' : s >= 300 ? 'sky' : 'green');
 const clock = (ms) => new Date(ms).toLocaleTimeString('pl-PL');
 let reqTimer;

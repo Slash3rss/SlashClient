@@ -173,6 +173,9 @@ export async function dashboardPage(ctx, fresh = false) {
           note: 'Konta, które w tym okresie łączyły się launcherem; ostatnia użyta wersja.', name: (k) => `v${k}`,
           empty: 'Brak danych – launcher zgłasza wersję od tej wersji serwera.',
         }),
+        listCard(`Launcher na Androida (${days} dni)`, sorted(p.androids), {
+          note: 'To samo dla launchera na telefonie i tablecie.', name: (k) => `v${k}`, empty: 'Nikt jeszcze nie łączył się z telefonu.',
+        }),
         listCard('Co robią teraz', sorted(now.kinds), { name: (k) => KINDS[k] ?? k, empty: 'Nikt nie jest teraz połączony.' }),
         listCard('Wersje gry teraz', sorted(now.versions), { empty: 'Nikt nie gra teraz z modem.' }),
         listCard('Loadery teraz', sorted(now.loaders), { empty: 'Nikt nie gra teraz z modem.' }))));

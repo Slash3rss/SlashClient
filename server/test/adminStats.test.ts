@@ -52,6 +52,11 @@ describe('admin dashboard statistics', () => {
     // the launcher says its version on every request: the accounts' launchers are remembered
     await call('GET', '/v1/me', gracz.token, undefined, { 'X-SlashClient': 'launcher/0.9.25' });
     await call('GET', '/v1/me', ala.token, undefined, { 'X-SlashClient': 'launcher/0.9.24' });
+    // on Android the User-Agent tells the launcher, and the game asking through it, from the web phone app
+    const phone = { 'User-Agent': 'Mozilla/5.0 (Android) SlashClientAndroid/0.1.0' };
+    await call('GET', '/v1/me', ala.token, undefined, { ...phone, 'X-SlashClient': 'app/0.1.0' });
+    await call('GET', '/v1/me', ala.token, undefined, { ...phone, 'X-SlashClient': 'mod/1.2.3' });
+    await call('GET', '/v1/me', gracz.token, undefined, { 'X-SlashClient': 'app/9' });
 
     // made 10 days ago: one came back 2 days ago, one never did; one made 40 days ago never came back
     const old1 = fakeUser('Stary1', now - 10 * DAY);
@@ -136,6 +141,11 @@ describe('admin dashboard statistics', () => {
     assert.equal(s.platforms.providers.dev, 3);
     assert.equal(s.platforms.providers.discord, 1);
     assert.deepEqual(s.platforms.launchers, { '0.9.25': 1, '0.9.24': 1 });
+    assert.deepEqual(s.platforms.androids, { '0.1.0': 1 });
+    for (const [client, version] of [['android', '0.1.0'], ['mod-android', '1.2.3'], ['app', '9']]) {
+      const asked = (await call('GET', `/v1/admin/requests?client=${client}`, boss.token)).body as { entries: { version: string }[] };
+      assert.deepEqual(asked.entries.map((e) => e.version), [version], client);
+    }
 
     // what is going on now
     assert.equal(s.online, 1);

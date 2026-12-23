@@ -828,7 +828,7 @@ export function createApp(cfg: Config) {
     (req as SeenRequest).slashUser = userId;
     activity.seen(userId);
     const client = clientOf(req);
-    if (client.client === 'launcher') activity.client(userId, 'launcher', client.version);
+    if (client.client === 'launcher' || client.client === 'android') activity.client(userId, client.client, client.version);
     return userId;
   }
 
@@ -3359,7 +3359,7 @@ function confirmPage(login: { at: number; linkTo?: string; confirm?: string; fro
   const en = lang === 'en';
   const who = `${PROVIDER_LABELS[provider]} ${id.handle ?? id.name ?? ''}`.trim();
   const mins = Math.max(0, Math.round((Date.now() - login.at) / 60_000));
-  const where = login.from === 'strona' ? (en ? 'on the website' : 'na stronie') : login.from === 'launcher' ? (en ? 'in the launcher' : 'w launcherze') : (en ? 'in another app' : 'w innej aplikacji');
+  const where = login.from === 'strona' ? (en ? 'on the website' : 'na stronie') : login.from === 'launcher' || login.from === 'android' ? (en ? 'in the launcher' : 'w launcherze') : (en ? 'in another app' : 'w innej aplikacji');
   const when = en ? (mins ? `${mins} min ago` : 'just now') : (mins ? `${mins} min temu` : 'przed chwilą');
   const what = login.linkTo
     // the account it goes to by name: a link someone else started would add this login to their account
