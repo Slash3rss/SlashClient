@@ -74,7 +74,7 @@ describe('home page defaults', () => {
     assert.match(en.text, /Minecraft, only <span class="grad">better<\/span>/);
     assert.match(en.text, /<link rel="canonical" href="http:\/\/localhost\/en">/);
     assert.match(en.text, /href="\/terms"/);
-    assert.match(en.text, /<a class="foot-link" href="\/" hreflang="pl" lang="pl">Polski<\/a>/);
+    assert.match(en.text, /<div class="push row">\s*<a class="btn nav-lang" href="\/" hreflang="pl" lang="pl" title="Polski">PL<\/a>/);
     // a browser that has it gets a 304
     const again = await call('GET', '/', undefined, undefined, { 'If-None-Match': pl.headers.get('etag')! });
     assert.equal(again.status, 304);

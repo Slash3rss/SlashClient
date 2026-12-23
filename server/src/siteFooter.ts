@@ -12,16 +12,21 @@ export function siteFooter(lang: 'pl' | 'en'): string {
       <a class="brand" href="${en ? '/en' : '/'}"><img src="/vendor/logo.png" alt=""><span>Slash<b>Client</b></span></a>
       <span class="muted small">${en ? 'Not affiliated with Mojang or Microsoft.' : 'Nie jest powiązany z Mojang ani Microsoft.'}</span>
       ${links.map(([href, label], i) => `<a class="${i === 0 ? 'push ' : ''}foot-link" href="${href}"${href.startsWith('https:') ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`).join('\n      ')}
-      <a class="foot-link" href="${en ? '/' : '/en'}" hreflang="${en ? 'pl' : 'en'}" lang="${en ? 'pl' : 'en'}">${en ? 'Polski' : 'English'}</a>
     </div>
   </footer>`;
+}
+
+/** The header's switch to the other language: the same page in it when there is one (`href`), else the home page. navState.js remembers the choice. */
+export function langButton(lang: 'pl' | 'en', href = lang === 'en' ? '/' : '/en', title = lang === 'en' ? 'Polski' : 'English'): string {
+  const other = lang === 'en' ? 'pl' : 'en';
+  return `<a class="btn nav-lang" href="${href}" hreflang="${other}" lang="${other}" title="${title}">${other.toUpperCase()}</a>`;
 }
 
 /**
  * The header's links and buttons as the pages written in HTML have them (the admin panel's button, the account
  * button with the player's name put in by navState.js, the download), so the header does not change between pages.
  */
-export function siteNav(lang: 'pl' | 'en', links: readonly (readonly [string, string])[]): string {
+export function siteNav(lang: 'pl' | 'en', links: readonly (readonly [string, string])[], otherPath?: string): string {
   const en = lang === 'en';
   const link = ([href, label]: readonly [string, string]) => /^\/(wsparcie|support)$/.test(href)
     ? `<a href="${href}" class="nav-support"><i class="fa-solid fa-heart"></i> ${label}</a>`
@@ -30,6 +35,7 @@ export function siteNav(lang: 'pl' | 'en', links: readonly (readonly [string, st
         ${links.map(link).join('\n        ')}
       </nav>
       <div class="push row">
+        ${langButton(lang, otherPath)}
         <a class="btn hidden" id="nav-admin" href="/admin" title="${en ? 'Admin panel' : 'Panel admina'}"><i class="fa-solid fa-shield-halved"></i> <span class="label">${en ? 'Admin panel' : 'Panel admina'}</span></a>
         <a class="btn" id="nav-account" href="${en ? '/account' : '/konto'}" title="${en ? 'Your account' : 'Twoje konto'}"><i class="fa-solid fa-user"></i> <span class="label">${en ? 'Sign in' : 'Zaloguj się'}</span></a>
         <a class="btn primary" href="${en ? '/en' : '/'}#pobierz"><i class="fa-solid fa-download"></i> <span class="label">${en ? 'Download' : 'Pobierz'}</span></a>

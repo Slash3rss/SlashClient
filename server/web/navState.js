@@ -27,6 +27,13 @@ function keep() {
   }
 }
 
+// the header's language button remembers the choice, so "/" does not send the visitor back (src/sitePages.ts);
+// caught before the router, which asks for the page at once
+document.addEventListener('click', (e) => {
+  const chosen = e.target.closest?.('.nav-lang')?.textContent.trim().toLowerCase();
+  if (chosen) document.cookie = `slash_lang=${chosen === 'en' ? 'en' : 'pl'}; path=/; max-age=31536000; SameSite=Lax`;
+}, true);
+
 let watched = null;
 const observer = new MutationObserver(keep);
 

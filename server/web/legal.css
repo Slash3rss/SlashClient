@@ -50,7 +50,7 @@
 /* printing: plain black on white, no navigation, the contents list or background */
 @media print {
   body.landing { background: #fff !important; color: #000 !important; }
-  .landing .bg, .landing .nav, .foot, .legal-toc, .print-btn, .lang-switch { display: none !important; }
+  .landing .bg, .landing .nav, .foot, .legal-toc, .print-btn { display: none !important; }
   .landing .legal-page { padding: 0; }
   .legal { display: block; max-width: none; }
   .legal-head h1, .legal-body h2, .legal-body h3, .legal-body strong, .legal-body .caps { color: #000; }

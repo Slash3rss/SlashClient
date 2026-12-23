@@ -15,7 +15,7 @@ export interface SectionRefs { id: string; title: string; icon: string; pages: P
 export const UI = {
   pl: {
     nav: [['/#funkcje', 'Funkcje'], ['/#kosmetyki', 'Kosmetyki'], ['/wiki', 'Wiki'], ['/zgloszenia', 'Zgłoszenia'], ['/wsparcie', 'Wesprzyj']],
-    home: '/', title: 'Wiki SlashClient', eyebrow: 'Wiki', other: 'English', menu: 'Spis stron', toc: 'Na tej stronie',
+    home: '/', title: 'Wiki SlashClient', eyebrow: 'Wiki', menu: 'Spis stron', toc: 'Na tej stronie',
     lead: 'Wszystko o launcherze, HUD-zie, kosmetykach i funkcjach społecznościowych SlashClient: gdzie co jest, jak to włączyć i co można ustawić.',
     description: 'Wiki SlashClient: opis wszystkich funkcji launchera, moda HUD, kosmetyków i konta, ze zrzutami ekranu.',
     search: 'Szukaj w wiki…', searchLabel: 'Szukaj', results: 'Wyniki wyszukiwania', none: 'Nic nie znaleziono. Spróbuj innego słowa.',
@@ -24,7 +24,7 @@ export const UI = {
   },
   en: {
     nav: [['/en#funkcje', 'Features'], ['/en#kosmetyki', 'Cosmetics'], ['/en/wiki', 'Wiki'], ['/bugs', 'Bug reports'], ['/support', 'Support us']],
-    home: '/en', title: 'SlashClient Wiki', eyebrow: 'Wiki', other: 'Polski', menu: 'Pages', toc: 'On this page',
+    home: '/en', title: 'SlashClient Wiki', eyebrow: 'Wiki', menu: 'Pages', toc: 'On this page',
     lead: 'Everything about the SlashClient launcher, HUD, cosmetics and community features: where things are, how to turn them on and what you can set.',
     description: 'The SlashClient wiki: every feature of the launcher, the HUD mod, cosmetics and your account explained, with screenshots.',
     search: 'Search the wiki…', searchLabel: 'Search', results: 'Search results', none: 'Nothing found. Try another word.',
@@ -71,7 +71,7 @@ function shell(o: {
   <header class="nav scrolled">
     <div class="wrap">
       <a class="brand" href="${u.home}"><img src="/vendor/logo.png" alt=""><span>Slash<b>Client</b></span></a>
-      ${siteNav(o.lang, u.nav.filter(([h]) => !o.hidden?.(h)))}
+      ${siteNav(o.lang, u.nav.filter(([h]) => !o.hidden?.(h)), o.otherPath)}
     </div>
   </header>
   <main>
@@ -160,7 +160,6 @@ export function wikiIndexPage(o: { lang: Lang; sections: SectionRefs[]; q?: stri
           <h1>${escapeHtml(u.title)}</h1>
           <p class="muted wiki-lead">${escapeHtml(u.lead)}</p>
           ${searchBox(o.lang, q, true)}
-          <p class="legal-meta"><a class="lang-switch" href="${pagePath(o.lang === 'pl' ? 'en' : 'pl')}" hreflang="${o.lang === 'pl' ? 'en' : 'pl'}">${escapeHtml(u.other)}</a></p>
         </header>
         ${results}
         ${sections}
@@ -203,7 +202,6 @@ export function wikiArticlePage(o: {
             ${p.meta.description ? `<p class="wiki-lead muted">${escapeHtml(p.meta.description)}</p>` : ''}
             <div class="legal-meta">
               <span>${escapeHtml(u.updated)} <time datetime="${new Date(o.updatedAt).toISOString()}">${date}</time></span>
-              <a class="lang-switch" href="${pagePath(other, p.slug)}" hreflang="${other}">${escapeHtml(u.other)}</a>
             </div>
             ${fallback ? `<p class="wiki-untranslated" lang="${o.lang}">${icon('fa-language')} ${escapeHtml(u.untranslated)}</p>` : ''}
           </header>

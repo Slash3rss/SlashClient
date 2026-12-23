@@ -131,6 +131,7 @@ button.chip:hover { background: rgba(255, 255, 255, .12); color: var(--text); }
 .nav-links a:hover { color: var(--text); text-decoration: none; }
 .nav-links a.nav-support { color: #f9a8d4; }
 .nav .push { margin-left: auto; }
+.nav .nav-lang { padding: 0 12px; color: var(--text-2); }
 
 /* account */
 .account { display: block; }
@@ -295,11 +296,25 @@ tbody tr:hover { background: var(--card); }
 }
 .cos form { flex-wrap: nowrap; }
 .cos form input { flex: 1; width: 0; }
+/* the header stays in one row: first the account's and the admin's names go, then all of them */
+@media (max-width: 1180px) {
+  .nav .push { flex-wrap: nowrap; }
+  .nav-links a { white-space: nowrap; }
+  .nav .btn:not(.primary) .label { display: none; }
+}
+@media (max-width: 1080px) and (min-width: 901px) {
+  .nav .label { display: none; }
+  .nav .wrap, .nav-links, .nav .push { gap: 12px; }
+}
+@media (max-width: 350px) {
+  .nav .brand span { display: none; }
+}
 @media (max-width: 600px) {
   .nav .wrap { gap: 10px; }
   .nav .push { flex-wrap: nowrap; gap: 8px; }
   .nav .label { display: none; }
   .nav .btn { width: 40px; padding: 0; }
+  .nav .btn.nav-lang { width: 34px; }
 }
 
 /* the sign-in code (Microsoft) */

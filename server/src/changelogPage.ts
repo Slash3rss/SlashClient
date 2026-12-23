@@ -20,7 +20,7 @@ const UI = {
     lead: 'Co nowego w każdym wydaniu launchera SlashClient i moda SlashClient HUD. Launcher aktualizuje się sam – najnowsza wersja jest zawsze na górze.',
     description: 'Historia zmian launchera SlashClient: nowe funkcje, poprawki i daty kolejnych wydań.',
     nav: [['/#funkcje', 'Funkcje'], ['/#kosmetyki', 'Kosmetyki'], ['/wiki', 'Wiki'], ['/zgloszenia', 'Zgłoszenia'], ['/wsparcie', 'Wesprzyj']],
-    other: 'English', older: 'Starsze wydania', newest: 'Najnowsze wydania', download: 'Pobierz SlashClient', homeLabel: 'Strona główna',
+    older: 'Starsze wydania', newest: 'Najnowsze wydania', download: 'Pobierz SlashClient', homeLabel: 'Strona główna',
     empty: 'Nie ma jeszcze żadnych wydań.', unavailable: 'Historia zmian jest chwilowo niedostępna. Spróbuj za chwilę.',
     unofficial: 'SlashClient · nie jest powiązany z Mojang ani Microsoft.', locale: 'pl-PL', param: 'przed',
   },
@@ -29,7 +29,7 @@ const UI = {
     lead: 'What is new in every release of the SlashClient launcher and the SlashClient HUD mod. The launcher updates itself – the newest version is always on top.',
     description: 'The SlashClient launcher changelog: new features, fixes and the dates of every release.',
     nav: [['/en#funkcje', 'Features'], ['/en#kosmetyki', 'Cosmetics'], ['/en/wiki', 'Wiki'], ['/bugs', 'Bug reports'], ['/support', 'Support us']],
-    other: 'Polski', older: 'Older releases', newest: 'Newest releases', download: 'Download SlashClient', homeLabel: 'Home',
+    older: 'Older releases', newest: 'Newest releases', download: 'Download SlashClient', homeLabel: 'Home',
     empty: 'There are no releases yet.', unavailable: 'The changelog is unavailable right now. Try again in a moment.',
     unofficial: 'SlashClient · not affiliated with Mojang or Microsoft.', locale: 'en-GB', param: 'before',
   },
@@ -97,7 +97,7 @@ export function changelogPage(o: { lang: Lang; releases: ChangelogEntry[]; more:
   <header class="nav scrolled">
     <div class="wrap">
       <a class="brand" href="${u.home}"><img src="/vendor/logo.png" alt=""><span>Slash<b>Client</b></span></a>
-      ${siteNav(o.lang, u.nav.filter(([h]) => !o.hidden?.(h)))}
+      ${siteNav(o.lang, u.nav.filter(([h]) => !o.hidden?.(h)), UI[other].path)}
     </div>
   </header>
   <main>

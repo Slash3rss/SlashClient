@@ -179,8 +179,8 @@ export const SECTIONS: Section[] = [
       hideTerms: { t: 'bool', label: 'Ukryj link do regulaminu' },
       privacy: text('Nazwa linku do polityki prywatności', 60, { req: true }),
       hidePrivacy: { t: 'bool', label: 'Ukryj link do polityki prywatności' },
-      langShow: { t: 'bool', label: 'Link do drugiej wersji językowej' },
-      langLabel: text('Tekst linku do drugiej wersji językowej', 40),
+      langShow: { t: 'bool', label: 'Przycisk zmiany języka (w nagłówku strony)' },
+      langLabel: text('Podpowiedź na przycisku zmiany języka', 40),
     },
   },
 ];
