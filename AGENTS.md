@@ -69,6 +69,7 @@ Mod (`hud/`, potrzebny JDK 25, np. `JAVA_HOME="/c/Program Files/Eclipse Adoptium
 - Komentarze to zwykłe zdania po angielsku wyjaśniające *dlaczego* i *co widzi gracz*, bez żargonu.
 - Commity: jedno zdanie po polsku zaczynające się od części („Launcher: …”, „Serwer: …”, „HUD: …”, „Strona: …”)
   opisujące, co zmienia się dla gracza.
+- Commity i pull requesty bez podpisów narzędzi AI: żadnego `Co-Authored-By: Claude …` ani „Generated with Claude Code”.
 
 ## Wydanie launchera (tylko na polecenie)
 
