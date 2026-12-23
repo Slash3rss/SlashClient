@@ -103,6 +103,21 @@ describe('the bot\'s console in the panel', () => {
     assert.ok(body.seenAt > Date.now() - 60_000);
     assert.deepEqual((await call('GET', `/v1/admin/bot-log?after=${body.lines[0].id}`, boss.token)).body.lines.length, 1);
   });
+
+  it('gives the bot its look and shows how it is doing; a restart is asked for once', async () => {
+    const [boss, player] = [await login('Szef'), await login('Ciekawski')];
+    const about = '{heart} Bot\n\nDruga linia';
+    assert.equal((await call('POST', '/v1/admin/settings', boss.token, { values: { 'bot.status': 'Test', 'bot.presence': 'dnd', 'bot.about': about } })).status, 200);
+    const ask = (token: string) => call('POST', '/v1/bot/config', token, { tag: 'Bot#1', servers: 1, members: 7, emojis: ['heart', '<b>'], startedAt: 5 });
+    assert.equal((await ask(boss.token)).status, 401);
+    assert.deepEqual((await ask(botKey(TOKEN))).body, { presence: 'dnd', status: 'Test', about, restart: false });
+    const { info } = (await call('GET', '/v1/admin/bot-log', boss.token)).body;
+    assert.deepEqual([info.tag, info.members, info.emojis], ['Bot#1', 7, ['heart']]);
+    assert.equal((await call('POST', '/v1/admin/bot/restart', player.token)).status, 403);
+    assert.equal((await call('POST', '/v1/admin/bot/restart', boss.token)).status, 200);
+    assert.equal((await ask(botKey(TOKEN))).body.restart, true);
+    assert.equal((await ask(botKey(TOKEN))).body.restart, false);
+  });
 });
 
 describe('a report\'s ticket on Discord', () => {

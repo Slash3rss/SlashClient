@@ -1048,7 +1048,7 @@ export function createApp(cfg: Config) {
   const refuse = (status: number, code: string): never => {
     throw new HttpError(status, code);
   };
-  const botLog = createBotLog({ sql: db.sql, settings, admin, body, fail: refuse });
+  const botLog = createBotLog({ sql: db.sql, settings, admin, body, fail: refuse, audit: (who, action, target) => db.log(who, action, target) });
   /** The most important rank someone has, whatever badge they picked: what a team member's answer in a report is signed with. */
   const topRank = (userId: string) => {
     const user = db.user(userId);

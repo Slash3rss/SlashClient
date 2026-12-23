@@ -42,6 +42,8 @@ export interface SettingDef {
   /** Longest text, or longest entry of a list. */
   maxLength?: number;
   maxItems?: number;
+  /** A text of several lines. */
+  multiline?: boolean;
   /** A list kept in lower case (word lists). */
   lower?: boolean;
   /** Applies only after the server restarts. */
@@ -102,7 +104,7 @@ export function validateSetting(def: SettingDef, raw: unknown): SettingValue {
     case 'string':
     case 'url': {
       if (typeof raw !== 'string') bad();
-      const s = (raw as string).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+      const s = (raw as string).replace(/\r\n/g, '\n').replace(/[\u0000-\u001f\u007f]/g, (c) => (c === '\n' && def.multiline ? c : ' ')).trim();
       if (s.length > (def.maxLength ?? 500)) bad('setting_too_long');
       // a link: only http(s), or a path on this site
       if (def.type === 'url' && s && !/^(https?:\/\/[^\s<>"']+|\/(?!\/)[^\s<>"']*)$/i.test(s)) bad('setting_bad_url');

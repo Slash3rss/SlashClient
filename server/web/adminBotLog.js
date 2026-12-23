@@ -1,6 +1,6 @@
-// The admin panel's "Konsola bota": what the Discord bot writes to its console (it sends the lines itself,
-// server/src/botLog.ts), refreshed on its own, with a search and errors only.
-import { $, ago, api, el, errorText, guard, icon } from './common.js';
+// The admin panel's "Bot Discord": how the bot is doing, its status, About me and switches, a restart, and below
+// what it writes to its console (it sends the lines itself, server/src/botLog.ts), refreshed on its own.
+import { $, ago, api, confirmModal, el, errorText, guard, icon, toast } from './common.js';
 
 const state = { q: '', errors: false, live: true };
 const EVERY = 3000;
@@ -8,6 +8,51 @@ const LIMIT = 3000;
 let timer;
 
 const stamp = (at) => new Date(at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+const PRESENCE = [['online', 'Dostępny (zielona kropka)'], ['idle', 'Zaraz wracam (żółta)'], ['dnd', 'Nie przeszkadzać (czerwona)'], ['invisible', 'Niewidoczny']];
+const EMOJI = /\{(\w+)\}/g;
+/** Discord's limit of the About me, and what one of the bot's emoji takes of it. */
+const ABOUT_MAX = 400, EMOJI_LENGTH = 25;
+
+/** The bot's settings: the look of its profile and what it does. */
+function form(res) {
+  const s = res.settings, names = res.info?.emojis ?? [];
+  const presence = el('select', {}, ...PRESENCE.map(([value, textContent]) => el('option', { value, textContent, selected: value === s.presence })));
+  const status = el('input', { type: 'text', value: s.status, maxLength: 128 });
+  // nothing saved here yet: what the bot has now
+  const about = el('textarea', { rows: 9, value: s.about || res.info?.about || '', maxLength: ABOUT_MAX });
+  const start = about.value;
+  const left = el('small', { class: 'muted' });
+  const length = () => about.value.trim().replace(EMOJI, (m, name) => (names.includes(name) ? 'x'.repeat(EMOJI_LENGTH) : m)).length;
+  const count = () => {
+    left.textContent = `${length()} z ${ABOUT_MAX} znaków (emoji bota liczy się za ${EMOJI_LENGTH})`;
+    left.style.color = length() > ABOUT_MAX ? '#fca5a5' : '';
+  };
+  about.addEventListener('input', count);
+  count();
+  const put = (name) => {
+    about.setRangeText(`{${name}}`, about.selectionStart, about.selectionEnd, 'end');
+    about.focus();
+    count();
+  };
+  const tickets = el('input', { type: 'checkbox', checked: s.tickets }), roles = el('input', { type: 'checkbox', checked: s.roles });
+  const field = (label, input, ...note) => el('label', { class: 'field' }, el('span', { textContent: label }), input, ...note);
+  const opt = (label, input) => el('label', { class: 'opt' }, label, el('span', { class: 'switch' }, input, el('span')));
+  const save = async (e) => {
+    e.preventDefault();
+    if (length() > ABOUT_MAX) return toast('Opis „O mnie” jest za długi.', true);
+    const values = { 'bot.presence': presence.value, 'bot.status': status.value, 'bugs.tickets': tickets.checked, 'discordRoles.enabled': roles.checked };
+    if (about.value !== start) values['bot.about'] = about.value;
+    if (await guard(() => api('POST', '/v1/admin/settings', { values }))) toast('Zapisane. Bot weźmie zmiany w kilkanaście sekund.');
+  };
+  return el('form', { class: 'glass card ach-editor', onsubmit: save },
+    el('div', { class: 'row two' }, field('Status (tekst pod nickiem)', status), field('Kropka przy bocie', presence)),
+    field('O mnie', about, left),
+    names.length ? el('details', {}, el('summary', { textContent: 'Wstaw emoji bota' }),
+      el('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:8px' }, ...names.map((n) => el('button', { type: 'button', class: 'small', textContent: `{${n}}`, onclick: () => put(n) })))) : '',
+    opt('Tickety na Discordzie ze zgłoszeń ze strony', tickets), opt('Role na Discordzie za rangi', roles),
+    el('div', { class: 'row' }, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-check'), 'Zapisz')));
+}
 
 export async function botLogPage() {
   clearInterval(timer);
@@ -21,11 +66,25 @@ export async function botLogPage() {
   const live = el('input', { type: 'checkbox', checked: state.live });
   const toggle = (input, text) => el('label', { class: 'row small' }, el('span', { class: 'switch' }, input, el('span')), text);
   const status = el('span', { class: 'chip' });
+  const facts = el('div', { class: 'glass card row', style: 'flex-wrap:wrap;margin-bottom:16px' });
+  const restart = el('button', { type: 'button', onclick: async () => {
+    if (!await confirmModal({ title: 'Zrestartować bota?', text: 'Nie będzie go na Discordzie przez kilkanaście sekund.', ok: 'Restartuj' })) return;
+    if (await guard(() => api('POST', '/v1/admin/bot/restart'))) toast('Bot zaraz się zrestartuje.');
+  } }, icon('fa-solid fa-rotate'), 'Restartuj');
   const box = el('div', { class: 'glass bot-log', role: 'log', tabIndex: 0 });
 
   const showStatus = (r) => {
     // the bot asks for work all the time, at least once a minute
     const on = Date.now() - r.seenAt < 100_000;
+    const i = r.info;
+    restart.disabled = !on || !i;
+    facts.hidden = !i;
+    if (i) {
+      facts.replaceChildren(el('b', { textContent: i.tag }),
+        el('span', { class: 'chip', textContent: `Serwery: ${i.servers}` }), el('span', { class: 'chip', textContent: `Osoby: ${i.members}` }),
+        on ? el('span', { class: 'chip', textContent: `Ping: ${i.ping} ms` }) : '', el('span', { class: 'chip', textContent: `Uruchomiony ${ago(i.startedAt)}`, title: stamp(i.startedAt) }),
+        i.problem ? el('span', { class: 'chip red', textContent: i.problem }) : '');
+    }
     status.className = `chip ${on ? 'green' : 'red'}`;
     status.replaceChildren(icon('fa-solid fa-circle'), !r.hasToken ? 'Brak tokenu bota w Ustawieniach' : on ? 'Bot działa' : r.seenAt ? `Bot milczy od: ${ago(r.seenAt)}` : 'Bot się nie odzywa');
   };
@@ -64,7 +123,8 @@ export async function botLogPage() {
   errors.addEventListener('change', () => { state.errors = errors.checked; draw(); });
   live.addEventListener('change', () => { state.live = live.checked; refresh(); });
   main.replaceChildren(
-    el('div', { class: 'page-head' }, el('h1', { textContent: 'Konsola bota' }), status),
+    el('div', { class: 'page-head' }, el('h1', { textContent: 'Bot Discord' }), status, restart),
+    facts, form(res), el('h2', { textContent: 'Konsola', style: 'margin-top:24px' }),
     el('p', { class: 'muted', textContent: 'To, co bot z Discorda pisze w swojej konsoli: weryfikacje, tickety, zgłoszenia i błędy. Zostaje 3000 najnowszych linii, najwyżej 14 dni.' }),
     el('div', { class: 'row req-bar' }, q, toggle(errors, 'Tylko błędy'), toggle(live, 'Na żywo')), box);
   showStatus(res);

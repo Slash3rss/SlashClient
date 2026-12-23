@@ -57,7 +57,7 @@ function inputFor(def, value, onValue) {
     }
     case 'string':
     case 'url': {
-      const input = el('input', { type: 'text', value, maxLength: def.maxLength ?? 500, placeholder: def.type === 'url' ? 'https://… albo /strona' : '' });
+      const input = def.multiline ? el('textarea', { rows: 6, value, maxLength: def.maxLength ?? 500 }) : el('input', { type: 'text', value, maxLength: def.maxLength ?? 500, placeholder: def.type === 'url' ? 'https://… albo /strona' : '' });
       input.addEventListener('input', () => onValue(input.value));
       return { node: input, set: (v) => { input.value = v; } };
     }
