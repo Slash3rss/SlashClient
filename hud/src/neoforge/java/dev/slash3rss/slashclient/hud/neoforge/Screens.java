@@ -5,6 +5,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 
 import java.util.AbstractList;
+import java.util.Collections;
 import java.util.List;
 
 public final class Screens {
@@ -35,6 +36,15 @@ public final class Screens {
 		@Override
 		public int size() {
 			return now().size();
+		}
+
+		@Override
+		public AbstractWidget set(int index, AbstractWidget widget) {
+			AbstractWidget old = get(index);
+			Collections.replaceAll(screen.slashclient$renderables(), old, widget);
+			Collections.replaceAll(screen.slashclient$narratables(), old, widget);
+			Collections.replaceAll(screen.slashclient$children(), old, widget);
+			return old;
 		}
 
 		@Override
