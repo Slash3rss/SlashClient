@@ -1,0 +1,33 @@
+modLoader = "javafml"
+loaderVersion = "*"
+license = "GPL-3.0-only"
+issueTrackerURL = "https://github.com/Slash3rss/SlashClient/issues"
+
+[[mods]]
+modId = "slashclient_hud"
+version = "${version}"
+displayName = "SlashClient"
+description = "Nakładki w grze: FPS, ping, CPS, współrzędne, pancerz, efekty i klawisze. Prawy Shift otwiera edycję."
+authors = "slash3rss"
+displayURL = "https://slash3rss.dev"
+logoFile = "assets/slashclient-hud/icon.png"
+
+[[mixins]]
+config = "slashclient-hud.mixins.json"
+
+[[mixins]]
+config = "slashclient-hud-neoforge.mixins.json"
+
+[[dependencies.slashclient_hud]]
+modId = "neoforge"
+type = "required"
+versionRange = "${neoforge_range}"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.slashclient_hud]]
+modId = "minecraft"
+type = "required"
+versionRange = "${neoforge_range}"
+ordering = "NONE"
+side = "CLIENT"

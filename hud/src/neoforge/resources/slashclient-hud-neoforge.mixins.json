@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "dev.slash3rss.slashclient.hud.neoforge.mixin",
+	"compatibilityLevel": "JAVA_${java}",
+	"client": [
+		"BlockBreakMixin",
+		"ScreenListsAccessor",
+		"ScreenMixin",
+		"SendMessageMixin",
+		"TooltipPictureMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
