@@ -1,5 +1,6 @@
 // The bug tracker: the list (/zgloszenia), one report (/zgloszenia/<n>) and a new one (?nowe=1).
-// Anyone can read; signed-in players write; admins change the status.
+// A report is seen by its author and the team (older ones by everyone); the launcher's "Zgłoś błąd" comes here
+// with what it knows about the game and the computer (?szkic=, kept on the server while the player signs in).
 import { go } from '/router.js';
 import { $, L, api, ago, confirmModal, el, english, fmtDate, guard, icon, localizePage, toast, token } from './common.js';
 
@@ -29,8 +30,27 @@ function renderNav() {
   $('#nav-admin').classList.toggle('hidden', !me?.admin);
 }
 
+/** The account page brings the player back here after signing in (afterSignIn in account.js), with the launcher's log and all. */
 const signInHint = (what) => el('div', { class: 'glass card row' }, icon('fa-solid fa-right-to-bracket'),
-  el('span', { class: 'grow' }, L(`Żeby ${what}, zaloguj się na `, `To ${what}, sign in on the `), el('a', { href: L('/konto', '/account'), textContent: L('stronie konta', 'account page') }), '.'));
+  el('span', { class: 'grow', textContent: L(`Żeby ${what}, zaloguj się. Potem wrócisz tutaj, nic nie przepadnie.`, `To ${what}, sign in. You will come back here afterwards, nothing gets lost.`) }),
+  el('a', { class: 'btn primary', href: L('/konto', '/account'), onclick: () => {
+    try {
+      sessionStorage.setItem('slashclient.back', location.pathname + location.search);
+    } catch {}
+  } }, L('Zaloguj się', 'Sign in')));
+
+// ---------- the computer and the game ----------
+
+const DETAILS = [['launcher', 'Launcher', 'Launcher'], ['game', 'Minecraft', 'Minecraft'], ['loader', 'Loader', 'Loader'], ['java', 'Java', 'Java'], ['memory', 'Pamięć gry', 'Game memory'],
+  ['os', 'System', 'System'], ['cpu', 'Procesor', 'Processor'], ['gpu', 'Karta graficzna', 'Graphics card'], ['ram', 'RAM', 'RAM'], ['screen', 'Ekran', 'Screen']];
+/** What the launcher sent, as a list to open; '' when there is nothing. */
+function detailsBox(details, open = false) {
+  const rows = DETAILS.filter(([k]) => details?.[k]);
+  if (!rows.length && !details?.mods?.length) return '';
+  return el('details', { class: 'bug-details', open }, el('summary', {}, icon('fa-solid fa-microchip'), L(' Dane komputera i gry', ' Computer and game')),
+    el('dl', {}, ...rows.flatMap(([k, pl, en]) => [el('dt', { textContent: L(pl, en) }), el('dd', { textContent: details[k] })])),
+    details.mods?.length ? el('details', {}, el('summary', { textContent: L(`Mody (${details.mods.length})`, `Mods (${details.mods.length})`) }), el('p', { class: 'muted small', textContent: details.mods.join(', ') })) : '');
+}
 
 // ---------- the list ----------
 
@@ -66,7 +86,7 @@ async function renderList() {
       el('div', { class: 'grow' }, el('h4', { textContent: b.title }),
         el('p', { class: 'muted small', textContent: `#${b.id} · ${author(b.authorHandle)} · ${ago(b.createdAt)}${b.version ? ` · ${b.version}` : ''}` })),
       el('span', { class: 'count' }, icon('fa-regular fa-comment'), ` ${b.comments}`))));
-    if (!res.bugs.length) list.append(el('div', { class: 'glass card muted', textContent: p.size ? L('Nic nie pasuje.', 'Nothing matches.') : L('Nie ma jeszcze zgłoszeń.', 'No reports yet.') }));
+    if (!res.bugs.length) list.append(el('div', { class: 'glass card muted', textContent: p.size ? L('Nic nie pasuje.', 'Nothing matches.') : me ? L('Nie masz jeszcze zgłoszeń.', 'You have no reports yet.') : L('Zaloguj się, żeby zobaczyć swoje zgłoszenia.', 'Sign in to see your reports.') }));
     const pages = Math.ceil(res.total / res.pageSize);
     pager.replaceChildren();
     if (pages > 1) {
@@ -80,30 +100,51 @@ async function renderList() {
 
 // ---------- a new report ----------
 
-function renderNew() {
+async function renderNew() {
   const box = $('#bugs');
   const back = el('a', { href: '/zgloszenia' }, icon('fa-solid fa-arrow-left'), L(' Wszystkie zgłoszenia', ' All reports'));
   if (!me) return box.replaceChildren(back, el('br'), el('br'), signInHint(L('zgłosić błąd', 'report a bug')));
+  // from the launcher; an address opened again after a week (or after the report was sent) has nothing left behind it
+  const draftId = params.get('szkic') ?? '';
+  const draft = draftId ? await api('GET', `/v1/bugs/drafts/${encodeURIComponent(draftId)}`).catch(() => undefined) : undefined;
+  const logId = draft?.logId || params.get('log') || '';
+  const details = detailsBox(draft?.details, true);
+  const withDetails = el('input', { type: 'checkbox', checked: true });
+  withDetails.addEventListener('change', () => details.classList.toggle('hidden', !withDetails.checked));
   const title = el('input', { type: 'text', maxLength: 120, placeholder: L('Krótko: co nie działa? (np. „Gra wyłącza się po wejściu na serwer”)', 'In short: what does not work? (e.g. "The game closes after joining a server")'), required: true });
   const body = el('textarea', { maxLength: 8000, required: true,
     placeholder: L('Co robiłeś, co się stało, a co powinno się stać? Czy dzieje się to za każdym razem?', 'What were you doing, what happened, and what should have happened? Does it happen every time?') });
-  const log = el('input', { type: 'text', maxLength: 80, placeholder: L('Link do logu (opcjonalnie), np. slashclient.pl/logi/…', 'Link to a log (optional), e.g. slashclient.pl/logs/…'), value: params.get('log') ? `${location.origin}/logi/${params.get('log')}` : '' });
-  const version = el('input', { type: 'text', maxLength: 40, placeholder: L('Wersja launchera (opcjonalnie)', 'Launcher version (optional)'), value: params.get('wersja') ?? '' });
+  const log = el('input', { type: 'text', maxLength: 80, placeholder: L('Link do logu (opcjonalnie), np. slashclient.pl/logi/…', 'Link to a log (optional), e.g. slashclient.pl/logs/…'), value: logId ? `${location.origin}/logi/${logId}` : '' });
+  const version = el('input', { type: 'text', maxLength: 40, placeholder: L('Wersja launchera (opcjonalnie)', 'Launcher version (optional)'), value: draft?.details.launcher ?? params.get('wersja') ?? '' });
   const send = el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-paper-plane'), L('Wyślij zgłoszenie', 'Send the report'));
   const form = el('form', { class: 'glass card bug-form', onsubmit: async (e) => {
     e.preventDefault();
     const logId = /([A-Za-z0-9]{10})\/?$/.exec(log.value.trim())?.[1] ?? '';
     if (log.value.trim() && !logId) return toast(L('To nie wygląda na link do logu SlashClient.', 'This does not look like a link to a SlashClient log.'), true);
     send.disabled = true;
-    const res = await guard(() => api('POST', '/v1/bugs', { title: title.value, body: body.value, logId, version: version.value, os: navigator.platform }));
+    const res = await guard(() => api('POST', '/v1/bugs', { title: title.value, body: body.value, logId, version: version.value, os: navigator.platform, ...(draft ? { draft: draftId, withDetails: withDetails.checked } : {}) }));
     send.disabled = false;
     if (res) go(`/zgloszenia/${res.bug.id}`);
-  } }, el('h3', { textContent: L('Nowe zgłoszenie', 'New report') }), title, body, el('div', { class: 'row' }, log, version), el('div', { class: 'row' }, send));
+  } }, el('h3', { textContent: L('Nowe zgłoszenie', 'New report') }),
+    el('p', { class: 'muted small', textContent: L('Zgłoszenie zobaczysz tylko Ty i zespół SlashClient.', 'Only you and the SlashClient team will see the report.') }), title, body, el('div', { class: 'row' }, log, version),
+    ...(details ? [el('label', { class: 'bug-consent small' }, withDetails, el('span', { textContent: L('Dołącz dane komputera i gry (pomagają znaleźć przyczynę)', 'Include the computer and game details (they help find the cause)') })), details] : []), el('div', { class: 'row' }, send));
   box.replaceChildren(back, el('br'), el('br'), form);
   title.focus();
 }
 
 // ---------- one report ----------
+
+/** Where the talk goes on besides this page: the ticket on Discord, and how to get into it. */
+function ticketNote(ticket, bug) {
+  if (!ticket?.state || !['open', 'confirmed'].includes(bug.status)) return '';
+  const mine = bug.author === me?.id;
+  const text = ticket.state === 'waiting' ? L('Ticket na Discordzie zaraz powstanie. Odpowiadać możesz też tutaj.', 'The Discord ticket will be there soon. You can reply here too.')
+    : mine && !ticket.linked ? L('To zgłoszenie ma ticket na Discordzie. Połącz Discorda z kontem, a dodamy Cię do niego. Odpowiadać możesz też tutaj.', 'This report has a ticket on Discord. Link Discord to your account and we will add you to it. You can reply here too.')
+      : L('Rozmowa toczy się też w tickecie na Discordzie: odpowiedzi widać w obu miejscach.', 'The talk also goes on in the Discord ticket: replies show in both places.');
+  const link = ticket.state === 'open' && mine && !ticket.linked ? el('a', { class: 'btn', href: L('/konto', '/account'), textContent: L('Połącz Discorda', 'Link Discord') })
+    : ticket.url ? el('a', { class: 'btn', href: ticket.url, target: '_blank', rel: 'noopener' }, icon('fa-brands fa-discord'), L(' Otwórz ticket', ' Open the ticket')) : '';
+  return el('div', { class: 'row bug-ticket' }, icon('fa-brands fa-discord'), el('span', { class: 'grow small', textContent: text }), link);
+}
 
 async function renderBug() {
   const box = $('#bugs');
@@ -112,7 +153,7 @@ async function renderBug() {
   try {
     res = await api('GET', `/v1/bugs/${bugId}`);
   } catch (err) {
-    return box.replaceChildren(back, el('br'), el('br'), el('div', { class: 'glass card muted', textContent: err.code === 'not_found' ? L('Nie ma takiego zgłoszenia.', 'There is no such report.') : L('Nie udało się wczytać zgłoszenia.', 'Could not load the report.') }));
+    return box.replaceChildren(back, el('br'), el('br'), el('div', { class: 'glass card muted' }, err.code === 'private' && !me ? signInHint(L('zobaczyć to zgłoszenie', 'see this report')) : err.code === 'private' ? L('To zgłoszenie widzi tylko jego autor i zespół.', 'Only its author and the team can see this report.') : err.code === 'not_found' ? L('Nie ma takiego zgłoszenia.', 'There is no such report.') : L('Nie udało się wczytać zgłoszenia.', 'Could not load the report.')));
   }
   const { bug } = res;
   document.title = `#${bug.id} ${bug.title} – SlashClient`;
@@ -123,8 +164,14 @@ async function renderBug() {
     bug.os ? el('span', { class: 'chip' }, icon('fa-solid fa-desktop'), bug.os) : '',
     bug.logId ? el('a', { class: 'chip blue', href: `/logi/${bug.logId}` }, icon('fa-solid fa-file-lines'), 'Log') : '');
   const head = el('div', { class: 'bug-head' }, el('h3', { textContent: bug.title }), statusChip(bug.status));
-  const card = el('div', { class: 'glass card' }, head, el('span', { class: 'muted small', textContent: `#${bug.id}` }), el('p', { class: 'bug-body', textContent: bug.body }), facts);
-  if (res.canModerate) {
+  const card = el('div', { class: 'glass card' }, head, el('span', { class: 'muted small', textContent: `#${bug.id}` }), el('p', { class: 'bug-body', textContent: bug.body }), facts, detailsBox(bug.details), ticketNote(res.ticket, bug));
+  const closeOwn = res.canClose && !res.canSetStatus ? el('button', { onclick: async () => {
+    if (await confirmModal({ title: L('Zamknąć zgłoszenie?', 'Close the report?'), text: L('Zrób to, gdy problem jest rozwiązany. Zespół może je otworzyć ponownie.', 'Do it when the problem is solved. The team can open it again.'), ok: L('Zamknij', 'Close') })
+      && await guard(() => api('PATCH', `/v1/bugs/${bug.id}`, { status: 'closed' }))) renderBug();
+  } }, icon('fa-solid fa-check'), L('Zamknij zgłoszenie', 'Close the report')) : '';
+  if (closeOwn) card.append(el('div', { class: 'row', style: 'margin-top:14px' }, closeOwn));
+  // `canSetStatus`: support too; an older server says only canModerate
+  if (res.canSetStatus ?? res.canModerate) {
     const pick = el('select', {}, ...Object.entries(STATUS).map(([k, [name]]) => el('option', { value: k, textContent: name, selected: k === bug.status })));
     pick.addEventListener('change', async () => {
       if (await guard(() => api('PATCH', `/v1/bugs/${bug.id}`, { status: pick.value }))) {
@@ -136,7 +183,7 @@ async function renderBug() {
       if (!await confirmModal({ title: L('Usunąć to zgłoszenie?', 'Delete this report?'), text: L('Razem z komentarzami.', 'Together with its comments.'), ok: L('Usuń', 'Delete'), okIcon: 'fa-solid fa-trash', danger: true })) return;
       if (await guard(() => api('DELETE', `/v1/bugs/${bug.id}`))) go('/zgloszenia');
     } }, icon('fa-solid fa-trash'), L('Usuń', 'Delete'));
-    card.append(el('div', { class: 'row', style: 'margin-top:14px' }, el('span', { class: 'muted small', textContent: 'Status:' }), pick, remove));
+    card.append(el('div', { class: 'row', style: 'margin-top:14px' }, el('span', { class: 'muted small', textContent: 'Status:' }), pick, res.canModerate ? remove : ''));
   }
 
   const comments = el('div', { class: 'comments' }, ...res.comments.map((c) => {
@@ -145,12 +192,14 @@ async function renderBug() {
       if (await confirmModal({ title: L('Usunąć komentarz?', 'Delete the comment?'), ok: L('Usuń', 'Delete'), danger: true }) && await guard(() => api('DELETE', `/v1/bugs/${bug.id}/comments/${c.id}`))) renderBug();
     } }, icon('fa-solid fa-xmark')) : '';
     return el('div', { class: `glass comment${staff ? ' staff' : ''}` },
-      el('div', { class: 'who' }, el('b', { textContent: author(c.authorHandle) }), staff ? el('span', { class: 'chip blue', textContent: L('Zespół', 'Team') }) : '',
+      el('div', { class: 'who' }, el('b', { textContent: c.authorHandle ? author(c.authorHandle) : c.name || author(null) }), c.discord ? el('span', { class: 'chip', title: L('Napisane w tickecie na Discordzie', 'Written in the ticket on Discord') }, icon('fa-brands fa-discord')) : '', staff ? el('span', { class: 'chip blue', textContent: L('Zespół', 'Team') }) : '',
         el('span', { class: 'muted small', title: fmtDate(c.createdAt), textContent: ago(c.createdAt) }), el('span', { class: 'push' }), del),
       el('p', { textContent: c.body }));
   }));
   let reply;
-  if (me) {
+  if (me && res.canReply === false) {
+    reply = el('div', { class: 'glass card muted', style: 'margin-top:10px', textContent: L('Zgłoszenie jest zamknięte. Problem wrócił? Załóż nowe.', 'The report is closed. Is the problem back? Write a new one.') });
+  } else if (me) {
     const text = el('textarea', { maxLength: 4000, placeholder: L('Odpowiedz…', 'Reply…'), style: 'min-height:90px' });
     reply = el('form', { class: 'glass card bug-form', style: 'margin-top:10px', onsubmit: async (e) => {
       e.preventDefault();
@@ -166,5 +215,5 @@ me = token.get() ? await api('GET', '/v1/me').catch(() => undefined) : undefined
 renderNav();
 // awaited: the site's router shows the page once its list or report is in, not empty first
 if (bugId) await renderBug();
-else if (params.get('nowe')) renderNew();
+else if (params.get('nowe')) await renderNew();
 else await renderList();

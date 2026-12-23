@@ -43,8 +43,8 @@ export function bugsLink(settings: Settings): string {
 
 /** The tracker's pages: the list (with ?nowe=1 from the launcher) and one report. */
 const PAGE = /^\/(zgloszenia|bugs)(?:\/(\d+))?\/?$/;
-/** Writing something new: a report or a comment under one. */
-const WRITE = /^\/v1\/bugs(?:\/\d+\/comments)?$/;
+/** Writing something new: a report, what the launcher sends for one, or a comment under one. */
+const WRITE = /^\/v1\/bugs(?:\/drafts|\/\d+\/comments)?$/;
 const LOG_ID = /^[A-Za-z0-9]{10}$/;
 
 const T = {

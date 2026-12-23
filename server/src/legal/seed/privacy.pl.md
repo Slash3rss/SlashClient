@@ -44,7 +44,7 @@ Podstawy prawne (art. 6 ust. 1 RODO): **(b)** wykonanie umowy — świadczenie U
 | Zrzuty ekranu i klipy udostępnione linkiem | plik, tytuł, wymiary, rozmiar, liczba wyświetleń, właściciel, daty | udostępnianie — (b) |
 | Kody profili i chmura profili | paczka profilu (.mrpack: lista modów, ustawienia, pliki konfiguracyjne), nazwa, wersja gry, loader, urządzenie (w chmurze), daty | udostępnianie i synchronizacja — (b) |
 | Logi (/logi) | treść logu gry lub launchera wysłana przez Ciebie (launcher wycina folder domowy i tokeny; log może zawierać nick, adresy serwerów, listę modów, dane systemu), konto (jeśli zalogowany), rozmiar, data | diagnozowanie problemów — (b), (f) |
-| Zgłoszenia błędów | tytuł, opis, link do logu, wersja, system, komentarze, autor (widoczne publicznie) | obsługa zgłoszeń — (f) |
+| Zgłoszenia błędów | tytuł, opis, link do logu, komentarze, autor, wersje launchera, gry, loadera i Javy, lista modów oraz — jeśli ich nie odznaczysz — dane komputera (system, procesor, karta graficzna, RAM, ekran); widzi je autor i zespół SlashClient, a kopia trafia do prywatnego ticketu na naszym serwerze Discord (starsze zgłoszenia są publiczne); niewysłany szkic do 7 dni | obsługa zgłoszeń — (f) |
 | Wsparcie i płatności | konto, poziom, rodzaj (jednorazowe/miesięczne), kwota, waluta, status, daty płatności i zwrotu, identyfikatory płatności, klienta i subskrypcji u operatora (Stripe, PayPal), potwierdzenie pełnoletności lub zgody rodzica (czas), przyznane korzyści; dane z potwierdzenia płatności (rodzaj metody, np. karta lub BLIK, link do potwierdzenia u operatora, kwota zwrotu, koniec opłaconego okresu); obecność na ścianie wspierających, odznaka na profilu. Danych kart i kont płatniczych nie otrzymujemy. | wsparcie — (b); rachunkowość i podatki — (c); reklamacje, zwroty, obciążenia zwrotne — (f); ściana wspierających — (a), domyślnie wyłączona |
 | Prośby o zwrot | płatność, konto, powód (tekst do 500 znaków, jeśli go podasz), informacja, że prosi rodzic lub opiekun, stan, odpowiedź i identyfikator administratora, który zdecydował, identyfikator zwrotu u operatora, daty. Widzi je tylko osoba prosząca i administratorzy. | obsługa zwrotów — (b); rozliczenia — (c); obrona przed roszczeniami — (f) |
 | Wyniki benchmarku udostępnione linkiem | wynik testu (FPS, wersja gry, scena), nazwy i wielkości podzespołów komputera (procesor, karta graficzna, pamięć, system, Java), data; bez konta i nicku | udostępnianie wyniku — (b) |
@@ -102,6 +102,7 @@ Nie sprzedajemy danych. Dane mogą otrzymać:
 - **lista serwerów** (lista.slash3rss.dev) — nick Minecraft i adres IP, tylko gdy głosujesz na serwer;
 - **Stripe** i **PayPal** — obsługa płatności; przekazujemy identyfikator Konta SlashClient, poziom i kwotę, a dane płatnicze podajesz bezpośrednio operatorowi, który w tym zakresie jest odrębnym administratorem;
 - **dostawcy logowania** (Discord, Microsoft, Google, GitHub) i **Mojang/Microsoft** — w zakresie logowania i potwierdzenia konta Minecraft; są odrębnymi administratorami;
+- **Discord** — treść zgłoszeń błędów i odpowiedzi na nie, w prywatnym tickecie na naszym serwerze;
 - **GitHub** — z jego serwerów pobierane są instalatory i aktualizacje launchera (widzi adres IP);
 - **inni gracze** — w zakresie, w jakim sam udostępniasz dane (profil, status, wiadomości, klany, linki);
 - **organy publiczne** — gdy wymaga tego prawo.
@@ -121,7 +122,7 @@ Niektórzy odbiorcy (np. Cloudflare, Stripe, PayPal, Backblaze, Discord, Google,
 | Kody profili | 30 dni albo wcześniejsze usunięcie przez Ciebie |
 | Chmura profili | do usunięcia przez Ciebie albo usunięcia konta |
 | Logi (/logi) | 90 dni |
-| Zgłoszenia błędów i komentarze | do usunięcia przez administratora (publiczna historia błędów) |
+| Zgłoszenia błędów i komentarze | do usunięcia przez administratora; dane komputera do usunięcia konta; ticket na Discordzie do usunięcia przez zespół |
 | Wyniki benchmarku udostępnione linkiem | 365 dni |
 | Sesje | do wylogowania; sesja nieużywana przez 90 dni wygasa |
 | Klucze publiczne urządzeń | 10 ostatnio używanych urządzeń, do usunięcia konta |

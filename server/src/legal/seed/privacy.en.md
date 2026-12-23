@@ -46,7 +46,7 @@ Legal bases (Art. 6(1) GDPR): **(b)** performance of a contract — providing th
 | Screenshots and clips shared by link | file, title, dimensions, size, view count, owner, dates | sharing — (b) |
 | Profile codes and cloud profiles | profile pack (.mrpack: mod list, settings, config files), name, game version, loader, device (cloud), dates | sharing and sync — (b) |
 | Logs (/logs) | the game or launcher log you send (the launcher removes your home folder and tokens; a log may contain your name, server addresses, mod list, system details), account (if signed in), size, date | troubleshooting — (b), (f) |
-| Bug reports | title, description, log link, version, system, comments, author (public) | handling reports — (f) |
+| Bug reports | title, description, log link, comments, author, launcher, game, loader and Java versions, list of mods and — unless you untick them — computer details (system, processor, graphics card, RAM, screen); seen by the author and the SlashClient team, with a copy in a private ticket on our Discord server (older reports are public); an unsent draft for up to 7 days | handling reports — (f) |
 | Support and payments | account, tier, type (one-time/monthly), amount, currency, status, payment and refund dates, the operator's payment, customer and subscription identifiers (Stripe, PayPal), confirmation of being an adult or having parental consent (time), perks granted; payment confirmation details (method type, e.g. card or BLIK, the operator's receipt link, refunded amount, end of the paid period); presence on the supporters wall, profile badge. We do not receive card or payment account details. | support — (b); accounting and tax — (c); complaints, refunds, chargebacks — (f); supporters wall — (a), off by default |
 | Refund requests | payment, account, reason (free text up to 500 characters, if you give one), whether a parent or guardian is asking, status, the answer and id of the deciding administrator, the operator's refund id, dates. Visible only to the requester and administrators. | handling refunds — (b); accounting — (c); defending claims — (f) |
 | Benchmark results shared by link | the test result (FPS, game version, scene), names and sizes of the computer's parts (processor, graphics card, memory, system, Java), date; no account or name | sharing the result — (b) |
@@ -104,6 +104,7 @@ We do not sell data. Data may be received by:
 - **the server list** (lista.slash3rss.dev) — your Minecraft name and IP address, only when you vote for a server;
 - **Stripe** and **PayPal** — payment processing; we pass the SlashClient Account id, tier and amount, while you give payment details directly to the operator, which is a separate controller for them;
 - **sign-in providers** (Discord, Microsoft, Google, GitHub) and **Mojang/Microsoft** — for sign-in and Minecraft account verification; they are separate controllers;
+- **Discord** — the content of bug reports and the replies to them, in a private ticket on our server;
 - **GitHub** — installers and launcher updates are downloaded from its servers (it sees your IP address);
 - **other players** — to the extent you share data yourself (profile, status, messages, clans, links);
 - **public authorities** — where the law requires it.
@@ -123,7 +124,7 @@ Some recipients (e.g. Cloudflare, Stripe, PayPal, Backblaze, Discord, Google, Gi
 | Profile codes | 30 days or earlier deletion by you |
 | Cloud profiles | until you or the account deletion removes them |
 | Logs (/logs) | 90 days |
-| Bug reports and comments | until removed by an administrator (a public history of bugs) |
+| Bug reports and comments | until removed by an administrator; computer details until the account is deleted; the Discord ticket until the team removes it |
 | Benchmark results shared by link | 365 days |
 | Sessions | until sign-out; a session unused for 90 days expires |
 | Device public keys | the 10 most recently used devices, until the account is deleted |

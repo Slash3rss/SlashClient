@@ -64,7 +64,7 @@
 2. Who sees your content:
   - private and group (including clan) messages and chat pictures are end-to-end encrypted — only the participants see them (details in the Privacy Policy);
   - screenshots, clips, logs and profiles shared by code or link are visible to anyone with the link or code;
-  - bug reports and comments are public at [/bugs](/bugs);
+  - bug reports and replies at [/bugs](/bugs) are seen by their author and the SlashClient team (also in a ticket on our Discord server); older reports are public;
   - your public profile is visible to the people you choose in the profile privacy settings;
   - your name, avatar, clan tag and logo and the Cosmetics you wear are visible to other players.
 3. We cannot read encrypted messages, so we do not moderate their content on our own initiative. We may act on a report from a participant of the conversation (e.g. block an account harassing others).
@@ -119,7 +119,7 @@
 
 ## 15. Complaints {#complaints}
 
-1. You can file a complaint about the Services by e-mail to {{admin.email}} or in writing to {{admin.address}}. Technical bugs can also be reported publicly at [/bugs](/bugs), but such a report is not a complaint unless you say so.
+1. You can file a complaint about the Services by e-mail to {{admin.email}} or in writing to {{admin.address}}. Technical bugs can also be reported at [/bugs](/bugs), but such a report is not a complaint unless you say so.
 2. Please include: your account name (or another way to identify you), a description of the problem, when it happened and what you expect.
 3. We will reply within 14 days of receiving the complaint, to the address it came from (or another you indicate).
 4. Complaints about payments and support are handled under the Support Terms.

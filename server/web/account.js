@@ -6,6 +6,7 @@ import { streamsCard } from './accountStreams.js';
 import { legalNotices, signInNote } from './legalNotice.js';
 import { chip as supporterChip, supportCard } from './supportCard.js';
 import { rankBadge, rankChip } from './ranks.js';
+import { go } from '/router.js';
 import { $, ApiError, L, linkWith, partnerBanner, uploadPicture, PROVIDERS, SLOTS, api, avatarEl, capeEl, confirmModal, cosmeticEl, el, english, errorText, guard, icon, localizePage, signInDev, signInWith, signOut, toast, token, partnerIconControls } from './common.js';
 
 localizePage('SlashClient – Your account');
@@ -240,6 +241,13 @@ function characterBadgePickers() {
 async function login(fn) {
   const user = await guard(fn);
   if (!user) return;
+  // sent here to sign in by a bug report (bugs.js): back to it, as it was
+  let back;
+  try {
+    back = sessionStorage.getItem('slashclient.back');
+    sessionStorage.removeItem('slashclient.back');
+  } catch {}
+  if (/^\/(zgloszenia|bugs)([/?]|$)/.test(back ?? '')) return void go(back);
   await refresh();
   toast(L(`Witaj, ${me?.name ?? user.name}!`, `Welcome, ${me?.name ?? user.name}!`));
 }

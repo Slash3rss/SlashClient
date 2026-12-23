@@ -62,7 +62,7 @@ describe('where "Zgłoś błąd" leads', () => {
     mode({ 'bugs.link': 'https://discord.com/channels/1/2' });
     assert.equal((await call('GET', '/zgloszenia')).location, 'https://discord.com/channels/1/2');
     // a report already written stays readable, nothing new is taken
-    assert.equal((await call('GET', `/v1/bugs/${old}`)).status, 200);
+    assert.equal((await call('GET', `/v1/bugs/${old}`, player.token)).status, 200);
     assert.notEqual((await call('GET', `/zgloszenia/${old}`)).status, 302);
     const refused = await call('POST', '/v1/bugs', player.token, { title: 'Nowe zgłoszenie', body: 'Już nie przejdzie.' });
     assert.equal(refused.status, 503);
