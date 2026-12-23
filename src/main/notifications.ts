@@ -7,8 +7,8 @@
 /** Must match build.appId in package.json: Windows sends toast clicks back to the app with this id. */
 export const APP_USER_MODEL_ID = 'dev.slash3rss.slashclient';
 
-/** Where a click on the notification takes the player: Friends, and that friend's chat when there is one; or Achievements. */
-export type NoticeTarget = { view: 'friends'; friendId?: string } | { view: 'achievements' };
+/** Where a click on the notification takes the player: Friends, and that friend's chat when there is one; Achievements; or a bug report on the site. */
+export type NoticeTarget = { view: 'friends'; friendId?: string } | { view: 'achievements' } | { view: 'bug'; id: number };
 
 export interface Notice { title: string; body: string; target?: NoticeTarget }
 

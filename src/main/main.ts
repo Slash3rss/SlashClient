@@ -17,7 +17,7 @@ import { profileLinkHandle } from '../shared/profileLinks';
 import { openLoopback } from './oauthLoopback';
 import { recommendedMemoryMb } from './jvm';
 import { markExistingUser } from '../shared/firstRun';
-import { shareLog } from './logshare';
+import { sendBugDraft, shareLog, type BugDetails } from './logshare';
 import { httpMessage, netFetch } from './download';
 import { clipFrameResponse, registerMediaSharing } from './mediaShare';
 import { createClipConverter } from './clipConvert';
@@ -527,6 +527,8 @@ const notifier = new Notifier({
   create: (title, body) => new Notification({ title, body, icon: ICON, silent: store.settings.notificationSound !== true }),
   focus: focusWindow,
   open: (target) => {
+    // a bug report is on the site, not in the launcher
+    if (target.view === 'bug') return void shell.openExternal(`${store.settings.socialUrl.replace(/\/$/, '')}/zgloszenia/${target.id}`);
     // a window made just now gets it once its page has loaded
     if (win?.webContents.isLoading()) win.webContents.once('did-finish-load', () => send('notify:open', target));
     else send('notify:open', target);
@@ -1720,10 +1722,33 @@ async function shareLogText(text: string) {
   return shared;
 }
 handle('log:share', async (text: string) => (await shareLogText(text)).url);
-/** A bug report on the site, with the log attached when there is one and the player agrees to share it. */
-handle('bug:report', async (text?: string) => {
+/** What a bug report says about the profile's game and this computer (shown to the player first). */
+async function bugDetails(profileId?: string): Promise<BugDetails> {
+  const specs = await deviceSpecs().catch(() => undefined);
+  const { width, height } = screen.getPrimaryDisplay().size;
+  const details: BugDetails = {
+    launcher: app.getVersion(), os: specs?.os, cpu: specs?.cpu, gpu: specs?.gpu, ram: specs && `${specs.ramGb} GB`, screen: `${width}×${height}`,
+  };
+  const profile = profileId ? profileById(profileId) : undefined;
+  if (!profile) return details;
+  const items = await listInstalled(profileGameDir(profile)).catch(() => []);
+  return {
+    ...details,
+    game: await resolveVersionId(profile.versionId).catch(() => profile.versionId),
+    loader: `${LOADER_NAMES[profile.loader]} ${profile.loaderVersion}`.trim(),
+    java: profile.javaPath ? 'custom' : effectiveJavaVendor(profile.javaVendor, store.settings.javaVendor),
+    memory: `${profile.memoryMb} MB`,
+    mods: items.filter((i) => i.type === 'mod' && i.enabled).map((i) => `${i.title} ${i.versionNumber ?? ''}`.trim()),
+  };
+}
+handle('bug:details', (profileId?: string) => bugDetails(profileId));
+/** A bug report on the site: the log (when there is one) and the details wait there while the player signs in. */
+handle('bug:report', async (text?: string, profileId?: string) => {
   const params = new URLSearchParams({ nowe: '1', wersja: app.getVersion() });
-  if (text?.trim()) params.set('log', (await shareLogText(text)).id);
+  const logId = text?.trim() ? (await shareLogText(text)).id : '';
+  if (logId) params.set('log', logId);
+  const draft = await sendBugDraft(store.settings.socialUrl, logId, await bugDetails(profileId));
+  if (draft) params.set('szkic', draft);
   await shell.openExternal(`${store.settings.socialUrl.replace(/\/$/, '')}/zgloszenia?${params}`);
   return true;
 });
@@ -2844,6 +2869,9 @@ function socialEvent(raw: Record<string, unknown>) {
   if (event.type === 'groups' || event.type === 'keys') groupKeys.clear();
   send('social:event', event);
   bridge.push(event as { type: string });
+  if (event.type === 'bug-reply' && Number.isInteger(event.id)) {
+    notifier.show({ title: t('Zgłoszenie #{0}', String(event.id)), body: t('Masz nową odpowiedź: {0}', String(event.title ?? '')), target: { view: 'bug', id: event.id as number } });
+  }
   // a friend joins the world this game opened to LAN
   if (event.type === 'lan-connect' && typeof event.id === 'string') lan.accept(event.id);
 }

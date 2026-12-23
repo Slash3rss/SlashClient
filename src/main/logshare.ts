@@ -14,6 +14,25 @@ export function redactLog(text: string): string {
     .replace(/\b(eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})\b/g, '[ukryty token]');
 }
 
+/** What a bug report says about the game and the computer (the server's BugDetails). */
+export type BugDetails = Partial<Record<'launcher' | 'game' | 'loader' | 'java' | 'memory' | 'os' | 'cpu' | 'gpu' | 'ram' | 'screen', string>> & { mods?: string[] };
+
+/**
+ * Leaves the log and the details on the server until the player has signed in on the site and written the
+ * report; gives the draft's id. '' when the server keeps none (older, or reports switched off): the report
+ * then opens with the log alone, as before.
+ */
+export async function sendBugDraft(serverUrl: string, logId: string, details: BugDetails): Promise<string> {
+  try {
+    const res = await netFetch(`${serverUrl.replace(/\/$/, '')}/v1/bugs/drafts`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ logId, details }),
+    });
+    return res.ok ? String(((await res.json()) as { id?: string }).id ?? '') : '';
+  } catch {
+    return '';
+  }
+}
+
 /** Uploads a log to the SlashClient server (kept 90 days) and returns its page and id. */
 export async function shareLog(text: string, serverUrl: string): Promise<{ url: string; id: string }> {
   const base = serverUrl.replace(/\/$/, '');

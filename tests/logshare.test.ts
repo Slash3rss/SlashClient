@@ -3,9 +3,31 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import { describe, it } from 'node:test';
-import { redactLog, shareLog } from '../src/main/logshare';
+import { redactLog, sendBugDraft, shareLog } from '../src/main/logshare';
 
 describe('sharing logs', () => {
+  it('leaves a bug report\'s details on the server, and goes on without them on an older one', async () => {
+    let received: unknown;
+    let status = 200;
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        received = JSON.parse(body);
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(status === 200 ? { id: 'szkic' } : { error: 'not_found' }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/`;
+    assert.equal(await sendBugDraft(base, 'AbCdE12345', { gpu: 'RTX' }), 'szkic');
+    assert.deepEqual(received, { logId: 'AbCdE12345', details: { gpu: 'RTX' } });
+    status = 404;
+    assert.equal(await sendBugDraft(base, '', {}), '');
+    server.close();
+    assert.equal(await sendBugDraft(base, '', {}), '');
+  });
+
   it('hides the home folder and tokens', () => {
     const text = `> ${os.homedir()}/Library/Application Support/SlashClient/runtimes/java --accessToken abc.def.ghi\nSetting user: Steve`;
     const out = redactLog(text);
