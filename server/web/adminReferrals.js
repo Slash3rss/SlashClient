@@ -18,7 +18,8 @@ async function load() {
 }
 
 export async function referralsPage() {
-  if (!(await load())) return;
+  const main = $('#main');
+  if (!(await load()) || !main.isConnected) return;
   render();
 }
 

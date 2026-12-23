@@ -3,7 +3,7 @@
 // on its own, after a summary of what changes (the risky ones marked, with a warning); the server logs
 // every change old → new. Also the editor of "tylko dla wspierających od poziomu N" for the
 // cosmetics tab.
-import { $, api, confirmModal, el, fmtDate, guard, icon, toast } from './common.js';
+import { $, api, confirmModal, el, fmtDate, guard, icon, toast, watchUnsaved } from './common.js';
 
 const MB = 1024 * 1024;
 const ERRORS = {
@@ -66,7 +66,7 @@ function inputFor(def, value, onValue) {
       const input = el('input', { type: 'password', value: '', autocomplete: 'new-password', maxLength: def.maxLength ?? 500,
         placeholder: def.secretSet ? '•••••••• (ustawiony; wpisz nowy, aby zmienić)' : 'nie ustawiony' });
       input.addEventListener('input', () => onValue(input.value.trim()));
-      return { node: input, set: () => { input.value = ''; } };
+      return { node: input, set: (v) => { input.value = v ?? ''; } };
     }
     case 'datetime': {
       const input = el('input', { type: 'datetime-local', value: toLocal(value) });
@@ -105,7 +105,9 @@ function bannerPreview(values) {
   return el('div', {}, el('small', { class: 'muted', textContent: values['banner.enabled'] ? 'Podgląd (tak go zobaczą gracze):' : 'Podgląd (komunikat jest wyłączony):' }), box);
 }
 
-export async function settingsPage() {
+/** `kept`: changes not saved yet (key → value) to put back into their fields, as after saving another group. */
+export async function settingsPage(kept = new Map()) {
+  const main = $('#main');
   const res = await guard(() => api('GET', '/v1/admin/settings'));
   if (!res) return;
   const byCat = new Map(res.categories.map((c) => [c.id, []]));
@@ -169,6 +171,12 @@ export async function settingsPage() {
             def.env ? ` (z ${def.env} na tym serwerze, jeśli ustawione)` : '', bounds(def) ? ` · zakres ${bounds(def)}` : '', who ? ` · ${who}` : '')),
         el('div', { class: 'set-input' }, field.node, el('span', { class: 'muted small', textContent: def.type === 'bytes' ? def.bytesUnit ?? 'MB' : ['int', 'float', 'duration'].includes(def.type) ? def.unit ?? '' : '' }),
           def.overridden || !['bool', 'secret'].includes(def.type) ? reset : ''));
+      if (kept.has(def.key)) {
+        const v = kept.get(def.key);
+        pending.set(def.key, v);
+        field.set(v ?? def.default);
+        note(v ?? def.default);
+      }
       row.dataset.search = `${cat.label} ${cat.labelEn} ${def.label} ${def.labelEn} ${def.description} ${def.key}`.toLowerCase();
       row.dataset.changed = def.overridden ? '1' : '';
       rows.push(row);
@@ -192,7 +200,8 @@ export async function settingsPage() {
       try {
         const r = await api('POST', '/v1/admin/settings', { values: Object.fromEntries(pending) });
         toast(r.changed.length ? `Zapisano (${r.changed.length}).` : 'Nic się nie zmieniło.');
-        settingsPage();
+        // the page is drawn anew, with what the other groups have not saved yet
+        settingsPage(new Map(groups.filter((g) => g.pending !== pending).flatMap((g) => [...g.pending])));
       } catch (err) {
         // "<code>:<key>": which field
         const [code, key] = String(err.code ?? '').split(':');
@@ -206,7 +215,7 @@ export async function settingsPage() {
       el('div', { class: 'row set-head' }, el('h2', { class: 'grow', textContent: cat.label }), status, saveBtn),
       cat.id === 'features' ? el('p', { class: 'muted small', textContent: 'Wyłączona funkcja odpowiada graczom „chwilowo wyłączona” (launcher i strona chowają ją albo wyszarzają). Dane graczy zostają.' }) : '',
       ...(preview ? [preview] : []), ...rows);
-    groups.push({ card, rows });
+    groups.push({ card, rows, pending });
     nav.append(el('a', { class: 'chip', href: `#settings`, onclick: (e) => { e.preventDefault(); card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, cat.label));
     refresh();
   }
@@ -230,11 +239,12 @@ export async function settingsPage() {
   search.addEventListener('input', () => { state.q = search.value.trim(); filter(); });
   onlyChanged.addEventListener('change', () => { state.changedOnly = onlyChanged.checked; filter(); });
   const overridden = res.settings.filter((s) => s.overridden).length;
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Ustawienia' }), el('div', { class: 'grow' }), search),
     el('p', { class: 'muted', textContent: `Limity i przełączniki serwera. Działają od razu po zapisaniu, bez restartu. Domyślne wartości są takie, jak w kodzie; zmienionych: ${overridden}. Każda zmiana trafia do Dziennika.` }),
     el('div', { class: 'row' }, nav, el('label', { class: 'row small' }, el('span', { class: 'switch' }, onlyChanged, el('span')), 'Tylko zmienione')),
     ...groups.map((g) => g.card), nothing);
+  watchUnsaved(search, () => groups.some((g) => g.pending.size > 0));
   filter();
 }
 

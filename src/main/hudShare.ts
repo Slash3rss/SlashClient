@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { t } from '../shared/i18n';
+import { writeAtomic } from './sync';
 
 /**
  * Share codes of SlashClient HUD settings, the same format the mod uses (ShareCode.java):
@@ -50,6 +51,5 @@ export async function importHud(gameDir: string, code: string): Promise<void> {
     if (own?.[key] === undefined) delete settings[key];
     else settings[key] = own[key];
   }
-  await fs.mkdir(path.dirname(file(gameDir)), { recursive: true });
-  await fs.writeFile(file(gameDir), JSON.stringify(settings, null, 2));
+  await writeAtomic(file(gameDir), JSON.stringify(settings, null, 2));
 }

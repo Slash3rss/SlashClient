@@ -9,7 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
  * - `stats_active_days` (day, account): an account that used the API or connected that day. Written
  *   once per account and UTC day (remembered in memory), for the daily-active chart and DAU/WAU/MAU.
  * - `stats_clients` (account, client, version, last seen): the launcher version an account last
- *   used (the launcher's `X-SlashClient: launcher/<version>` header), written when it changes or
+ *   used, on a computer and on Android ('launcher', 'android': requests.ts `clientOf`), written when it changes or
  *   at most once an hour per account.
  * - `stats_peaks` (day, most online, most in game): the day's peak of connected launchers and of
  *   players in game with the mod, sampled every 30 s and on each connection; written only when the
@@ -79,7 +79,7 @@ export class ActivityTracker {
     }
   }
 
-  /** The client an account uses ('launcher' and its version): written when it changes, else once an hour. */
+  /** The client an account uses ('launcher' or 'android', and its version): written when it changes, else once an hour. */
   client(uuid: string, client: string, version: string) {
     if (!version) return;
     const key = `${uuid}:${client}`;
@@ -215,9 +215,9 @@ export function createAdminStats(deps: AdminStatsDeps) {
   function platforms(from: number) {
     const providers: Record<string, number> = {};
     for (const r of all('SELECT provider, COUNT(DISTINCT uuid) AS n FROM identities GROUP BY provider')) providers[String(r.provider)] = Number(r.n);
-    const launchers: Record<string, number> = {};
-    for (const r of all("SELECT version, COUNT(*) AS n FROM stats_clients WHERE client = 'launcher' AND at >= ? GROUP BY version", from)) launchers[String(r.version)] = Number(r.n);
-    return { providers, launchers };
+    const versions = (client: string) => Object.fromEntries(
+      all('SELECT version, COUNT(*) AS n FROM stats_clients WHERE client = ? AND at >= ? GROUP BY version', client, from).map((r) => [String(r.version), Number(r.n)]));
+    return { providers, launchers: versions('launcher'), androids: versions('android') };
   }
 
   function servers(from: string) {

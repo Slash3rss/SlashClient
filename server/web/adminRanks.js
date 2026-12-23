@@ -74,11 +74,12 @@ function discordField(r, d) {
 }
 
 export async function ranksPage() {
+  const main = $('#main');
   const [res, discord] = await Promise.all([loadDefs(),
     // a server without Discord roles: the card and the fields stay hidden
     api('GET', '/v1/admin/discord-roles').catch(() => undefined)]);
   if (!res) return;
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Rangi' })),
     el('p', { class: 'muted', textContent: 'Gracz może mieć kilka rang: profil publiczny pokazuje wszystkie, a przy nicku (gra, launcher, lista znajomych) jest odznaka jednej, którą gracz wybiera sam (domyślnie najważniejsza, czyli z najwyższą kolejnością). Rangi nadaje się w szufladzie konta (Konta). Kosmetyki rang są dla każdego, kto ma daną rangę.' }),
     el('p', { class: 'muted small', textContent: 'Gra rysuje logo Slash w kolorze rangi (gry sprzed 0.9.23 znają tylko pierwsze rangi i ich stałe kolory). Własna ikona (PNG 16×16 albo 32×32) zastępuje logo w launcherze i na stronie.' }),

@@ -52,6 +52,7 @@ const stateChip = (s) => {
 };
 
 export async function wikiPage() {
+  const main = $('#main');
   const res = await guard(() => api('GET', '/v1/admin/wiki'));
   if (!res) return;
   const sections = [...res.sections, { id: 'inne', pl: 'Inne', icon: 'fa-folder' }];
@@ -99,7 +100,7 @@ export async function wikiPage() {
         if (r) { toast('Strona przywrócona razem z historią.'); wikiPage(); }
       } }, icon('fa-solid fa-rotate-left'), 'Przywróć')))) : '';
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Wiki' }),
       el('a', { class: 'btn', href: '/wiki', target: '_blank', rel: 'noopener' }, icon('fa-solid fa-book-open'), 'Otwórz wiki')),
     el('p', { class: 'muted', textContent: 'Strony wiki po polsku i po angielsku. Strona pokazuje ostatnią opublikowaną wersję. Strony z kodu, których nikt nie zmieniał, aktualizują się same po wdrożeniu nowej wersji serwera; zmieniona w panelu zostaje taka, jak ją zapisano, aż przywrócisz wersję z kodu. Wiki włącza się i wyłącza w Ustawienia → Funkcje.' }),
@@ -181,6 +182,7 @@ const HELP = [
 ];
 
 async function editor(slug) {
+  const main = $('#main');
   let state = await guard(() => api('GET', `/v1/admin/wiki/pages/${slug}`));
   if (!state) return;
   const index = await guard(() => api('GET', '/v1/admin/wiki'));
@@ -419,7 +421,7 @@ async function editor(slug) {
   const open = el('a', { class: 'btn', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = state.langs[lang].path; } }, icon('fa-solid fa-arrow-up-right-from-square'), 'Na stronie');
   const field = (label, input, cls = '') => el('label', { class: `hm-field ${cls}` }, el('span', { class: 'hm-label', textContent: label }), input);
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, back, el('h1', { textContent: `Wiki: ${state.slug}` }), open, rename, remove),
     el('div', { class: 'glass card wk-meta' },
       el('div', { class: 'wk-meta-grid' },

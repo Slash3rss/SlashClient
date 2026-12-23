@@ -195,7 +195,8 @@ async function go(next) {
 
 /**
  * Only the tab's part changes, the side list stays as it is (where it was scrolled to): the tab left stays on
- * screen until the new one has its content (a quarter of a second at most), then fades into it.
+ * screen until the new one has its content (a quarter of a second at most), then fades into it. Every tab gets
+ * a `#main` of its own: a page keeps the one it started with, so a slow answer never draws over a later tab.
  */
 function showTab() {
   const side = document.querySelector('.admin > .side');
@@ -436,6 +437,7 @@ function priceEditor(c, o, done) {
 const cosmeticsLoad = () => Promise.all([guard(() => api('GET', '/v1/admin/cosmetics')), api('GET', '/v1/admin/cosmetics/obtain').catch(() => undefined)]);
 
 async function cosmeticsPage() {
+  const main = $('#main');
   const [res, obtain] = await cosmeticsLoad();
   if (!res) return;
   const all = res.items ?? res.capes;
@@ -494,7 +496,7 @@ async function cosmeticsPage() {
     return node;
   });
   shop = M.sparks.shopSection();
-  $('#main').replaceChildren(head('Kosmetyki'),
+  main.replaceChildren(head('Kosmetyki'),
     el('p', { class: 'muted', textContent: 'Kosmetyki są wbudowane w mod SlashClient; tutaj decydujesz, które są dostępne i dla kogo. Przedmioty rang noszą tylko gracze z tą rangą (admini wszystkie) albo ci, którym je przyznasz. Emotki są dostępne dla wszystkich. Przy każdym przedmiocie widać, jak można go zdobyć; osiągnięcia otwierają się w kreatorze.' }),
     shop,
     el('div', { class: 'cosmetics' }, ...SLOTS.flatMap(([slot, name, ic]) => {
@@ -517,6 +519,7 @@ function pictureButton(label, path, done) {
 }
 
 async function partnersPage() {
+  const main = $('#main');
   const res = await guard(() => api('GET', '/v1/admin/partners'));
   if (!res) return;
   const address = el('input', { type: 'text', placeholder: 'Adres, np. skyup.pl' });
@@ -585,7 +588,7 @@ async function partnersPage() {
       aliasForm,
       save);
   });
-  $('#main').replaceChildren(head('Serwery partnerskie'),
+  main.replaceChildren(head('Serwery partnerskie'),
     el('p', { class: 'muted', textContent: 'Tło pojawia się za tym serwerem na liście serwerów w grze, u graczy z modem SlashClient. Najlepiej obrazek 1200×120 albo podobnie szeroki (PNG lub JPG, do 3 MB).' }),
     add,
     el('div', { class: 'partner-list' }, ...(cards.length ? cards : [el('p', { class: 'muted', textContent: 'Nie ma jeszcze serwerów partnerskich.' })])),
@@ -595,7 +598,9 @@ async function partnersPage() {
 // ---------- requests from launchers, games and pages ----------
 
 const reqState = { q: '', errors: false, client: '', user: '', handle: '', live: true };
-const CLIENTS = { launcher: ['Launcher', 'fa-solid fa-rocket'], mod: ['Gra (mod)', 'fa-solid fa-cube'], strona: ['Strona', 'fa-solid fa-globe'], inne: ['Inne', 'fa-solid fa-question'] };
+const CLIENTS = { launcher: ['Launcher', 'fa-solid fa-rocket'], mod: ['Gra (mod)', 'fa-solid fa-cube'],
+  android: ['Launcher (Android)', 'fa-brands fa-android'], 'mod-android': ['Gra (Android)', 'fa-solid fa-mobile-screen'], app: ['Aplikacja /app', 'fa-solid fa-mobile'],
+  strona: ['Strona', 'fa-solid fa-globe'], inne: ['Inne', 'fa-solid fa-question'] };
 const statusClass = (s) => (s >= 500 ? 'red' : s >= 400 ? 'gold' : s >= 300 ? 'sky' : 'green');
 const clock = (ms) => new Date(ms).toLocaleTimeString('pl-PL');
 let reqTimer;
@@ -751,6 +756,7 @@ const nameOf = (id) => (people[id] ??= api('GET', `/v1/admin/users/${id}`).then(
 }));
 
 async function logPage() {
+  const main = $('#main');
   const [res] = await Promise.all([guard(() => api('GET', '/v1/admin/log')), capesReady()]);
   if (!res) return;
   const rows = await Promise.all(res.entries.map(async (e) => el('tr', {},
@@ -759,7 +765,7 @@ async function logPage() {
     el('td', { textContent: e.admin ? `@${e.adminHandle || await nameOf(e.admin)}` : 'automat' }),
     el('td', {}, ACTIONS[e.action] ?? e.action, ' ', el('b', { textContent: e.action === 'cape_settings' || e.action === 'shop_price' || e.action === 'cosmetic_supporter' ? capeNames[e.target] ?? e.target : /^(partner|log_|bug_|storage_|clan\.|community\.|ach_(create|edit|reset|delete)|home_|support_(provider|test|settings|tier)|setting)/.test(e.action) ? e.target : `@${e.target}` })),
     el('td', { class: 'log-detail', textContent: ['grant', 'revoke', 'set_cape'].includes(e.action) ? capeNames[e.detail] ?? e.detail : e.detail }))));
-  $('#main').replaceChildren(head('Dziennik'),
+  main.replaceChildren(head('Dziennik'),
     el('div', { class: 'glass card' }, res.entries.length
       ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Kiedy' }), el('th', { textContent: 'Kto' }), el('th', { textContent: 'Co' }), el('th', { textContent: 'Szczegóły' }))), el('tbody', {}, ...rows))
       : el('p', { class: 'muted', textContent: 'Jeszcze nic się nie wydarzyło.' })));

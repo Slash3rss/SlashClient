@@ -26,8 +26,9 @@ let data;
 let sort = { id: 'caught', desc: true };
 
 export async function fishAtlasPage() {
+  const main = $('#main');
   data = await guard(() => api('GET', '/v1/admin/fish-atlas'));
-  if (!data) return;
+  if (!data || !main.isConnected) return;
   drawList();
 }
 
@@ -91,6 +92,7 @@ function chartCard(title, values, labels, first, last, note) {
 }
 
 async function species(key) {
+  const main = $('#main');
   const d = await guard(() => api('GET', `/v1/admin/fish-atlas/${encodeURIComponent(key)}`));
   if (!d) return;
   const s = data.species.find((x) => x.key === key);
@@ -100,7 +102,7 @@ async function species(key) {
   const players = d.players.map((p, i) => el('tr', {}, el('td', { textContent: `${i + 1}.` }), el('td', {}, who(p.handle)), el('td', { textContent: nf(p.caught) }),
     el('td', { textContent: nf(p.catches) }), el('td', { textContent: grams(p.recordGrams) }), el('td', { textContent: price(p.recordPrice) }), el('td', { class: 'small muted', textContent: fmtDate(p.at) })));
 
-  $('#main').replaceChildren(el('div', { class: 'dash' },
+  main.replaceChildren(el('div', { class: 'dash' },
     el('div', { class: 'page-head' },
       el('button', { type: 'button', onclick: drawList }, icon('fa-solid fa-arrow-left'), 'Wszystkie gatunki'),
       el('h1', { class: 'grow', textContent: d.name })),

@@ -11,6 +11,7 @@ const logoOf = (c) => (c.logo
   : el('span', { class: 'clan-logo clan-logo-none', textContent: c.tag.slice(0, 3) }));
 
 export async function clansPage(q = '') {
+  const main = $('#main');
   const res = await guard(() => api('GET', `/v1/admin/clans?q=${encodeURIComponent(q)}`));
   if (!res) return;
   const search = el('input', { type: 'search', placeholder: 'Szukaj: tag, nazwa, @lider', value: q, 'aria-label': 'Szukaj klanu' });
@@ -22,7 +23,7 @@ export async function clansPage(q = '') {
     el('td', { class: 'hide-sm', textContent: c.ownerHandle ? `@${c.ownerHandle}` : '—' }),
     el('td', { class: 'hide-sm', textContent: fmtDate(c.createdAt) }),
     el('td', {}, el('button', { onclick: () => clanPage(c.id) }, icon('fa-solid fa-magnifying-glass'), el('span', { class: 'hide-sm', textContent: ' Szczegóły' })))));
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Klany' })),
     el('p', { class: 'muted', textContent: 'Tag i logo klanu widać przy nicku jego członków w launcherze i w grze. Obraźliwy tag, nazwę albo logo można zmienić lub usunąć bez usuwania klanu.' }),
     el('div', { class: 'glass card' }, el('div', { class: 'row' }, search, el('button', { onclick: () => clansPage(search.value.trim()) }, icon('fa-solid fa-magnifying-glass'), ' Szukaj')),
@@ -32,6 +33,7 @@ export async function clansPage(q = '') {
 }
 
 async function clanPage(id) {
+  const main = $('#main');
   const res = await guard(() => api('GET', `/v1/admin/clans/${encodeURIComponent(id)}`));
   if (!res) return;
   const c = res.clan;
@@ -89,7 +91,7 @@ async function clanPage(id) {
   const invites = res.invites.map((i) => el('tr', {}, el('td', {}, el('b', { textContent: i.name || i.handle }), el('span', { class: 'muted', textContent: ` @${i.handle}` })),
     el('td', { class: 'muted small', textContent: `zaprosił(a) @${i.by.handle}` }), el('td', { class: 'muted small hide-sm', textContent: fmtDate(i.at) })));
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, back, el('h1', {}, logoOf(c), ' ', `[${c.tag}] ${c.name}`)),
     el('div', { class: 'glass card' },
       el('p', { class: 'muted', textContent: `${res.members.length} / ${res.limits?.members ?? '?'} członków · lider @${c.owner.handle} · od ${fmtDate(c.createdAt)}` }),

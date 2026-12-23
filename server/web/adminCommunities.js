@@ -71,6 +71,7 @@ function reportsTable(reports, resolve, withCommunity) {
 }
 
 export async function communitiesPage(q = '') {
+  const main = $('#main');
   const [res, reports] = await Promise.all([guard(() => api('GET', `/v1/admin/communities?q=${encodeURIComponent(q)}`)), guard(() => api('GET', '/v1/admin/communities/reports'))]);
   if (!res) return;
   const search = el('input', { type: 'search', placeholder: 'Szukaj: nazwa, tag, @założyciel', value: q });
@@ -90,7 +91,7 @@ export async function communitiesPage(q = '') {
       communitiesPage(q);
     }
   };
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Społeczności' })),
     el('p', { class: 'muted', textContent: `Duże grupy graczy (do ${res.limits.members} osób) z czatem przechowywanym na serwerze, bez szyfrowania od nadawcy do odbiorcy. Prywatne nie są w katalogu.` }),
     el('div', { class: 'glass card' }, el('h2', {}, icon('fa-solid fa-flag'), ' Zgłoszone wiadomości'), reportsTable(reports?.reports ?? [], resolve, true)),
@@ -101,6 +102,7 @@ export async function communitiesPage(q = '') {
 }
 
 async function communityPage(id, q = '') {
+  const main = $('#main');
   const res = await guard(() => api('GET', `/v1/admin/communities/${encodeURIComponent(id)}?q=${encodeURIComponent(q)}`));
   if (!res) return;
   const c = res.community;
@@ -138,7 +140,7 @@ async function communityPage(id, q = '') {
     }
   };
   const extra = await linksCard(id, c, again);
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, back, el('h1', {}, logoOf(c), ' ', c.name, c.tag ? el('span', { class: 'muted', textContent: ` #${c.tag}` }) : '', c.verified ? ' ' : '', verifiedMark(c))),
     el('div', { class: 'glass card' },
       el('p', { textContent: c.description || '(bez opisu)' }),

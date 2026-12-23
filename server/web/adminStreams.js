@@ -29,8 +29,9 @@ const INFO = {
 let data;
 
 export async function streamsPage() {
+  const main = $('#main');
   data = await guard(() => api('GET', '/v1/admin/streams'));
-  if (!data) return;
+  if (!data || !main.isConnected) return;
   draw();
 }
 

@@ -21,8 +21,9 @@ let meta;
 let lang = 'pl';
 
 export async function homePage() {
+  const main = $('#main');
   meta = await guard(() => api('GET', '/v1/admin/home'));
-  if (meta) await editor();
+  if (meta && main.isConnected) await editor();
 }
 
 const clone = (v) => structuredClone(v);
@@ -61,6 +62,7 @@ async function upload(file) {
 }
 
 async function editor() {
+  const main = $('#main');
   let state = await guard(() => api('GET', `/v1/admin/home/${lang}`));
   if (!state) return;
   let content = clone(state.content);
@@ -403,7 +405,7 @@ async function editor() {
   const jump = el('div', { class: 'row hm-jump' }, ...meta.sections.map((s) => el('button', { class: 'chip', onclick: () => cards[s.id].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon(s.icon), s.name)));
 
   for (const s of meta.sections) cards[s.id] = sectionCard(s);
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Strona główna' }), langs,
       el('a', { class: 'btn', href: state.path, target: '_blank', rel: 'noopener' }, icon('fa-solid fa-arrow-up-right-from-square'), 'Na stronie')),
     el('p', { class: 'muted', textContent: 'Wszystko, co mówi strona główna, po polsku (/) i po angielsku (/en). Zmiany widzisz od razu w podglądzie; strona pokaże je po opublikowaniu. Każdy zapis zostaje w historii i w dzienniku. Tekst jest zwykłym tekstem — dłuższe pola rozumieją tylko **pogrubienie** i [link](/adres).' }),

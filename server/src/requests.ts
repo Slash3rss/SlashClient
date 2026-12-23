@@ -40,12 +40,15 @@ CREATE TABLE IF NOT EXISTS request_log (
 CREATE INDEX IF NOT EXISTS request_log_at ON request_log (at);
 `;
 
-/** "launcher", "mod", "strona" or "inne", with a version when the client says it. */
+/** "launcher", "mod", "app", "android", "mod-android", "strona" or "inne", with a version when the client says it. */
 export function clientOf(req: http.IncomingMessage): { client: string; version: string } {
   // the phone app (web/app) says 'app/<version>'
   const named = /^(launcher|mod|app)\/([\w.+-]{1,32})$/.exec(String(req.headers['x-slashclient'] ?? ''));
-  if (named) return { client: named[1], version: named[2] };
   const ua = String(req.headers['user-agent'] ?? '');
+  // the Android launcher says 'app/<version>' too, and 'mod/<version>' for what its game asks through it: its User-Agent tells them apart
+  const android = /SlashClient-?Android\/([\w.+-]{1,32})/.exec(ua);
+  if (android) return { client: named?.[1] === 'mod' ? 'mod-android' : 'android', version: named?.[2] ?? android[1] };
+  if (named) return { client: named[1], version: named[2] };
   const launcher = /SlashClient\/([\w.+-]+)/.exec(ua);
   if (launcher) return { client: 'launcher', version: launcher[1] };
   if (/^Java-http-client/.test(ua)) return { client: 'mod', version: '' };

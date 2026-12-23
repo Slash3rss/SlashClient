@@ -107,7 +107,7 @@ export async function dashboardPage(ctx, fresh = false) {
   if (!main.querySelector('.dash')) main.replaceChildren(el('p', { class: 'muted', textContent: 'Liczenie…' }));
   // `ready`: the cosmetics' names (admin.js), asked for at the same time as the numbers
   const [s] = await Promise.all([guard(() => api('GET', `/v1/admin/stats?days=${period}${fresh ? '&fresh=1' : ''}`)), ctx.ready]);
-  if (!s || !$('#main')) return;
+  if (!s || !main.isConnected) return;
   const days = s.days ?? period;
   const a = s.activity;
   const from = a ? s.from : new Date(Date.now() - (days - 1) * DAY_MS).toISOString().slice(0, 10);
@@ -172,6 +172,9 @@ export async function dashboardPage(ctx, fresh = false) {
         listCard(`Wersje launchera (${days} dni)`, sorted(p.launchers), {
           note: 'Konta, które w tym okresie łączyły się launcherem; ostatnia użyta wersja.', name: (k) => `v${k}`,
           empty: 'Brak danych – launcher zgłasza wersję od tej wersji serwera.',
+        }),
+        listCard(`Launcher na Androida (${days} dni)`, sorted(p.androids), {
+          note: 'To samo dla launchera na telefonie i tablecie.', name: (k) => `v${k}`, empty: 'Nikt jeszcze nie łączył się z telefonu.',
         }),
         listCard('Co robią teraz', sorted(now.kinds), { name: (k) => KINDS[k] ?? k, empty: 'Nikt nie jest teraz połączony.' }),
         listCard('Wersje gry teraz', sorted(now.versions), { empty: 'Nikt nie gra teraz z modem.' }),
@@ -267,5 +270,5 @@ export async function dashboardPage(ctx, fresh = false) {
       return el('div', { class: 'bar' }, cosmeticEl(id, ctx.capeSlots[id] ?? 'cape', true), el('span', { textContent: ctx.capeNames[id] ?? id }), el('div', { class: 'track' }, fill), el('b', { textContent: String(n) }));
     }) : [el('p', { class: 'muted', textContent: 'Nikt jeszcze nie nosi peleryny.' })])))));
 
-  $('#main').replaceChildren(el('div', { class: 'dash' }, ...out));
+  main.replaceChildren(el('div', { class: 'dash' }, ...out));
 }

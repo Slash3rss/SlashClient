@@ -52,7 +52,8 @@ export function obtainLine(obtain, open, skip) {
 
 export async function achievementsPage() {
   const focus = location.hash.split(':')[1];
-  if (!(await load())) return;
+  const main = $('#main');
+  if (!(await load()) || !main.isConnected) return;
   if (focus && data.achievements.some((a) => a.id === focus)) return editor(focus);
   renderList();
 }
