@@ -14,7 +14,7 @@ public class GameAids implements FabricClientGameTest {
 			context.waitTicks(40);
 			world.getServer().runCommand("time set 6000");
 			// lit TNT in front of us: its seconds above it
-			world.getServer().runCommand("execute as @p at @s run summon tnt ^ ^ ^5 {fuse:80}");
+			world.getServer().runCommand("execute as @p at @s run summon tnt ^ ^ ^5 {fuse:80,Fuse:80}");
 			context.waitTicks(10);
 			String label = context.computeOnClient(mc -> TestHooks.tntLabel());
 			if (!label.endsWith(" s")) throw new AssertionError("No timer above the TNT: " + label);

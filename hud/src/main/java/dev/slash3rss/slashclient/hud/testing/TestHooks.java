@@ -1,5 +1,5 @@
 // only the client gametests call these, and their API came in 1.21.4
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 package dev.slash3rss.slashclient.hud.testing;
 
 import dev.slash3rss.slashclient.hud.account.AccountSwitch;
@@ -288,21 +288,29 @@ public final class TestHooks {
 		return dev.slash3rss.slashclient.hud.inventory.QuickCraft.takeCrafted();
 	}
 
-	//#if MC >= 1.21.2
 	/** A recipe clicked in the open window's recipe book, as the book does it: the first whose result is this item ("oak_planks"). */
 	public static boolean placeRecipe(String item, boolean all) {
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		for (var collection : mc.player.getRecipeBook().getCollections()) {
 			for (var entry : collection.getRecipes()) {
 				// the item's name as a whole word ("oak_planks", not "dark_oak_planks"), however the version writes the display
+				//#if MC >= 1.21.2
 				if (!java.util.regex.Pattern.compile("(^|[^a-z_])" + item + "($|[^a-z_])").matcher(entry.display().result().toString()).find()) continue;
 				mc.gameMode.handlePlaceRecipe(mc.player.containerMenu.containerId, entry.id(), all);
+				//#else
+				//#if MC >= 1.20.2
+				//$ var recipe = entry.value();
+				//#else
+				//$ var recipe = entry;
+				//#endif
+				//$ if (!net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(recipe.getResultItem(mc.level.registryAccess()).getItem()).getPath().equals(item)) continue;
+				//$ mc.gameMode.handlePlaceRecipe(mc.player.containerMenu.containerId, entry, all);
+				//#endif
 				return true;
 			}
 		}
 		return false;
 	}
-	//#endif
 
 	/** A variant picked in the open stonecutter, as its screen does it. */
 	public static void stonecutterPick(int index) {
@@ -497,7 +505,9 @@ public final class TestHooks {
 		NametagPing.anyWorld = anyWorld;
 		var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
 		try {
-			var set = net.minecraft.client.multiplayer.PlayerInfo.class.getDeclaredMethod("setLatency", int.class);
+			// setLatency, found by its shape: the game's names differ on Forge up to 1.20.4
+			var set = java.util.Arrays.stream(net.minecraft.client.multiplayer.PlayerInfo.class.getDeclaredMethods())
+				.filter(m -> m.getReturnType() == void.class && java.util.Arrays.equals(m.getParameterTypes(), new Class<?>[] {int.class})).findFirst().orElseThrow();
 			set.setAccessible(true);
 			set.invoke(info, ms);
 		} catch (ReflectiveOperationException e) {
@@ -939,7 +949,11 @@ public final class TestHooks {
 			for (Object[] c : cases) {
 				@SuppressWarnings("unchecked")
 				var key = (net.minecraft.resources.ResourceKey<net.minecraft.world.item.enchantment.Enchantment>) c[0];
+				//#if MC >= 1.21
 				var color = net.minecraft.world.item.enchantment.Enchantment.getFullname(reg.getOrThrow(key), (int) c[1]).getStyle().getColor();
+				//#else
+				//$ var color = reg.getOrThrow(key).value().getFullname((int) c[1]).getStyle().getColor();
+				//#endif
 				out.append(color == null ? "none" : String.format("%06x", color.getValue())).append(' ');
 			}
 			out.append("| ");
@@ -2375,7 +2389,11 @@ public final class TestHooks {
 
 	/** Where the player's cape texture comes from now. */
 	public static String capeTexture() {
+		//#if MC >= 1.20.2
 		var cape = net.minecraft.client.Minecraft.getInstance().player.getSkin().cape();
+		//#else
+		//$ var cape = net.minecraft.client.Minecraft.getInstance().player.getCloakTextureLocation();
+		//#endif
 		//#if MC >= 1.21.9
 		return cape == null ? "none" : cape.texturePath().toString();
 		//#else
@@ -2779,13 +2797,7 @@ public final class TestHooks {
 
 	public static String chatInput() {
 		if (!(screen() instanceof net.minecraft.client.gui.screens.ChatScreen chat)) return null;
-		try {
-			var f = net.minecraft.client.gui.screens.ChatScreen.class.getDeclaredField("input");
-			f.setAccessible(true);
-			return ((net.minecraft.client.gui.components.EditBox) f.get(chat)).getValue();
-		} catch (ReflectiveOperationException e) {
-			return null;
-		}
+		return ((dev.slash3rss.slashclient.hud.mixin.ChatScreenAccessor) chat).slashclient$input().getValue();
 	}
 
 	/** Where a slot of the open inventory screen is, in window pixels (for the cursor). */
@@ -2793,16 +2805,9 @@ public final class TestHooks {
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		if (!(screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> s)) return new double[] { 0, 0 };
 		var slot = s.getMenu().slots.get(index);
-		try {
-			var left = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("leftPos");
-			var top = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("topPos");
-			left.setAccessible(true);
-			top.setAccessible(true);
-			double scale = mc.getWindow().getGuiScale();
-			return new double[] { (left.getInt(s) + slot.x + 8) * scale, (top.getInt(s) + slot.y + 8) * scale };
-		} catch (ReflectiveOperationException e) {
-			return new double[] { 0, 0 };
-		}
+		var at = (dev.slash3rss.slashclient.hud.mixin.ContainerScreenAccessor) s;
+		double scale = mc.getWindow().getGuiScale();
+		return new double[] { (at.slashclient$leftPos() + slot.x + 8) * scale, (at.slashclient$topPos() + slot.y + 8) * scale };
 	}
 
 	/** "hotbar/backpack": cobblestone in the first hotbar slot and in the backpack. */
@@ -2893,7 +2898,8 @@ public final class TestHooks {
 	public static double[] cardCenter(String id) {
 		int[] r = HudEditScreen.CARDS.get(id);
 		if (r == null) return null;
-		double s = net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale();
+		var window = net.minecraft.client.Minecraft.getInstance().getWindow();
+		double s = window.getGuiScale();
 		return new double[] { (r[0] + r[2] / 2.0) * s, (r[1] + r[3] / 2.0) * s };
 	}
 
@@ -3582,9 +3588,16 @@ public final class TestHooks {
 				&& (e == null || z.distanceTo(mc.player) < e.distanceTo(mc.player))) e = z;
 		}
 		if (e == null) return "none";
+		//#if MC >= 1.21.4
 		Object state = mc.getEntityRenderDispatcher().getRenderer(e).createRenderState(e, 0f);
 		if (!(state instanceof net.minecraft.client.renderer.entity.state.HumanoidRenderState h)) return "?";
 		return String.join(",", armorName(h.headEquipment), armorName(h.chestEquipment), armorName(h.legsEquipment), armorName(h.feetEquipment));
+		//#else
+		//$ var out = new java.util.ArrayList<String>();
+		//$ for (var slot : new net.minecraft.world.entity.EquipmentSlot[] { net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST, net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET })
+		//$ 	out.add(armorName(dev.slash3rss.slashclient.hud.players.OwnArmor.shown(e, slot)));
+		//$ return String.join(",", out);
+		//#endif
 	}
 
 	private static String armorName(net.minecraft.world.item.ItemStack s) {

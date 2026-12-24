@@ -85,7 +85,13 @@ public class GameHitMarker implements FabricClientGameTest {
 	private static void shoot(TestSingleplayerContext world) {
 		world.getServer().runOnServer(server -> {
 			var p = server.getPlayerList().getPlayers().get(0);
+			//#if MC >= 1.21
 			Arrow a = new Arrow(p.level(), p, new ItemStack(Items.ARROW), null);
+			//#elif MC >= 1.20.3
+			//$ Arrow a = new Arrow(p.level(), p, new ItemStack(Items.ARROW));
+			//#else
+			//$ Arrow a = new Arrow(p.level(), p);
+			//#endif
 			a.shoot(0, 0, 1, 3f, 0f);
 			p.level().addFreshEntity(a);
 		});

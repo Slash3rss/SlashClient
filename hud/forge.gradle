@@ -1,0 +1,105 @@
+// The Forge build of the mod (applied by build.gradle with -Ploader=forge): the same sources as
+// Fabric's, with src/forge in place of Fabric API. Players need nothing besides Forge itself.
+
+def v = new Properties()
+file("versions/${project.findProperty('mc') ?: '26.3'}.properties").withInputStream { v.load(it) }
+def mc = v.getProperty('minecraft_version')
+def older = { String than -> v.getProperty('java').toInteger() < 25 && compareTo(mc, than) < 0 }
+// up to 1.20.4 the game runs with Forge's own (SRG) names: the jar and the mixins are renamed to them
+def srg = older('1.20.5')
+// Forge brings MixinExtras itself from 1.21.10 on; before, it travels inside the mod
+def bringsExtras = older('1.21.9')
+
+static int compareTo(String a, String b) {
+	def x = a.tokenize('.')*.toInteger(), y = b.tokenize('.')*.toInteger()
+	for (int i = 0; i < Math.max(x.size(), y.size()); i++) {
+		int d = (x[i] ?: 0) <=> (y[i] ?: 0)
+		if (d) return d
+	}
+	return 0
+}
+
+apply plugin: 'net.minecraftforge.gradle'
+apply plugin: 'net.minecraftforge.jarjar'
+if (srg) apply plugin: 'net.minecraftforge.renamer'
+
+def mixinConfigs = ['slashclient-hud.mixins.json', 'slashclient-hud-forge.mixins.json']
+
+// the same tests as Fabric's, with their library's stand-in (src/forge/gametest), also in the versions
+// Fabric has no such library for: a second mod beside the real jar (gradlew gametestJar)
+sourceSets {
+	gametest {
+		compileClasspath += main.output + main.compileClasspath
+		resources.srcDir 'src/forge/gametest/resources'
+	}
+}
+
+minecraft {
+	accessTransformers = files('src/forge/resources/META-INF/accesstransformer.cfg')
+	if (v.getProperty('obfuscated') == 'true') mappings channel: 'official', version: mc
+	runs {
+		register('client') {
+			workingDir = file("build/run/forge-${mc}")
+			mixinConfigs.each { args "--mixin.config=${it}" }
+		}
+	}
+}
+
+repositories {
+	minecraft.mavenizer(it)
+	maven fg.forgeMaven
+	maven fg.minecraftLibsMaven
+	mavenCentral()
+}
+
+jarJar.register()
+
+dependencies {
+	implementation minecraft.dependency("net.minecraftforge:forge:${mc}-${v.getProperty('forge_version')}")
+	annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
+	// an MP3 file as a notice's own sound (CustomSounds), as on Fabric: shipped inside the mod
+	implementation 'javazoom:jlayer:1.0.1'
+	jarJar 'javazoom:jlayer:1.0.1'
+	if (bringsExtras) {
+		compileOnly 'io.github.llamalad7:mixinextras-common:0.5.4'
+		annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
+		runtimeOnly 'io.github.llamalad7:mixinextras-forge:0.5.4'
+		jarJar 'io.github.llamalad7:mixinextras-forge:0.5.4'
+	}
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('jar') { archiveClassifier = 'slim' }
+tasks.named('jarJar') {
+	archiveClassifier = srg ? 'named' : ''
+	manifest.attributes 'MixinConfigs': mixinConfigs.join(',')
+}
+
+if (srg) {
+	// where the mixins' names in the game are written down (Loom adds this line by itself on Fabric)
+	processResources { filesMatching('*.mixins.json') { filter { it.replace('"required": true,', '"required": true, "refmap": "slashclient-hud.refmap.json",') } } }
+	renamer.mappings(minecraft.dependency.toSrg)
+	renamer.enableMixinRefmaps {
+		mixinConfigs.each { config it }
+		refMap = 'slashclient-hud.refmap.json'
+	}
+	renamer.classes('forgeJar', tasks.named('jarJar', Jar)) {
+		archiveClassifier = ''
+		mappings renamer.mixin.generatedMappings
+	}
+} else tasks.register('forgeJar') { dependsOn 'jarJar' }
+tasks.named('assemble') { dependsOn 'forgeJar' }
+
+tasks.register('gametestJar', Jar) {
+	from sourceSets.gametest.output
+	// without it Forge leaves a mod's assets out
+	from 'src/forge/resources/pack.mcmeta'
+	archiveClassifier = srg ? 'test-named' : 'test'
+	manifest.attributes 'MixinConfigs': 'slashclient-hud-test.mixins.json'
+}
+if (srg) renamer.classes('forgeGametestJar', tasks.named('gametestJar', Jar)) {
+	archiveClassifier = 'test'
+	// the mod's own windows are the game's windows too: their inherited methods get the game's names
+	libraries.from sourceSets.main.output, sourceSets.main.compileClasspath
+}
+else tasks.register('forgeGametestJar') { dependsOn 'gametestJar' }

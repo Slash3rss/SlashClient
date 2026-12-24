@@ -1,5 +1,5 @@
 // only the client gametests call these, and their API came in 1.21.4
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 package dev.slash3rss.slashclient.hud.testing;
 
 import dev.slash3rss.slashclient.hud.Compat;
@@ -365,7 +365,11 @@ public final class MapSortTestHooks {
 		p.zo = z;
 		// an id far from the server's own ones
 		p.setId(2_000_000_000 + fakePlayers.size());
+		//#if MC >= 1.20.2
 		mc.level.addEntity(p);
+		//#else
+		//$ mc.level.addPlayer(p.getId(), p);
+		//#endif
 		fakePlayers.add(p);
 	}
 
@@ -381,7 +385,9 @@ public final class MapSortTestHooks {
 	@SuppressWarnings("unchecked")
 	private static java.util.Map<java.util.UUID, net.minecraft.client.multiplayer.PlayerInfo> tab() {
 		try {
-			var field = net.minecraft.client.multiplayer.ClientPacketListener.class.getDeclaredField("playerInfoMap");
+			// playerInfoMap, found by its type: the game's names differ on Forge up to 1.20.4
+			var field = java.util.Arrays.stream(net.minecraft.client.multiplayer.ClientPacketListener.class.getDeclaredFields())
+				.filter(f -> f.getGenericType().getTypeName().matches(".*Map<java\\.util\\.UUID, .*PlayerInfo>")).findFirst().orElseThrow();
 			field.setAccessible(true);
 			return (java.util.Map<java.util.UUID, net.minecraft.client.multiplayer.PlayerInfo>) field.get(Minecraft.getInstance().getConnection());
 		} catch (ReflectiveOperationException e) {

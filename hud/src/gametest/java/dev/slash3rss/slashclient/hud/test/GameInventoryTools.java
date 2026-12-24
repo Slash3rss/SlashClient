@@ -2,7 +2,7 @@ package dev.slash3rss.slashclient.hud.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.slash3rss.slashclient.hud.ui.HudEditScreen;
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 import dev.slash3rss.slashclient.hud.inventory.InvToolsTestHooks;
 //#endif
 import dev.slash3rss.slashclient.hud.testing.MapSortTestHooks;

@@ -4,7 +4,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import dev.slash3rss.slashclient.hud.inventory.InvToolsTestHooks;
 //#endif
@@ -17,7 +17,7 @@ public class GameEnchantColors implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		if (TestFilter.skip(context, getClass())) return;
-		//#if MC >= 1.21.4
+		//#if MC >= 1.20.1
 		context.runOnClient(mc -> TestHooks.endOnVanillaMenu());
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			context.waitTicks(40);

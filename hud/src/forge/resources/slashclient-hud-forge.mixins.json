@@ -1,0 +1,18 @@
+{
+	"required": true,
+	"package": "dev.slash3rss.slashclient.hud.forge.mixin",
+	"compatibilityLevel": "JAVA_${java}",
+	"client": [
+		"ForgeGuiMixin",
+		"GuiMixin",
+		"LevelRendererMixin",
+		"MinecraftMixin",
+		"ScreenListsAccessor",
+		"ScreenMixin",
+		"SendMessageMixin",
+		"TooltipPictureMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

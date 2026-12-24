@@ -11,7 +11,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.ProgressScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -148,7 +147,7 @@ public class GameLoadingScreens implements FabricClientGameTest {
 			SlashLoading.progressForTest = null;
 			SlashLoading.worldForTest = null;
 		});
-		context.setScreen(() -> new GenericMessageScreen(Component.translatable("menu.savingLevel")));
+		context.setScreen(() -> message(Component.translatable("menu.savingLevel")));
 		context.waitTicks(4);
 		context.takeScreenshot("loading-saving");
 		// a server's pack being applied: the game's reload screen over a loading screen shows ours, with its progress
@@ -232,7 +231,7 @@ public class GameLoadingScreens implements FabricClientGameTest {
 			if (!context.computeOnClient(mc -> SlashLoading.drawnForTest.stream().anyMatch(d -> d.startsWith("connect:") && d.endsWith("@ Testowy serwer"))))
 				throw new AssertionError("The join does not name its server: " + SlashLoading.drawnForTest);
 			context.runOnClient(mc -> SlashLoading.drawnForTest.clear());
-			context.setScreen(() -> new GenericMessageScreen(Component.translatable("createWorld.preparing")));
+			context.setScreen(() -> message(Component.translatable("createWorld.preparing")));
 			context.waitTicks(4);
 			context.takeScreenshot("loading-world-after-join");
 			List<String> after = context.computeOnClient(mc -> new ArrayList<>(SlashLoading.drawnForTest));
@@ -257,7 +256,7 @@ public class GameLoadingScreens implements FabricClientGameTest {
 			// the game's own Cancel stops this join
 			context.clickScreenButton("gui.cancel");
 			context.waitFor(mc -> !(Compat.screen(mc) instanceof ConnectScreen), 100);
-			context.setScreen(() -> new GenericMessageScreen(Component.translatable("menu.savingLevel")));
+			context.setScreen(() -> message(Component.translatable("menu.savingLevel")));
 			context.waitTicks(4);
 			context.takeScreenshot("loading-saving-vanilla");
 			if (!context.computeOnClient(mc -> SlashLoading.drawnForTest.isEmpty()))
@@ -276,11 +275,21 @@ public class GameLoadingScreens implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
+	private static net.minecraft.client.gui.screens.Screen message(Component text) {
+		//#if MC >= 1.20.5
+		return new net.minecraft.client.gui.screens.GenericMessageScreen(text);
+		//#else
+		//$ return new net.minecraft.client.gui.screens.GenericDirtMessageScreen(text);
+		//#endif
+	}
+
 	private static LevelLoadingScreen levelLoading() {
 		//#if MC >= 1.21.9
 		return new LevelLoadingScreen(new net.minecraft.client.multiplayer.LevelLoadTracker(), LevelLoadingScreen.Reason.OTHER);
-		//#else
+		//#elif MC >= 1.20.5
 		//$ return new LevelLoadingScreen(net.minecraft.server.level.progress.StoringChunkProgressListener.createCompleted());
+		//#else
+		//$ return new LevelLoadingScreen(new net.minecraft.server.level.progress.StoringChunkProgressListener(11));
 		//#endif
 	}
 
@@ -288,7 +297,11 @@ public class GameLoadingScreens implements FabricClientGameTest {
 		context.runOnClient(mc -> {
 			ServerData data = new ServerData("Testowy serwer", address, ServerData.Type.OTHER);
 			data.setIconBytes(icon());
+			//#if MC >= 1.20.5
 			ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address), data, false, null);
+			//#else
+			//$ ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address), data, false);
+			//#endif
 		});
 		context.waitFor(mc -> Compat.screen(mc) instanceof ConnectScreen, 200);
 	}

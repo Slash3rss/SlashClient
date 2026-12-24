@@ -1,5 +1,5 @@
 // only the client gametests call these, and their API came in 1.21.4
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 package dev.slash3rss.slashclient.hud.inventory;
 
 import net.minecraft.client.Minecraft;
