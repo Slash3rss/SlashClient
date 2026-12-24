@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { addModsArgs, fitsQuilt, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
+import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
 import { decodeHud, encodeHud, exportHud, importHud } from '../src/main/hudShare';
 import { hudRuns, hudVersionsFor, quiltTooOld } from '../src/shared/hudLoaders';
 import { setLang } from '../src/shared/i18n';
@@ -31,7 +31,11 @@ async function setup() {
 describe('SlashClient HUD', () => {
   it('knows its versions from the bundled jars', async () => {
     const { root, bundle } = await setup();
-    assert.deepEqual(await hudVersions(bundle), ['26.3']);
+    assert.deepEqual(await hudVersions(bundle), { fabric: ['26.3'], neoforge: [], forge: [] });
+    // the loader in a jar's name is not part of the game version
+    for (const f of ['slashclient-hud-neoforge-26.2.jar', 'slashclient-hud-forge-1.20.1.jar', 'slashclient-hud-other-26.2.jar', 'readme.txt']) await fs.writeFile(path.join(bundle, f), 'x');
+    assert.deepEqual(await hudVersions(bundle), { fabric: ['26.3'], neoforge: ['26.2'], forge: ['1.20.1'] });
+    assert.deepEqual(await hudVersions(path.join(root, 'none')), { fabric: [], neoforge: [], forge: [] });
     await fs.rm(root, { recursive: true });
   });
 
@@ -96,11 +100,17 @@ describe('SlashClient HUD', () => {
   it('knows which Quilt can run it', () => {
     assert.deepEqual(['', '0.30.2', '0.31.0-beta.9', '1.0.0'].filter(quiltTooOld), []);
     assert.deepEqual(['0.29.2', '0.30.1', '0.30.2-beta.1'].filter((v) => !quiltTooOld(v)), []);
-    const all = ['1.20.1', '26.3', '26.4', '26.4.1'];
+    const fabric = ['1.20.1', '26.3', '26.4', '26.4.1'];
+    const all = { fabric, neoforge: ['26.2'], forge: [] };
     assert.deepEqual(hudVersionsFor('quilt', all), ['1.20.1', '26.3']);
-    assert.deepEqual(hudVersionsFor('fabric', all), all);
+    assert.deepEqual(hudVersionsFor('fabric', all), fabric);
+    assert.deepEqual(hudVersionsFor('vanilla', all), fabric);
+    // NeoForge and Forge run only the builds made for them
+    assert.deepEqual(hudVersionsFor('neoforge', all), ['26.2']);
     assert.deepEqual(hudVersionsFor('forge', all), []);
-    // the loader version matters only on Quilt
+    assert.equal(hudRuns('neoforge', '26.2', '', all), true);
+    assert.equal(hudRuns('neoforge', '26.3', '', all), false);
+    // Quilt's own version decides too
     assert.equal(hudRuns('fabric', '26.4', '0.16.0', all), true);
     assert.equal(hudRuns('quilt', '26.3', '0.30.1', all), false);
     // a Fabric API asking for a newer Fabric Loader than Quilt passes for would stop the game
@@ -128,6 +138,65 @@ describe('SlashClient HUD', () => {
       assert.deepEqual(await fs.readdir(mods), ['sodium.jar']);
       await fs.rm(root, { recursive: true });
     }
+  });
+});
+
+describe('SlashClient HUD on NeoForge and Forge', () => {
+  /** Our mod's jar for one of them: which loader versions it takes. */
+  const forgeJar = (loader: string, range: string) => {
+    const zip = new AdmZip();
+    zip.addFile(`META-INF/${loader === 'forge' ? '' : 'neoforge.'}mods.toml`, Buffer.from(
+      `modLoader="javafml"\n[[mods]]\nmodId="slashclient_hud"\nversion="1.0.0"\n[[dependencies.slashclient_hud]]\nmodId="${loader}"\n${loader === 'forge' ? 'mandatory=true' : 'type="required"'}\nversionRange="${range}"\n`));
+    return zip.toBuffer();
+  };
+
+  for (const [loader, gameVersion, loaderVersion, range, other] of [['neoforge', '26.2', '26.2.0.95', '[26.2,26.3)', '26.3.0.119'], ['forge', '1.20.1', '47.4.32', '[47.2,48)', '47.1.3']]) {
+    it(`gives a ${loader} profile its own build, without Fabric API and without touching mods/`, async () => {
+      const { root, bundle, game, mods } = await setup();
+      const jar = forgeJar(loader, range);
+      await fs.writeFile(path.join(bundle, `slashclient-hud-${loader}-${gameVersion}.jar`), jar);
+      await fs.writeFile(path.join(mods, 'jei.jar'), 'keep');
+      const cacheDir = path.join(root, 'hud');
+      const opts = { enabled: true, loader, loaderVersion, gameVersion, cacheDir };
+      const jars = await prepareHud(bundle, game, opts);
+      assert.equal(jars.length, 1);
+      assert.deepEqual(await fs.readFile(jars[0]), jar);
+      assert.deepEqual(await fs.readdir(mods), ['jei.jar']);
+      assert.deepEqual(addModsArgs(jars, loader), []); // a Fabric argument would do nothing here
+
+      // the older loaders find it by its Maven coordinates, resolved the way FML does it
+      const { classpath, gameArgs } = forgeModArgs(jars, 'cpw.mods.bootstraplauncher.BootstrapLauncher');
+      assert.deepEqual(classpath, []);
+      assert.deepEqual([gameArgs[0], gameArgs[2]], ['--fml.mods', '--fml.mavenRoots']);
+      const [group, artifact, version] = gameArgs[1].split(':');
+      assert.equal(path.join(gameArgs[3], group, artifact, version, `${artifact}-${version}.jar`), jars[0]);
+      // the newer ones on the class path
+      for (const main of ['net.neoforged.fml.startup.Client', 'net.minecraftforge.bootstrap.ForgeBootstrap']) assert.deepEqual(forgeModArgs(jars, main), { classpath: jars, gameArgs: [] });
+      assert.deepEqual(forgeModArgs([], 'cpw.mods.bootstraplauncher.BootstrapLauncher'), { classpath: [], gameArgs: [] });
+
+      // switched off, another game version, a loader it was not built for, another loader: the game starts without it
+      const old = { ...opts, loaderVersion: other };
+      for (const o of [{ ...opts, enabled: false }, { ...opts, gameVersion: '1.19.2' }, old, { ...opts, loader: loader === 'forge' ? 'neoforge' : 'forge' }]) assert.deepEqual(await prepareHud(bundle, game, o), []);
+      assert.equal(fitsForge(jar, loader, ''), true);
+      await fs.rm(root, { recursive: true });
+    });
+  }
+
+  it('keeps the build a running game uses, and clears builds of the same version after two days', async () => {
+    const { root } = await setup();
+    const source = path.join(root, 'slashclient-hud-neoforge-26.2.jar');
+    const cache = path.join(root, 'cache');
+    const stage = async (text: string) => { await fs.writeFile(source, text); return stageJar(source, cache, 'neoforge'); };
+    const first = await stage('first'), second = await stage('second');
+    assert.notEqual(first, second);
+    assert.equal(await fs.readFile(first, 'utf8'), 'first');
+    const other = path.join(cache, 'slashclient-hud-neoforge', '26.2.1-0123456789ab');
+    await fs.mkdir(other);
+    const past = new Date(Date.now() - 3 * 24 * 3_600_000);
+    for (const d of [path.dirname(first), other]) await fs.utimes(d, past, past);
+    await stage('second');
+    assert.deepEqual((await fs.readdir(path.join(cache, 'slashclient-hud-neoforge'))).sort(), [path.basename(path.dirname(second)), path.basename(other)].sort());
+    await fs.rm(root, { recursive: true });
   });
 });
 

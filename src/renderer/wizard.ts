@@ -1,5 +1,6 @@
 import { getLang, LANGUAGES, locale, t } from '../shared/i18n';
 import { isLowEndMachine, isPristineProfile, needsFirstRun, newestRelease, wizardVersions } from '../shared/firstRun';
+import type { HudVersions } from '../shared/hudLoaders';
 import { recommendedMemoryMb } from '../main/jvm';
 import type { SlashApi } from '../main/preload';
 import { PERF_PRESETS, partOn, suggestedPreset, type PerfPreset } from '../shared/perfPresets';
@@ -27,7 +28,7 @@ interface Store {
   platform?: string;
   arch?: string;
   board?: string;
-  hudVersions?: string[];
+  hudVersions?: HudVersions;
 }
 interface Found { key: string; source: string; sourceName: string; name: string; versionId: string; loader: string; mods: number; sharedDir: boolean }
 
@@ -382,7 +383,7 @@ export function createWizard(deps: WizardDeps) {
   async function loadVersions() {
     try {
       const all = (await api.listVersions()) as { id: string; type: string }[];
-      versionList = wizardVersions(all, store?.hudVersions ?? []);
+      versionList = wizardVersions(all, store?.hudVersions?.fabric ?? []);
       choice.versionId ||= newestRelease(all) ?? 'latest-release';
     } catch {
       versionList = [];
@@ -408,7 +409,7 @@ export function createWizard(deps: WizardDeps) {
       footer(foot);
       return;
     }
-    const hud = new Set(store?.hudVersions ?? []);
+    const hud = new Set(store?.hudVersions?.fabric ?? []);
     // the version
     const select = el('select', { className: 'wz-version' });
     const options = versionList.length ? versionList : [{ id: 'latest-release', hud: false }];

@@ -104,6 +104,7 @@ let gnomeHintShown = false;
 import { checkModsFolder, inspectModsFolder, installedModIds, type ModOrigin } from './modcheck';
 import { binContent, emptyBin, restoreContent } from './contentBin';
 import { addModsArgs, hudVersions, prepareHud } from './hud';
+import { NO_HUD } from '../shared/hudLoaders';
 import { exportHud, importHud } from './hudShare';
 import { distroName, osName, readBenchmarks, type BenchmarkResult, type DeviceSpecs } from './benchmark';
 import { benchSharePayload, benchShareText, cpuName, gpuName } from '../shared/benchShare';
@@ -312,7 +313,7 @@ const consoleWindows = createConsoleWindows({
 });
 /** The SlashClient HUD jars built from hud/ (see build.mjs). */
 const HUD_DIR = path.join(__dirname, 'hud');
-let hudSupported: string[] = [];
+let hudSupported = NO_HUD;
 
 function send(channel: string, payload: unknown) {
   // the window may be closed (the app keeps running): a friend's message then has nowhere to go
@@ -2399,7 +2400,7 @@ async function startGame(profileId: string, accountId: string, server: string | 
   gameAccountId = account.id;
   const hud = await prepareProfileHud(profile);
   // only a game with our HUD talks to the bridge
-  if (hud.jvmArgs.length) {
+  if (hud.on) {
     await bridge.start();
     hud.jvmArgs.push(...bridge.jvmArgs());
     // which game the HUD is, when it tells the launcher about its window (two games share the bridge)
@@ -2419,7 +2420,7 @@ async function startGame(profileId: string, accountId: string, server: string | 
   // the benchmark runs inside SlashClient HUD: it starts by itself once the world is loaded; on the
   // test scene the mod opens (the first time makes) its own world from the menu
   if (benchmark) {
-    if (!hud.jvmArgs.length) throw new Error(t('Benchmark działa z modem SlashClient: w profilu Fabric, Quilt lub vanilla w wersji, którą mod obsługuje.'));
+    if (!hud.on) throw new Error(t('Benchmark działa z modem SlashClient: w profilu z włączonym HUD, z loaderem i wersją gry, które mod obsługuje.'));
     hud.jvmArgs.push('-Dslashclient.benchmark=true');
     if (benchmark === 'scene') {
       hud.jvmArgs.push('-Dslashclient.benchmark.scene=true');
@@ -2499,6 +2500,7 @@ async function startGame(profileId: string, accountId: string, server: string | 
     server,
     world,
     extraJvmArgs: hud.jvmArgs,
+    extraMods: hud.mods,
     ...gpu,
     ...(Object.keys(perfEnv).length ? { extraEnv: { ...gpu.extraEnv, ...perfEnv } } : {}),
     niceness: presetNiceness(profile.perfPreset, process.platform),
@@ -2665,27 +2667,30 @@ handle('hud:pasteCode', async (profileId: string) => {
 
 /**
  * How a profile is started with SlashClient HUD, the way Feather does it: Fabric and Quilt profiles get the
- * HUD (and Fabric API, if they lack it) injected; vanilla profiles are started through a hidden
+ * HUD (and Fabric API, if they lack it) injected, NeoForge and Forge ones their own build (`mods`); vanilla profiles are started through a hidden
  * Fabric Loader that loads only our jars (its mods folder points at an empty one), so the profile
  * stays vanilla for the player and nothing lands in mods/.
  */
-async function prepareProfileHud(profile: Profile): Promise<{ profile: Profile; jvmArgs: string[] }> {
+async function prepareProfileHud(profile: Profile): Promise<{ profile: Profile; on: boolean; jvmArgs: string[]; mods: string[] }> {
   const gameVersion = await resolveVersionId(profile.versionId);
-  const hidden = profile.loader === 'vanilla' && (profile.hud ?? true) && hudSupported.includes(gameVersion);
+  const hidden = profile.loader === 'vanilla' && (profile.hud ?? true) && hudSupported.fabric.includes(gameVersion);
   const loader = hidden ? 'fabric' : profile.loader;
-  // an old Quilt refuses the HUD: the version it will really start with (offline, the newest known here may be old)
-  const loaderVersion = loader === 'quilt' ? await pickLoaderVersion(loader, gameVersion, profile.loaderVersion) : profile.loaderVersion;
+  // an old Quilt, NeoForge or Forge refuses the HUD: the version it will really start with (offline, the newest known here may be old)
+  const loaderVersion = loader === 'quilt' || loader === 'neoforge' || loader === 'forge' ? await pickLoaderVersion(loader, gameVersion, profile.loaderVersion) : profile.loaderVersion;
   const cacheDir = path.join(paths.root, 'hud');
   const jars = await prepareHud(HUD_DIR, profileGameDir(profile), {
     enabled: profile.hud ?? true, loader, loaderVersion, gameVersion, cacheDir, socialUrl: store.settings.socialUrl, seasonal: seasonAllowed,
     // the hidden Fabric has no mods of its own: Fabric API always comes from us
     ignoreProfileMods: hidden,
   }, () => send('launch:stage', { stage: t('Pobieranie Fabric API dla moda SlashClient'), done: 0, total: 1 }));
-  if (!hidden || !jars.length) return { profile, jvmArgs: addModsArgs(jars, loader) };
+  const on = jars.length > 0;
+  if (!hidden || !on) return { profile, on, jvmArgs: addModsArgs(jars, loader), mods: loader === 'neoforge' || loader === 'forge' ? jars : [] };
   const noMods = path.join(cacheDir, 'no-mods');
   await fsp.mkdir(noMods, { recursive: true });
   return {
     profile: { ...profile, loader: 'fabric', loaderVersion: '' },
+    on,
+    mods: [],
     jvmArgs: [...addModsArgs(jars), `-Dfabric.modsFolder=${noMods}`],
   };
 }

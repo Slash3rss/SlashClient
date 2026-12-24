@@ -17,7 +17,7 @@ export const JAVA_EN: Record<string, string> = {
   'Trwa porównanie w innym profilu.': 'A comparison is running in another profile.',
   'Porównanie działa z Javą pobieraną przez launcher (bez własnej ścieżki).': 'The comparison works with Java the launcher downloads (no own path).',
   'Wybierz wyżej inną Javę, żeby porównać ją z obecną ({0}).': 'Pick another Java above to compare it with the current one ({0}).',
-  'Scena testowa działa z modem SlashClient: w profilu Fabric, Quilt lub vanilla z włączonym HUD.': 'The test scene works with the SlashClient mod: in a Fabric, Quilt or vanilla profile with the HUD on.',
+  'Scena testowa działa z modem SlashClient: w profilu z włączonym HUD, z loaderem i wersją gry, które mod obsługuje.': 'The test scene works with the SlashClient mod: in a profile with the HUD on, with a loader and game version the mod supports.',
   'Dwa przeloty sceny testowej, około 2 × 1,5 minuty: {0}, potem {1}. Gra zamknie się sama po każdym.':
     'Two flights through the test scene, about 2 × 1.5 minutes: {0}, then {1}. The game closes by itself after each.',
   'Porównanie Javy': 'Java comparison',

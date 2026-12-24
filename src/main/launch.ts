@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { APP_VERSION } from '../shared/version';
 import { createLogParser } from './gamelog';
+import { forgeModArgs } from './hud';
 import { installLoader, LOADER_NAMES } from './loaders';
 import { presetArgs } from './jvm';
 import { installVersion, libraryClasspath, type StageFn } from './install';
@@ -70,6 +71,8 @@ export interface LaunchOptions {
   world?: string;
   /** More JVM arguments from the launcher itself (e.g. -Dfabric.addMods for SlashClient HUD). */
   extraJvmArgs?: string[];
+  /** SlashClient HUD for NeoForge and Forge, which take a mod from outside mods/ their own way (forgeModArgs). */
+  extraMods?: string[];
   /** More environment variables for the game (e.g. PRIME offload for the dedicated GPU on Linux). */
   extraEnv?: Record<string, string>;
   /** Runs with the Java path right before the game starts (e.g. the Windows GPU preference for it). */
@@ -84,7 +87,7 @@ export interface LaunchOptions {
   niceness?: number;
 }
 
-export async function launch({ profile, account, onStage, onLog, server, world, extraJvmArgs = [], extraEnv, prepareJava, javaVendor = 'mojang', onNotice, onJava, niceness }: LaunchOptions): Promise<ChildProcess> {
+export async function launch({ profile, account, onStage, onLog, server, world, extraJvmArgs = [], extraMods = [], extraEnv, prepareJava, javaVendor = 'mojang', onNotice, onJava, niceness }: LaunchOptions): Promise<ChildProcess> {
   const gameVersion = await resolveVersionId(profile.versionId);
   const gameDir = profileGameDir(profile);
   await fs.mkdir(gameDir, { recursive: true });
@@ -102,7 +105,8 @@ export async function launch({ profile, account, onStage, onLog, server, world, 
   const java = choice.java;
   onJava?.(choice);
 
-  const classpath = [...libraryClasspath(version), clientJar].join(classpathSeparator);
+  const injected = forgeModArgs(extraMods, version.mainClass);
+  const classpath = [...libraryClasspath(version), clientJar, ...injected.classpath].join(classpathSeparator);
   // 1.20+ joins a server through Quick Play; older versions take --server/--port.
   const quickPlay = JSON.stringify(version.arguments?.game ?? []).includes('is_quick_play_multiplayer');
   const features: Features = {
@@ -159,6 +163,7 @@ export async function launch({ profile, account, onStage, onLog, server, world, 
     gameArgs.push('--server', host, '--port', String(port));
   }
 
+  gameArgs.push(...injected.gameArgs);
   if (sharesPacks(gameDir)) gameArgs.push('--resourcePackDir', path.join(sharedPacksRoot(), PACK_FOLDER));
 
   const args = [
