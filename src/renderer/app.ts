@@ -3677,7 +3677,7 @@ async function removeWithUndo(profileId: string, items: InstalledItem[], message
   const stayed = items.filter((i) => res.failed.some((f) => f.type === i.type && f.filename === i.filename));
   for (const i of items) if (!stayed.includes(i)) selectedItems.delete(itemKey(i));
   toast(stayed.length ? t('Usunięto: {0}. Nie udało się usunąć (plik jest w użyciu, zamknij grę): {1}', res.removed, stayed.map((i) => i.title).join(', ')) : message, stayed.length > 0, {
-    label: t('Cofnij'), icon: 'fa-trash-can',
+    label: t('Cofnij'), icon: 'fa-trash',
     run: () => guard(async () => {
       const back: { restored: number; skipped: string[] } = await api.unbinContent(profileId, res.id);
       if (back.skipped.length) toast(t('Nie przywrócono (jest już plik o tej nazwie): {0}', back.skipped.join(', ')), true);
@@ -3753,7 +3753,7 @@ async function removeItems(items: InstalledItem[]): Promise<boolean> {
       ...(items.some((i) => i.type === 'resourcepack') && packsShared(profileId) ? [t('To wspólna paczka: zniknie ze wszystkich profili ze wspólnym folderem paczek zasobów.')] : []),
       t('Pliki trafią do kosza systemowego. Zaraz po usunięciu możesz to cofnąć.'),
     ].join(' ');
-    if (!(await ask(question, t('Usuń'), { danger: true, okIcon: 'fa-trash-can', detail }))) return false;
+    if (!(await ask(question, t('Usuń'), { danger: true, okIcon: 'fa-trash', detail }))) return false;
   }
   const plan = planChange(nodes, 'remove', mods, choice);
   if (plan.disable.length) await guard(() => api.toggleContentMany(profileId, plan.disable.map((f) => ({ type: 'mod', filename: f })), false));
@@ -3780,7 +3780,7 @@ function installedCard(item: InstalledItem): HTMLElement {
     // the warning was cancelled: the switch goes back
     else if (!(await disableItems([item]))) toggle.checked = true;
   }));
-  const remove = el('button', { className: 'icon-btn danger', title: 'Usuń' }, el('i', { className: 'fa-regular fa-trash-can' }));
+  const remove = el('button', { className: 'icon-btn danger', title: 'Usuń' }, el('i', { className: 'fa-solid fa-trash' }));
   remove.addEventListener('click', () => removeItems([item]));
   const pick = document.createElement('input');
   pick.type = 'checkbox';
@@ -4588,8 +4588,8 @@ function drawWorlds(profileId: string, tab: string, list: unknown[], animate: bo
           el('div', { className: 'project-meta' }, el('span', { textContent: fmtDate(b.createdAt) }), el('span', { textContent: fmtSize(b.sizeBytes) }))),
         el('div', { className: 'project-actions' }, restore,
           iconButton('fa-regular fa-folder-open', 'Pokaż w folderze', () => api.revealFile(b.file)),
-          iconButton('fa-regular fa-trash-can', 'Usuń', async () => {
-            if (await ask(t('Usunąć kopię z {0}?', fmtDate(b.createdAt)), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' })) guard(() => api.deleteBackup(profileId, fileName(b.file))).then(renderWorlds);
+          iconButton('fa-solid fa-trash', 'Usuń', async () => {
+            if (await ask(t('Usunąć kopię z {0}?', fmtDate(b.createdAt)), t('Usuń'), { danger: true, okIcon: 'fa-trash' })) guard(() => api.deleteBackup(profileId, fileName(b.file))).then(renderWorlds);
           }, 'danger')));
     })));
     if (!backups.length) box.replaceChildren(el('p', { className: 'muted', textContent: 'Brak kopii. Utworzysz je przyciskiem „Kopia” przy świecie.' }));
@@ -4615,8 +4615,8 @@ function drawWorlds(profileId: string, tab: string, list: unknown[], animate: bo
           ...(avi ? [iconButton('fa-brands fa-discord', t('Zamień na WebM (Discord)'), () => mediaTools.convertClip(profileId, c))] : []),
           ...(webm || avi ? [iconButton('fa-solid fa-share-nodes', t('Udostępnij linkiem'), () => mediaTools.shareFile(profileId, 'clips', c.name), 'feature-media')] : []),
           iconButton('fa-regular fa-folder-open', t('Pokaż w folderze'), () => api.revealFile(c.file)),
-          iconButton('fa-regular fa-trash-can', t('Usuń'), async () => {
-            if (await ask(t('Usunąć ten klip?'), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' })) guard(() => api.deleteClip(profileId, c.name)).then(renderWorlds);
+          iconButton('fa-solid fa-trash', t('Usuń'), async () => {
+            if (await ask(t('Usunąć ten klip?'), t('Usuń'), { danger: true, okIcon: 'fa-trash' })) guard(() => api.deleteClip(profileId, c.name)).then(renderWorlds);
           }, 'danger')));
       // dragged out of the launcher as a file, e.g. into a Discord chat
       card.draggable = true;
@@ -4640,8 +4640,8 @@ function drawWorlds(profileId: string, tab: string, list: unknown[], animate: bo
         el('div', {}, el('span', { textContent: fmtDate(sh.createdAt) }),
           iconButton('fa-solid fa-share-nodes', t('Udostępnij linkiem'), () => mediaTools.shareFile(profileId, 'screenshots', sh.name), 'feature-media'),
           iconButton('fa-regular fa-folder-open', 'Pokaż w folderze', () => api.revealFile(sh.file)),
-          iconButton('fa-regular fa-trash-can', 'Usuń', async () => {
-            if (await ask(t('Usunąć ten zrzut ekranu?'), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' })) guard(() => api.deleteScreenshot(profileId, sh.name)).then(renderWorlds);
+          iconButton('fa-solid fa-trash', 'Usuń', async () => {
+            if (await ask(t('Usunąć ten zrzut ekranu?'), t('Usuń'), { danger: true, okIcon: 'fa-trash' })) guard(() => api.deleteScreenshot(profileId, sh.name)).then(renderWorlds);
           }, 'danger')));
     })));
     if (!shots.length) box.replaceChildren(el('p', { className: 'muted', textContent: 'Brak zrzutów. W grze zrobisz je klawiszem F2.' }));
@@ -5691,7 +5691,7 @@ $('#offline-skin-cancel').addEventListener('click', () => {
 });
 $('#offline-skin-remove').addEventListener('click', async () => {
   const accountId = skinAccountId;
-  if (!accountId || !(await ask(t('Usunąć skin dla graczy SlashClient?'), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' }))) return;
+  if (!accountId || !(await ask(t('Usunąć skin dla graczy SlashClient?'), t('Usuń'), { danger: true, okIcon: 'fa-trash' }))) return;
   busy($<HTMLButtonElement>('#offline-skin-remove'), async () => {
     try {
       await api.removeOfflineSkin(accountId);
@@ -5853,7 +5853,7 @@ document.querySelectorAll<HTMLButtonElement>('#lib-variant button').forEach((b) 
   }));
 $('#lib-remove').addEventListener('click', async () => {
   const p = presets.find((x) => x.id === chosenPreset);
-  if (!p || !(await ask(t('Usunąć „{0}” z biblioteki?', p.name), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' }))) return;
+  if (!p || !(await ask(t('Usunąć „{0}” z biblioteki?', p.name), t('Usuń'), { danger: true, okIcon: 'fa-trash' }))) return;
   await guard(() => api.removeSkinPreset(p.id));
   leavePreview();
   await loadLibrary();

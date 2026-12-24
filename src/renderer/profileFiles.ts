@@ -75,8 +75,8 @@ export function createProfileFiles(deps: ProfileFilesDeps) {
         toast(t('Przywrócono migawkę z {0}.', fmtDate(s.createdAt)));
         await deps.profileChanged(profileId);
       });
-      const remove = iconButton('fa-regular fa-trash-can', t('Usuń'), async () => {
-        if (await ask(t('Usunąć migawkę z {0}?', fmtDate(s.createdAt)), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' })) guard(() => api.deleteSnapshot(profileId, s.id)).then(() => renderSnapshots(profileId, list));
+      const remove = iconButton('fa-solid fa-trash', t('Usuń'), async () => {
+        if (await ask(t('Usunąć migawkę z {0}?', fmtDate(s.createdAt)), t('Usuń'), { danger: true, okIcon: 'fa-trash' })) guard(() => api.deleteSnapshot(profileId, s.id)).then(() => renderSnapshots(profileId, list));
       }, 'danger');
       const pack = s.profile.modpack ? `${s.profile.modpack.title} ${s.profile.modpack.versionNumber}` : t('Minecraft {0}', s.profile.versionId);
       return el('div', { className: 'version-row' },
@@ -120,8 +120,8 @@ export function createProfileFiles(deps: ProfileFilesDeps) {
           el('div', { className: 'version-meta' },
             el('span', { textContent: d.versionNumber ?? (d.folder ? t('folder') : d.filename) }),
             ...(d.sizeBytes ? [el('span', { textContent: fmtSize(d.sizeBytes) })] : [])))),
-      el('div', { className: 'actions' }, iconButton('fa-regular fa-trash-can', t('Usuń'), async () => {
-        if (!(await ask(t('Usunąć datapack {0} ze świata „{1}”?', d.title, world.name), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' }))) return;
+      el('div', { className: 'actions' }, iconButton('fa-solid fa-trash', t('Usuń'), async () => {
+        if (!(await ask(t('Usunąć datapack {0} ze świata „{1}”?', d.title, world.name), t('Usuń'), { danger: true, okIcon: 'fa-trash' }))) return;
         guard(() => api.removeDatapack(profileId, world.folder, d.filename)).then(() => renderDatapacks(profileId, world, panel));
       }, 'danger'))));
     panel.replaceChildren(

@@ -67,7 +67,7 @@ export function initProfileSharing(d: ShareDeps) {
     list.replaceChildren(...shares.map((s) => {
       const copyBtn = el('button', { type: 'button', className: 'icon-btn', title: t('Kopiuj kod') }, el('i', { className: 'fa-regular fa-copy' }));
       copyBtn.addEventListener('click', () => void copy(s.code));
-      const del = el('button', { type: 'button', className: 'icon-btn danger', title: t('Usuń kod') }, el('i', { className: 'fa-regular fa-trash-can' }));
+      const del = el('button', { type: 'button', className: 'icon-btn danger', title: t('Usuń kod') }, el('i', { className: 'fa-solid fa-trash' }));
       del.addEventListener('click', async () => {
         del.disabled = true;
         await guard(() => api.deleteShare(s.code));

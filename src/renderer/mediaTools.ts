@@ -519,9 +519,9 @@ export function createMediaTools(d: MediaToolDeps) {
           await navigator.clipboard.writeText(m.url);
           toast(t('Skopiowano link.'));
         });
-        const remove = el('button', { type: 'button', className: 'icon-btn danger', title: t('Usuń link') }, el('i', { className: 'fa-regular fa-trash-can' }));
+        const remove = el('button', { type: 'button', className: 'icon-btn danger', title: t('Usuń link') }, el('i', { className: 'fa-solid fa-trash' }));
         remove.addEventListener('click', async () => {
-          if (!(await ask(t('Usunąć ten link? Nikt już go nie otworzy.'), t('Usuń'), { danger: true, okIcon: 'fa-trash-can' }))) return;
+          if (!(await ask(t('Usunąć ten link? Nikt już go nie otworzy.'), t('Usuń'), { danger: true, okIcon: 'fa-trash' }))) return;
           await guard(() => api.deleteSharedMedia(m.id));
           void render();
         });

@@ -295,12 +295,12 @@ export function initCloudProfiles(d: CloudDeps) {
         $('#pack-source-modal').classList.add('hidden');
         d.openProfile(id);
       });
-      const del = el('button', { type: 'button', className: 'icon-btn danger', title: t('Usuń z konta') }, el('i', { className: 'fa-regular fa-trash-can' }));
+      const del = el('button', { type: 'button', className: 'icon-btn danger', title: t('Usuń z konta') }, el('i', { className: 'fa-solid fa-trash' }));
       del.addEventListener('click', async () => {
         const ok = await confirmDialog({
           title: t('Usunąć „{0}” z konta?', p.name || p.id),
           body: [el('p', { className: 'muted', textContent: t('Kopia zniknie z konta i przestanie się synchronizować. Profile na komputerach zostaną, jak są.') })],
-          ok: t('Usuń'), okIcon: 'fa-trash-can', danger: true,
+          ok: t('Usuń'), okIcon: 'fa-trash', danger: true,
         });
         if (!ok) return;
         await guard(() => api.cloudDelete(p.id));

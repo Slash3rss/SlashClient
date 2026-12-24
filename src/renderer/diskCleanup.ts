@@ -40,7 +40,7 @@ export function createDiskCleanup(root: HTMLElement, deps: DiskCleanupDeps) {
   const body = el('div', { className: 'disk-body' });
   const notice = el('div', { className: 'notice hidden', textContent: t('Gra jest uruchomiona: zamknij ją, żeby posprzątać.') });
   const total = el('span', { className: 'grow' });
-  const clean = el('button', { type: 'button', className: 'danger' }, icon('fa-trash-can'), ' ', t('Przenieś do kosza'));
+  const clean = el('button', { type: 'button', className: 'danger' }, icon('fa-trash'), ' ', t('Przenieś do kosza'));
   const footer = el('div', { className: 'row disk-footer hidden' }, total, clean);
 
   root.append(
@@ -126,7 +126,7 @@ export function createDiskCleanup(root: HTMLElement, deps: DiskCleanupDeps) {
         el('p', { className: 'muted', textContent: t('Wszystko trafi do kosza systemowego, więc możesz to jeszcze przywrócić. Wersje, biblioteki i Java pobiorą się znowu, jeśli kiedyś będą potrzebne.') }),
       ],
       ok: t('Przenieś do kosza'),
-      okIcon: 'fa-trash-can',
+      okIcon: 'fa-trash',
       danger: true,
     });
     if (!go) return;

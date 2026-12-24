@@ -104,7 +104,7 @@ export function pickOrphans(orphans: Orphan[]): Promise<ModNode[]> {
       const row = el('label', { className: 'orphan-row' }, box, el('span', {}, el('b', { textContent: o.node.name }), el('small', { textContent: why })));
       return { o, box, row };
     });
-    const remove = el('button', { type: 'button', className: 'danger' }, icon('fa-trash-can'), ' ', t('Usuń zaznaczone'));
+    const remove = el('button', { type: 'button', className: 'danger' }, icon('fa-trash'), ' ', t('Usuń zaznaczone'));
     const keep = el('button', { type: 'button' }, t('Zostaw'));
     const sync = () => { remove.disabled = !boxes.some((b) => b.box.checked); };
     boxes.forEach((b) => b.box.addEventListener('change', sync));
