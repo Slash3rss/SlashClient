@@ -18,6 +18,11 @@ public final class SlashTestsNeoForge {
 		// on Linux: NeoForge turns Java to IPv4 once a server list was pinged, and the networking of 1.21.10 and older
 		// started only after that opens no server for a test. Started here it knows both kinds of address
 		io.netty.channel.epoll.Epoll.isAvailable();
+		//#if MC < 1.21.5
+		//$ // the settings a test starts with are remembered before NeoForge adds the mods' keys: once more with them
+		//$ modBus.addListener(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent.class, e -> e.enqueueWork(() ->
+		//$ 	net.fabricmc.fabric.impl.client.gametest.context.ClientGameTestContextImpl.initGameOptions(net.minecraft.client.Minecraft.getInstance().options)));
+		//#endif
 		//#if MC >= 26.2
 		// what the library's own start does on Fabric: NeoForge makes the mods before the game's window
 		modBus.addListener(FMLClientSetupEvent.class, e -> ThreadingImpl.unsafeClientInstance = Minecraft.getInstance());

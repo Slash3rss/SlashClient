@@ -248,6 +248,15 @@ else if (gametests) tasks.register('gametestApi') {
 				}
 				list.text = list.text.replaceAll('net/minecraft/class_\\d+(\\$class_\\d+)*|(method|field)_\\d+') { all -> names[all[0]] ?: all[0] }
 			}
+			// and a few of its own fields stand for the game's
+			if (names) java.nio.file.Files.walk(fs.getPath('/net/fabricmc/fabric/mixin')).filter { it.toString().endsWith('.class') }.toList().each { path ->
+				def out = new org.objectweb.asm.ClassWriter(0)
+				new org.objectweb.asm.ClassReader(java.nio.file.Files.readAllBytes(path)).accept(new org.objectweb.asm.commons.ClassRemapper(out, new org.objectweb.asm.commons.Remapper() {
+					String mapFieldName(String owner, String name, String type) { names[name] ?: name }
+					String mapMethodName(String owner, String name, String type) { names[name] ?: name }
+				}), 0)
+				java.nio.file.Files.write(path, out.toByteArray())
+			}
 		}
 	}
 }
