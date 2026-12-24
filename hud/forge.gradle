@@ -108,7 +108,7 @@ if (srg) renamer.classes('forgeGametestJar', tasks.named('gametestJar', Jar)) {
 	libraries.from sourceSets.main.output, sourceSets.main.compileClasspath
 }
 else tasks.register('forgeGametestJar') { dependsOn 'gametestJar' }
-// the renaming runs on the game's own Java, instead of asking for a Java 8 besides
+// the renaming runs on the Java that runs Gradle, instead of asking for a Java 8 besides (the release on GitHub has only that one)
 if (srg) tasks.matching { it.name in ['forgeJar', 'forgeGametestJar'] }.configureEach {
-	javaLauncher = javaToolchains.launcherFor { it.languageVersion = JavaLanguageVersion.of(v.getProperty('java').toInteger()) }
+	javaLauncher = javaToolchains.launcherFor { it.languageVersion = JavaLanguageVersion.current() }
 }
