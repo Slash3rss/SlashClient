@@ -20,14 +20,27 @@ public final class ScreenEvents {
 
 	/** One window's events. */
 	public static final class Of {
-		final Event<Extract> beforeExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
-		final Event<Extract> afterExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
+		//#if MC >= 26.4
+		final Event<Extract> beforeExtract = new Event<>(all -> (s, g) -> all.forEach(l -> l.onExtract(s, g)));
+		final Event<Extract> afterExtract = new Event<>(all -> (s, g) -> all.forEach(l -> l.onExtract(s, g)));
+		//#else
+		//$ final Event<Extract> beforeExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
+		//$ final Event<Extract> afterExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
+		//#endif
 		final Event<Remove> remove = new Event<>(all -> s -> all.forEach(l -> l.onRemove(s)));
+		//#if MC >= 1.21.9
 		final Event<ScreenKeyboardEvents.AllowKeyPress> allowKeyPress = new Event<>(all -> (s, e) -> all.stream().allMatch(l -> l.allowKeyPress(s, e)));
 		final Event<ScreenMouseEvents.Allow> allowClick = new Event<>(all -> (s, e) -> all.stream().allMatch(l -> l.allow(s, e)));
 		final Event<ScreenMouseEvents.Allow> allowRelease = new Event<>(all -> (s, e) -> all.stream().allMatch(l -> l.allow(s, e)));
 		final Event<ScreenMouseEvents.Before> beforeClick = new Event<>(all -> (s, e) -> all.forEach(l -> l.before(s, e)));
 		final Event<ScreenMouseEvents.Before> beforeRelease = new Event<>(all -> (s, e) -> all.forEach(l -> l.before(s, e)));
+		//#else
+		//$ final Event<ScreenKeyboardEvents.AllowKeyPress> allowKeyPress = new Event<>(all -> (s, key, scancode, mods) -> all.stream().allMatch(l -> l.allowKeyPress(s, key, scancode, mods)));
+		//$ final Event<ScreenMouseEvents.Allow> allowClick = new Event<>(all -> (s, x, y, button) -> all.stream().allMatch(l -> l.allow(s, x, y, button)));
+		//$ final Event<ScreenMouseEvents.Allow> allowRelease = new Event<>(all -> (s, x, y, button) -> all.stream().allMatch(l -> l.allow(s, x, y, button)));
+		//$ final Event<ScreenMouseEvents.Before> beforeClick = new Event<>(all -> (s, x, y, button) -> all.forEach(l -> l.before(s, x, y, button)));
+		//$ final Event<ScreenMouseEvents.Before> beforeRelease = new Event<>(all -> (s, x, y, button) -> all.forEach(l -> l.before(s, x, y, button)));
+		//#endif
 		final Event<ScreenMouseEvents.AllowScroll> allowScroll = new Event<>(all -> (s, x, y, h, v) -> all.stream().allMatch(l -> l.allowScroll(s, x, y, h, v)));
 	}
 
@@ -59,7 +72,11 @@ public final class ScreenEvents {
 	}
 
 	public interface Extract {
-		void onExtract(Screen screen, GuiGraphicsExtractor g, int mouseX, int mouseY, float delta);
+		//#if MC >= 26.4
+		void onExtract(Screen screen, GuiGraphicsExtractor g);
+		//#else
+		//$ void onExtract(Screen screen, GuiGraphicsExtractor g, int mouseX, int mouseY, float delta);
+		//#endif
 	}
 
 	public interface Remove {

@@ -82,4 +82,12 @@ if (testApi) {
 			new File(destinationDir, 'slashclient-tests.txt').text = new groovy.json.JsonSlurper().parse(list).entrypoints['fabric-client-gametest'].join('\n')
 		}
 	}
+	// NeoForge's own loading picture is drawn before there is a game to test, which the library does not expect
+	tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+		doFirst {
+			def config = new File(gameDirectory.get().asFile, 'config/fml.toml')
+			config.parentFile.mkdirs()
+			config.text = 'earlyWindowControl = false\n'
+		}
+	}
 }

@@ -155,6 +155,11 @@ def regexes = v.stringPropertyNames().findAll { it.startsWith('regex.') }.sort()
 def loaderRegexes = [main: [:], gametest: [:]]
 if (neoforge) {
 	def ours = 'dev.slash3rss.slashclient.hud.neoforge.'
+	// names Fabric's events had before 26.1: the shared code asks for them there, so the stand-ins take them too
+	if (compareVersions(mc, '26.1') < 0) renames += [LevelRenderEvents: 'WorldRenderEvents', ClientTooltipComponentCallback: 'TooltipComponentCallback', PictureInPictureRendererRegistry: 'SpecialGuiElementRegistry',
+		extractHealthLevel: 'renderHealthLevel', extractFoodLevel: 'renderFoodLevel']
+	// NeoForge has HUD layers from the start, so only the versions that wrap the game's own methods use compat's registry
+	if (compareVersions(mc, '1.21.2') >= 0) replaces.remove('net.fabricmc.fabric.api.client.rendering.v1.hud.')
 	loaderRegexes.main = ['\\bnet\\.fabricmc\\.(?:[a-z0-9_]+\\.)+(?=[A-Z])': ours]
 	loaderRegexes.gametest = ['\\bnet\\.fabricmc\\.fabric\\.api\\.client\\.screen\\.v1\\.(?=[A-Z])': ours]
 }
@@ -186,6 +191,8 @@ processResources {
 		expand props
 	}
 	if (neoforge) exclude 'fabric.mod.json'
+	// NeoForge's file about a mod kept Forge's name before 1.20.5
+	if (neoforge && compareVersions(mc, '1.20.5') < 0) rename('neoforge.mods.toml', 'mods.toml')
 	// the licences travel with the mod: SlashClient's own and those of the parts it ships
 	from(['../LICENSE.md', '../THIRD-PARTY.md']) { into 'META-INF/licenses' }
 	from('../LICENSES') { into 'META-INF/licenses/LICENSES' }

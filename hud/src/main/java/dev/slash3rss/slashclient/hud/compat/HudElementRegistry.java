@@ -47,7 +47,7 @@
 //$ 		for (HudElement e : AFTER.getOrDefault(id, List.of())) e.render(g, delta);
 //$ 	}
 //$ }
-//#elif MC < 1.21.6
+//#elif MC < 1.21.6 && FABRIC
 //$ package dev.slash3rss.slashclient.hud.compat;
 //$
 //$ import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;

@@ -1,7 +1,9 @@
 package dev.slash3rss.slashclient.hud.neoforge;
 
 import net.minecraft.client.gui.screens.Screen;
+//#if MC >= 1.21.9
 import net.minecraft.client.input.MouseButtonEvent;
+//#endif
 
 public final class ScreenMouseEvents {
 	private ScreenMouseEvents() {}
@@ -27,11 +29,19 @@ public final class ScreenMouseEvents {
 	}
 
 	public interface Allow {
+		//#if MC >= 1.21.9
 		boolean allow(Screen screen, MouseButtonEvent e);
+		//#else
+		//$ boolean allow(Screen screen, double x, double y, int button);
+		//#endif
 	}
 
 	public interface Before {
+		//#if MC >= 1.21.9
 		void before(Screen screen, MouseButtonEvent e);
+		//#else
+		//$ void before(Screen screen, double x, double y, int button);
+		//#endif
 	}
 
 	public interface AllowScroll {

@@ -4,6 +4,8 @@
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
 		"BlockBreakMixin",
+		"LifecycleMixin",
+		"OldHudMixin",
 		"ScreenListsAccessor",
 		"ScreenMixin",
 		"SendMessageMixin",

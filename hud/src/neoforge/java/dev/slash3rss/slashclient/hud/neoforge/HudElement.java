@@ -1,8 +1,16 @@
 package dev.slash3rss.slashclient.hud.neoforge;
 
-import net.minecraft.client.DeltaTracker;
+//#if MC >= 1.21.2
+//#if MC < 26.4
+//$ import net.minecraft.client.DeltaTracker;
+//#endif
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public interface HudElement {
-	void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta);
+	//#if MC >= 26.4
+	void extractRenderState(GuiGraphicsExtractor g);
+	//#else
+	//$ void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta);
+	//#endif
 }
+//#endif

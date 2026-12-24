@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //#endif
 abstract class HeartsMixin {
 	/** The number of heart rows (the third Mth.ceil of the method): one when compact. */
-	//#if NEOFORGE
+	//#if NEOFORGE && MC >= 1.20.5
 	// NeoForge draws the health, the armour, the food and the air as layers of their own
 	//$ @ModifyExpressionValue(method = "extractHealthLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;ceil(F)I", ordinal = 2))
 	//#else
@@ -33,7 +33,7 @@ abstract class HeartsMixin {
 	}
 
 	/** After the game's bars: what the food held would give, on the food bar (FoodPreview). */
-	//#if NEOFORGE
+	//#if NEOFORGE && MC >= 1.20.5
 	// the food comes after the health there
 	//$ @Inject(method = "extractFoodLevel", at = @At("TAIL"))
 	//#else
