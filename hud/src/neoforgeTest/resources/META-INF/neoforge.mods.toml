@@ -1,0 +1,14 @@
+modLoader = "javafml"
+loaderVersion = "*"
+license = "GPL-3.0-only"
+
+[[mods]]
+modId = "slashclient_hud_test"
+version = "1.0.0"
+displayName = "SlashClient tests"
+
+[[mixins]]
+config = "fabric-client-gametest-api-v1.mixins.json"
+
+[[mixins]]
+config = "slashclient-tests.mixins.json"

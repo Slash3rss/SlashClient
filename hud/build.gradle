@@ -161,13 +161,15 @@ if (neoforge) {
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 
 // done while configuring, so Loom and the IDE see plain Java folders
-['main', 'gametest', 'neoforge'].each { set ->
+['main', 'gametest', 'neoforge', 'neoforgeTest'].each { set ->
 	def from = file("src/${set}/java")
 	def to = new File(generated, "${set}/java")
 	project.delete(to)
-	if (!from.exists() || set == 'neoforge' && !neoforge) return
+	if (!from.exists() || set.startsWith('neoforge') && !neoforge) return
 	from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
 		def rel = from.toPath().relativize(f.toPath()).toString()
+		// a stand-in whose name in Fabric API was another one before is that one there (KeyMappingHelper, KeyBindingHelper)
+		if (set == 'neoforge') renames.each { a, b -> if (f.name == "${a}.java") rel = rel.replace("${a}.java", "${b}.java") }
 		def target = new File(to, rel)
 		target.parentFile.mkdirs()
 		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, loader, renames, replaces, regexes + (loaderRegexes[set] ?: [:]), "src/${set}/java/${rel}") : f.text
@@ -213,10 +215,17 @@ if (gametests && !neoforge) fabricApi {
 	}
 }
 afterEvaluate {
-	if (sourceSets.findByName('gametest')) sourceSets.gametest.java.srcDirs = [new File(generated, 'gametest/java')]
+	if (sourceSets.findByName('gametest')) sourceSets.gametest.java.srcDirs = neoforge ? [new File(generated, 'gametest/java'), new File(generated, 'neoforgeTest/java')] : [new File(generated, 'gametest/java')]
 }
 
 if (neoforge) apply from: 'neoforge.gradle'
+// the client gametest library's own jar for the NeoForge tests (neoforge.gradle runs this)
+else if (gametests) tasks.register('gametestApi') {
+	doLast {
+		def jar = sourceSets.gametest.compileClasspath.files.find { it.name.startsWith('fabric-client-gametest-api-v1') }
+		java.nio.file.Files.copy(jar.toPath(), file(project.property('to')).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+	}
+}
 // the settings of a run by its name, written the same way for both loaders
 def gameRuns = { String name, Closure settings ->
 	if (neoforge) neoForge.runs.matching { it.name == name }.configureEach { run ->
