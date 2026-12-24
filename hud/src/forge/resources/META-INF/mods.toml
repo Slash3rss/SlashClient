@@ -18,7 +18,7 @@ displayTest = "IGNORE_ALL_VERSION"
 [[dependencies.slashclient_hud]]
 modId = "forge"
 mandatory = true
-versionRange = "[${forge_loader},)"
+versionRange = "[${forge_min},)"
 ordering = "NONE"
 side = "CLIENT"
 

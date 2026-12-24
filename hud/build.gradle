@@ -195,7 +195,9 @@ processResources {
 	def mixinJava = !forge ? javaLevel : Math.min(javaLevel, compareVersions(minecraft_version, '1.21') < 0 ? 18 : 21)
 	def props = [version: project.version, minecraft: minecraft_version, range: v.getProperty('range'), java: mixinJava,
 		neoforge: v.getProperty('neoforge_version') ?: '', neoforge_range: v.getProperty('neoforge_range') ?: '',
-		forge_loader: (v.getProperty('forge_version') ?: '').tokenize('.')[0] ?: '', forge_range: v.getProperty('forge_range') ?: '']
+		forge_loader: (v.getProperty('forge_version') ?: '').tokenize('.')[0] ?: '',
+		// the oldest Forge it runs on, where that is not the first one for the game version
+		forge_min: v.getProperty('forge_min') ?: (v.getProperty('forge_version') ?: '').tokenize('.')[0] ?: '', forge_range: v.getProperty('forge_range') ?: '']
 	inputs.properties props
 	filesMatching(["fabric.mod.json", "*.mixins.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml"]) {
 		expand props
