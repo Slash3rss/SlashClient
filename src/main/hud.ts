@@ -25,20 +25,9 @@ export async function hudVersions(dir: string): Promise<HudVersions> {
     const m = /^slashclient-hud-(?:(neoforge|forge)-)?(\d.*)\.jar$/.exec(f);
     if (m) found[(m[1] ?? 'fabric') as 'fabric' | 'neoforge' | 'forge'].push(m[2]);
   }
-  return found;
-}
-
-/** The oldest NeoForge and Forge the bundled jars start on, read from the jars, for the profile form to say. */
-export async function oldestLoaders(dir: string, versions: HudVersions): Promise<NonNullable<HudVersions['oldest']>> {
-  const oldest: NonNullable<HudVersions['oldest']> = { neoforge: {}, forge: {} };
-  for (const loader of ['neoforge', 'forge'] as const) {
-    for (const v of versions[loader]) {
-      const jar = await fs.readFile(path.join(dir, `slashclient-hud-${loader}-${v}.jar`)).catch(() => Buffer.alloc(0));
-      const min = /^\s*\[\s*([^,\])\s]+)/.exec(readModMeta(jar, '')?.depends.find((d) => d.id === loader)?.ranges[0] ?? '')?.[1];
-      if (min) oldest[loader][v] = min;
-    }
-  }
-  return oldest;
+  // written by build.mjs; without it only the start itself notices an old loader (fitsForge)
+  const oldest = await fs.readFile(path.join(dir, 'loaders.json'), 'utf8').then(JSON.parse).catch(() => undefined);
+  return oldest ? { ...found, oldest } : found;
 }
 
 export interface HudOptions { enabled: boolean; loader: string; loaderVersion?: string; gameVersion: string }

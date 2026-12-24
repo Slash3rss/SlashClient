@@ -4,8 +4,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, oldestLoaders, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
+import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
 import { decodeHud, encodeHud, exportHud, importHud } from '../src/main/hudShare';
+// @ts-expect-error build.mjs's own helper, plain JavaScript without types
+import { oldestLoaders } from '../scripts/hud-loaders.mjs';
 import { hudRuns, hudVersionsFor, newerLoaderNeeded, NO_HUD } from '../src/shared/hudLoaders';
 import { setLang } from '../src/shared/i18n';
 
@@ -191,8 +193,8 @@ describe('SlashClient HUD on NeoForge and Forge', () => {
     };
     await jar('slashclient-hud-neoforge-1.21.9.jar', 'META-INF/neoforge.mods.toml', 'neoforge', '[21.9.16-beta,21.11)');
     await jar('slashclient-hud-forge-1.20.1.jar', 'META-INF/mods.toml', 'forge', '[47.1.0,)');
+    await fs.writeFile(path.join(bundle, 'loaders.json'), JSON.stringify(oldestLoaders(bundle)));
     const all = await hudVersions(bundle);
-    all.oldest = await oldestLoaders(bundle, all);
     assert.deepEqual(all.oldest, { neoforge: { '1.21.9': '21.9.16-beta' }, forge: { '1.20.1': '47.1.0' } });
     assert.equal(newerLoaderNeeded('neoforge', '1.21.9', '21.9.15-beta', all), '21.9.16-beta');
     for (const v of ['21.9.16-beta', '21.9.16', '21.9.17-beta', '']) assert.equal(newerLoaderNeeded('neoforge', '1.21.9', v, all), undefined, v);

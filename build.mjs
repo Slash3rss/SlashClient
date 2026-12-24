@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { oldestLoaders } from './scripts/hud-loaders.mjs';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const common = { bundle: true, sourcemap: true, logLevel: 'info', target: 'es2023', define: { __APP_VERSION__: JSON.stringify(version) } };
@@ -46,6 +47,7 @@ mkdirSync('dist/hud', { recursive: true });
 const hudBundle = 'hud/build/bundle';
 if (existsSync(hudBundle)) {
   for (const f of readdirSync(hudBundle)) if (/^slashclient-hud-.+\.jar$/.test(f)) cpSync(`${hudBundle}/${f}`, `dist/hud/${f}`);
+  writeFileSync('dist/hud/loaders.json', JSON.stringify(oldestLoaders('dist/hud')));
 } else console.warn('hud/build/bundle is missing: the launcher is built without the SlashClient mod (hud/build-all.sh)');
 
 // Fonts and icons are bundled locally so the launcher looks right offline too.
