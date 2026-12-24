@@ -40,7 +40,11 @@ public final class FabricLoader {
 
 	/** The mods, without Forge itself. */
 	public List<ModContainer> getAllMods() {
-		return ModList.get().getMods().stream().filter(m -> !m.getModId().equals("forge")).map(m -> new ModContainer(new ModMetadata(m.getModId()))).toList();
+		//#if MC >= 26.1
+		return ModList.getMods().stream().filter(m -> !m.getModId().equals("forge")).map(m -> new ModContainer(new ModMetadata(m.getModId()))).toList();
+		//#else
+		//$ return ModList.get().getMods().stream().filter(m -> !m.getModId().equals("forge")).map(m -> new ModContainer(new ModMetadata(m.getModId()))).toList();
+		//#endif
 	}
 
 	public record ModMetadata(String getId) {}

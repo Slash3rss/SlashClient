@@ -105,8 +105,18 @@ public final class ClientGameTestContext {
 		Path file = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve("%04d_%s.png".formatted(pictures++, name));
 		boolean[] done = new boolean[1];
 		runOnClient(mc -> {
-			//#if MC >= 1.21
-			mc.gameRenderer.render(net.minecraft.client.DeltaTracker.ONE, true);
+			//#if MC >= 26.2
+			mc.gameRenderer.update(net.minecraft.client.DeltaTracker.ONE);
+			//#elif MC >= 26.1
+			//$ mc.gameRenderer.update(net.minecraft.client.DeltaTracker.ONE, true);
+			//#endif
+			//#if MC >= 26.1
+			mc.gameRenderer.extract(net.minecraft.client.DeltaTracker.ONE, true);
+			//#endif
+			//#if MC >= 26.3
+			mc.gameRenderer.render();
+			//#elif MC >= 1.21
+			//$ mc.gameRenderer.render(net.minecraft.client.DeltaTracker.ONE, true);
 			//#else
 			//$ mc.gameRenderer.render(1f, Util.getNanos(), true);
 			//#endif
@@ -121,13 +131,13 @@ public final class ClientGameTestContext {
 				}
 			};
 			//#if MC >= 1.21.6
-			Screenshot.takeScreenshot(mc.getMainRenderTarget(), 1, save);
+			Screenshot.takeScreenshot(dev.slash3rss.slashclient.hud.Compat.mainTarget(mc), 1, save);
 			//#elif MC >= 1.21.5
-			//$ Screenshot.takeScreenshot(mc.getMainRenderTarget(), save);
+			//$ Screenshot.takeScreenshot(dev.slash3rss.slashclient.hud.Compat.mainTarget(mc), save);
 			//#elif MC >= 1.21.2
-			//$ save.accept(Screenshot.takeScreenshot(mc.getMainRenderTarget()));
+			//$ save.accept(Screenshot.takeScreenshot(dev.slash3rss.slashclient.hud.Compat.mainTarget(mc)));
 			//#else
-			//$ Screenshot.takeScreenshot(mc.getMainRenderTarget(), 1, save);
+			//$ Screenshot.takeScreenshot(dev.slash3rss.slashclient.hud.Compat.mainTarget(mc), 1, save);
 			//#endif
 		});
 		for (int i = 0; i < 100 && !done[0]; i++) waitTick();

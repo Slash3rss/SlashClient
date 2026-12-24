@@ -20,8 +20,13 @@ public final class ScreenEvents {
 
 	/** One window's events. */
 	public static final class Of {
-		final Event<Extract> beforeExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
-		final Event<Extract> afterExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
+		//#if MC >= 26.4
+		final Event<Extract> beforeExtract = new Event<>(all -> (s, g) -> all.forEach(l -> l.onExtract(s, g)));
+		final Event<Extract> afterExtract = new Event<>(all -> (s, g) -> all.forEach(l -> l.onExtract(s, g)));
+		//#else
+		//$ final Event<Extract> beforeExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
+		//$ final Event<Extract> afterExtract = new Event<>(all -> (s, g, mx, my, delta) -> all.forEach(l -> l.onExtract(s, g, mx, my, delta)));
+		//#endif
 		final Event<Remove> remove = new Event<>(all -> s -> all.forEach(l -> l.onRemove(s)));
 		//#if MC >= 1.21.9
 		final Event<ScreenKeyboardEvents.AllowKeyPress> allowKeyPress = new Event<>(all -> (s, e) -> all.stream().allMatch(l -> l.allowKeyPress(s, e)));
@@ -67,7 +72,11 @@ public final class ScreenEvents {
 	}
 
 	public interface Extract {
-		void onExtract(Screen screen, GuiGraphicsExtractor g, int mouseX, int mouseY, float delta);
+		//#if MC >= 26.4
+		void onExtract(Screen screen, GuiGraphicsExtractor g);
+		//#else
+		//$ void onExtract(Screen screen, GuiGraphicsExtractor g, int mouseX, int mouseY, float delta);
+		//#endif
 	}
 
 	public interface Remove {

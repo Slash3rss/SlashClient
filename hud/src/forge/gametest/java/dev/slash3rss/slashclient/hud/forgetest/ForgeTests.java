@@ -27,7 +27,12 @@ public final class ForgeTests {
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			if (thread == null) {
 				// the game is up: its first screen, nothing loading over it
-				if (Compat.screen(mc) == null || mc.getOverlay() != null) return;
+				if (Compat.screen(mc) == null) return;
+				//#if MC >= 26.2
+				if (mc.gui.overlay() != null) return;
+				//#else
+				//$ if (mc.getOverlay() != null) return;
+				//#endif
 				thread = new Thread(ForgeTests::run, "SlashClient tests");
 				thread.setDaemon(true);
 				thread.start();

@@ -5,6 +5,10 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 public interface HudElement {
-	void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta);
+	//#if MC >= 26.4
+	void extractRenderState(GuiGraphicsExtractor g);
+	//#else
+	//$ void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta);
+	//#endif
 }
 //#endif

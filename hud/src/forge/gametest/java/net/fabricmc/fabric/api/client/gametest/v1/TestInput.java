@@ -53,7 +53,14 @@ public final class TestInput {
 		// SDL's window: its events end in these methods, and a key's number is its place on the keyboard
 		long w = window(mc);
 		if (key.getType() == InputConstants.Type.MOUSE) mc.mouseHandler.onButton(w, new net.minecraft.client.input.MouseButtonInfo(key.getValue(), 0), action);
-		else mc.keyboardHandler.keyPress(w, action, new net.minecraft.client.input.KeyEvent(key.getValue(), org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(key.getValue(), (short) 0, false), 0));
+		else {
+			int code = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(key.getValue(), (short) 0, false);
+			//#if MC >= 26.4
+			mc.keyboardHandler.keyPress(w, action, new net.minecraft.client.input.KeyEvent(key.getValue(), code, 0, false));
+			//#else
+			//$ mc.keyboardHandler.keyPress(w, action, new net.minecraft.client.input.KeyEvent(key.getValue(), code, 0));
+			//#endif
+		}
 		//#else
 		//$ long w = window(mc);
 		//$ if (key.getType() == InputConstants.Type.MOUSE) {
@@ -221,12 +228,29 @@ public final class TestInput {
 	}
 
 	public void moveCursor(double dx, double dy) {
-		context.runOnClient(mc -> cursor(mc, mc.mouseHandler.xpos() + dx, mc.mouseHandler.ypos() + dy));
+		context.runOnClient(mc -> cursor(mc, pointerX(mc) + dx, pointerY(mc) + dy));
+	}
+
+	/** Where the pointer is on the window (26.4 tells it only in the menus' scaled pixels). */
+	private static double pointerX(Minecraft mc) {
+		//#if MC >= 26.4
+		return mc.mouseHandler.getScaledXPos(mc.getWindow()) * mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+		//#else
+		//$ return mc.mouseHandler.xpos();
+		//#endif
+	}
+
+	private static double pointerY(Minecraft mc) {
+		//#if MC >= 26.4
+		return mc.mouseHandler.getScaledYPos(mc.getWindow()) * mc.getWindow().getScreenHeight() / mc.getWindow().getGuiScaledHeight();
+		//#else
+		//$ return mc.mouseHandler.ypos();
+		//#endif
 	}
 
 	private static void cursor(Minecraft mc, double x, double y) {
 		//#if MC >= 26.3
-		mc.mouseHandler.onMove(window(mc), x, y, x - mc.mouseHandler.xpos(), y - mc.mouseHandler.ypos());
+		mc.mouseHandler.onMove(window(mc), x, y, x - pointerX(mc), y - pointerY(mc));
 		//#else
 		//$ long w = window(mc);
 		//$ var game = org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(w, null);

@@ -29,7 +29,11 @@ public final class FabricLoader {
 	}
 
 	public boolean isModLoaded(String id) {
-		return net.minecraftforge.fml.ModList.get().isLoaded(id);
+		//#if MC >= 26.1
+		return net.minecraftforge.fml.ModList.isLoaded(id);
+		//#else
+		//$ return net.minecraftforge.fml.ModList.get().isLoaded(id);
+		//#endif
 	}
 
 	public <T> List<EntrypointContainer<T>> getEntrypointContainers(String key, Class<T> type) {

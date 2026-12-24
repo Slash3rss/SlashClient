@@ -16,7 +16,7 @@ abstract class TabListMixin {
 	//#if MC >= 26.4
 	@WrapMethod(method = "extractRenderState")
 	private void slashclient$tabList(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.PLAYER_LIST, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.PLAYER_LIST, g, null, gg -> original.call(gg));
 	}
 	//#endif
 }

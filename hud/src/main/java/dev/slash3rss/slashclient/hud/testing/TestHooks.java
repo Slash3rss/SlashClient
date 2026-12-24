@@ -505,11 +505,13 @@ public final class TestHooks {
 		NametagPing.anyWorld = anyWorld;
 		var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
 		try {
-			// setLatency, found by its shape: the game's names differ on Forge up to 1.20.4
-			var set = java.util.Arrays.stream(net.minecraft.client.multiplayer.PlayerInfo.class.getDeclaredMethods())
-				.filter(m -> m.getReturnType() == void.class && java.util.Arrays.equals(m.getParameterTypes(), new Class<?>[] {int.class})).findFirst().orElseThrow();
-			set.setAccessible(true);
-			set.invoke(info, ms);
+			// setLatency, found by its shape (the game's names differ on Forge up to 1.20.4) and by what it changes
+			for (var set : net.minecraft.client.multiplayer.PlayerInfo.class.getDeclaredMethods()) {
+				if (info.getLatency() == ms) break;
+				if (set.getReturnType() != void.class || !java.util.Arrays.equals(set.getParameterTypes(), new Class<?>[] {int.class})) continue;
+				set.setAccessible(true);
+				set.invoke(info, ms);
+			}
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
 		}

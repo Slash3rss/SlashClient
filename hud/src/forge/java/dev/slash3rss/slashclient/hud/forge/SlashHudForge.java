@@ -53,10 +53,16 @@ public final class SlashHudForge {
 	//$ private static IEventBus mods;
 	//#endif
 
-	public SlashHudForge() {
-		//#if MC >= 1.21.6
-		mods = FMLJavaModLoadingContext.get().getModBusGroup();
-		//#else
+	//#if MC >= 26.4
+	public SlashHudForge(FMLJavaModLoadingContext context) {
+		mods = context.getModBusGroup();
+	//#else
+	//$ public SlashHudForge() {
+	//#endif
+		//#if MC >= 1.21.6 && MC < 26.4
+		//$ mods = FMLJavaModLoadingContext.get().getModBusGroup();
+		//#endif
+		//#if MC < 1.21.6
 		//$ mods = FMLJavaModLoadingContext.get().getModEventBus();
 		//#endif
 		new SlashHud().onInitializeClient();
@@ -144,9 +150,17 @@ public final class SlashHudForge {
 		});
 		on(ScreenEvent.Closing.class, e -> ScreenEvents.of(e.getScreen()).remove.invoker().onRemove(e.getScreen()));
 		on(ScreenEvent.Render.Pre.class, e ->
-			ScreenEvents.of(e.getScreen()).beforeExtract.invoker().onExtract(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY(), e.getPartialTick()));
+			//#if MC >= 26.4
+			ScreenEvents.of(e.getScreen()).beforeExtract.invoker().onExtract(e.getScreen(), e.getGuiGraphics()));
+			//#else
+			//$ ScreenEvents.of(e.getScreen()).beforeExtract.invoker().onExtract(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY(), e.getPartialTick()));
+			//#endif
 		on(ScreenEvent.Render.Post.class, e ->
-			ScreenEvents.of(e.getScreen()).afterExtract.invoker().onExtract(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY(), e.getPartialTick()));
+			//#if MC >= 26.4
+			ScreenEvents.of(e.getScreen()).afterExtract.invoker().onExtract(e.getScreen(), e.getGuiGraphics()));
+			//#else
+			//$ ScreenEvents.of(e.getScreen()).afterExtract.invoker().onExtract(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY(), e.getPartialTick()));
+			//#endif
 		//#if MC >= 1.21.9
 		allow(ScreenEvent.KeyPressed.Pre.class, e -> ScreenEvents.of(e.getScreen()).allowKeyPress.invoker().allowKeyPress(e.getScreen(), e.getInfo()));
 		allow(ScreenEvent.MouseButtonPressed.Pre.class, e -> {

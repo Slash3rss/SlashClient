@@ -103,6 +103,8 @@ public final class TestWorldBuilder {
 	public interface Connection extends AutoCloseable {
 		net.fabricmc.fabric.api.client.gametest.v1.context.TestClientWorldContext getClientWorld();
 
+		void waitForChunksRender();
+
 		@Override
 		void close();
 	}

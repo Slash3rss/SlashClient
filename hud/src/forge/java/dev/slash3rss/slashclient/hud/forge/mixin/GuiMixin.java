@@ -31,37 +31,37 @@ abstract class GuiMixin {
 	//#if MC >= 26.4
 	@WrapMethod(method = "extractBossOverlay")
 	private void slashclient$bossBar(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.BOSS_BAR, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.BOSS_BAR, g, null, gg -> original.call(gg));
 	}
 
 	@WrapMethod(method = "extractCrosshair")
 	private void slashclient$crosshair(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.CROSSHAIR, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.CROSSHAIR, g, null, gg -> original.call(gg));
 	}
 
 	@WrapMethod(method = "extractEffects")
 	private void slashclient$effects(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.MOB_EFFECTS, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.MOB_EFFECTS, g, null, gg -> original.call(gg));
 	}
 
 	@WrapMethod(method = "extractScoreboardSidebar")
 	private void slashclient$scoreboard(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.SCOREBOARD, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.SCOREBOARD, g, null, gg -> original.call(gg));
 	}
 
 	@WrapMethod(method = "extractTitle")
 	private void slashclient$title(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.TITLE_AND_SUBTITLE, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.TITLE_AND_SUBTITLE, g, null, gg -> original.call(gg));
 	}
 
 	@WrapMethod(method = "extractChat")
 	private void slashclient$chat(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.CHAT, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.CHAT, g, null, gg -> original.call(gg));
 	}
 
 	@WrapMethod(method = "extractOverlayMessage")
 	private void slashclient$actionBar(GuiGraphicsExtractor g, Operation<Void> original) {
-		HudElementRegistry.render(VanillaHudElements.OVERLAY_MESSAGE, g, null, (gg, d) -> original.call(gg));
+		HudElementRegistry.render(VanillaHudElements.OVERLAY_MESSAGE, g, null, gg -> original.call(gg));
 	}
 	//#elif MC >= 1.21.2
 	//$ @WrapMethod(method = "/^(extract|render)Crosshair$/")
