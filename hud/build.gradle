@@ -165,7 +165,10 @@ if (!fabric) {
 	loaderRegexes.main = ['\\bnet\\.fabricmc\\.(?:[a-z0-9_]+\\.)+(?=[A-Z])': ours]
 	// a stand-in keeps its newest name where Fabric's older API called it otherwise
 	if (forge) loaderRegexes.main += ['\\bTooltipComponentCallback\\b': 'ClientTooltipComponentCallback', '\\bKeyBindingHelper\\b': 'KeyMappingHelper',
+		'\\bSpecialGuiElementRegistry\\b': 'PictureInPictureRendererRegistry',
 		'\\bLivingEntityFeatureRendererRegistrationCallback\\b': 'LivingEntityRenderLayerRegistrationCallback']
+	// Fabric's HUD layers of 1.21.2 to 1.21.5 (compat) have a stand-in of their own on Forge
+	if (forge && compareVersions(mc, '1.21.2') >= 0) loaderRegexes.main += ['\\bslashclient\\.hud\\.compat\\.(?=HudElementRegistry|VanillaHudElements)': 'slashclient.hud.forge.']
 	loaderRegexes.gametest = ['\\bnet\\.fabricmc\\.fabric\\.api\\.client\\.screen\\.v1\\.(?=[A-Z])': ours]
 }
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
@@ -343,10 +346,11 @@ if (obfuscated && fabric) tasks.named('remapJar').configure {
 
 // every target version gets a copy named after it, for the launcher (dist/hud/slashclient-hud-<target>.jar)
 tasks.register('bundle', Copy) {
-	def jarTask = forge ? 'forgeJar' : obfuscated && fabric ? 'remapJar' : 'jar'
+	def jarTask = forge ? (plugins.hasPlugin('net.minecraftforge.renamer') ? 'forgeJar' : 'jarJar') : obfuscated && fabric ? 'remapJar' : 'jar'
 	dependsOn tasks.named(jarTask)
 	def jarFile = tasks.named(jarTask).flatMap { it.archiveFile }
-	def targets = v.getProperty('targets').split(',')*.trim()
+	// (Forge's own version is made for one game version, so its jar is for that one only)
+	def targets = forge ? [v.getProperty('minecraft_version')] : v.getProperty('targets').split(',')*.trim()
 	into rootProject.file('build/bundle')
 	targets.each { target ->
 		from(jarFile) { rename { fabric ? "slashclient-hud-${target}.jar" : "slashclient-hud-${loader}-${target}.jar" } }

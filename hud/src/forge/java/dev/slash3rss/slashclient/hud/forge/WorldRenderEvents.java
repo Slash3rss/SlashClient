@@ -1,6 +1,6 @@
 package dev.slash3rss.slashclient.hud.forge;
 
-//#if MC < 1.21.9
+//#if MC < 26.1
 //$ import com.mojang.blaze3d.vertex.PoseStack;
 //$ import net.minecraft.client.renderer.MultiBufferSource;
 //$
@@ -15,6 +15,10 @@ package dev.slash3rss.slashclient.hud.forge;
 //$ 		void draw(Context context);
 //$ 	}
 //$
+//#if MC >= 1.21.9
+//$ 	public record Context(PoseStack matrices, MultiBufferSource consumers) {}
+//#else
 //$ 	public record Context(PoseStack matrixStack, MultiBufferSource consumers) {}
+//#endif
 //$ }
 //#endif

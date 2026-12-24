@@ -947,12 +947,12 @@ public final class TestHooks {
 		for (int pass = 0; pass < 2; pass++) {
 			SlashHud.config.enchantColors = pass == 0;
 			for (Object[] c : cases) {
+				//#if MC >= 1.21
 				@SuppressWarnings("unchecked")
 				var key = (net.minecraft.resources.ResourceKey<net.minecraft.world.item.enchantment.Enchantment>) c[0];
-				//#if MC >= 1.21
 				var color = net.minecraft.world.item.enchantment.Enchantment.getFullname(reg.getOrThrow(key), (int) c[1]).getStyle().getColor();
 				//#else
-				//$ var color = reg.getOrThrow(key).value().getFullname((int) c[1]).getStyle().getColor();
+				//$ var color = ((net.minecraft.world.item.enchantment.Enchantment) c[0]).getFullname((int) c[1]).getStyle().getColor();
 				//#endif
 				out.append(color == null ? "none" : String.format("%06x", color.getValue())).append(' ');
 			}
@@ -2389,8 +2389,10 @@ public final class TestHooks {
 
 	/** Where the player's cape texture comes from now. */
 	public static String capeTexture() {
-		//#if MC >= 1.20.2
+		//#if MC >= 1.21.9
 		var cape = net.minecraft.client.Minecraft.getInstance().player.getSkin().cape();
+		//#elif MC >= 1.20.2
+		//$ var cape = net.minecraft.client.Minecraft.getInstance().player.getSkin().capeTexture();
 		//#else
 		//$ var cape = net.minecraft.client.Minecraft.getInstance().player.getCloakTextureLocation();
 		//#endif

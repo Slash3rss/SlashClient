@@ -5,19 +5,36 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+//#if MC >= 26.2
+import net.minecraft.world.entity.EntityTypes;
+//#endif
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent;
-import net.minecraftforge.client.event.ModelEvent;
+//#if MC < 1.21.4
+//$ import net.minecraftforge.client.event.ModelEvent;
+//#endif
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+//#if MC >= 1.21.6
+import net.minecraftforge.client.event.RegisterPictureInPictureRendererEvent;
+//#endif
 import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.common.MinecraftForge;
+//#if MC < 1.21.6
+//$ import net.minecraftforge.common.MinecraftForge;
+//#endif
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.IEventBus;
+//#if MC >= 1.21.6
+import net.minecraftforge.eventbus.api.bus.BusGroup;
+import net.minecraftforge.eventbus.api.bus.CancellableEventBus;
+import net.minecraftforge.eventbus.api.bus.EventBus;
+//#else
+//$ import net.minecraftforge.eventbus.api.EventPriority;
+//$ import net.minecraftforge.eventbus.api.IEventBus;
+//#endif
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
@@ -30,15 +47,26 @@ public final class SlashHudForge {
 	/** Forge allows no "-" in a mod's id; the textures and texts stay under Fabric's "slashclient-hud". */
 	public static final String ID = "slashclient_hud";
 
-	private static IEventBus mods;
+	//#if MC >= 1.21.6
+	private static BusGroup mods;
+	//#else
+	//$ private static IEventBus mods;
+	//#endif
 
 	public SlashHudForge() {
-		mods = FMLJavaModLoadingContext.get().getModEventBus();
+		//#if MC >= 1.21.6
+		mods = FMLJavaModLoadingContext.get().getModBusGroup();
+		//#else
+		//$ mods = FMLJavaModLoadingContext.get().getModEventBus();
+		//#endif
 		new SlashHud().onInitializeClient();
 
 		onLoading(RegisterKeyMappingsEvent.class, KeyMappingHelper::register);
 		//#if MC < 1.21.4
 		//$ onLoading(ModelEvent.RegisterAdditional.class, ModelLoadingPlugin::register);
+		//#endif
+		//#if MC >= 1.21.6
+		on(RegisterPictureInPictureRendererEvent.class, PictureInPictureRendererRegistry::register);
 		//#endif
 		onLoading(EntityRenderersEvent.AddLayers.class, SlashHudForge::layers);
 
@@ -48,7 +76,8 @@ public final class SlashHudForge {
 			if (e.getPlayer() != null) ClientPlayConnectionEvents.DISCONNECT.invoker().onPlayDisconnect(e.getPlayer().connection, Minecraft.getInstance());
 		});
 		//#if MC >= 1.20.5
-		on(ItemTooltipEvent.class, e -> ItemTooltipCallback.EVENT.invoker().getTooltip(e.getItemStack(), e.getContext(), e.getFlags(), e.getToolTip()));
+		// the shared code asks nothing of the context, which Forge does not have in every version
+		on(ItemTooltipEvent.class, e -> ItemTooltipCallback.EVENT.invoker().getTooltip(e.getItemStack(), null, e.getFlags(), e.getToolTip()));
 		//#else
 		//$ on(ItemTooltipEvent.class, e -> ItemTooltipCallback.EVENT.invoker().getTooltip(e.getItemStack(), e.getFlags(), e.getToolTip()));
 		//#endif
@@ -56,20 +85,52 @@ public final class SlashHudForge {
 		screens();
 	}
 
-	private static <T extends net.minecraftforge.eventbus.api.Event> void on(Class<T> type, Consumer<T> listener) {
-		MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, type, listener);
+	//#if MC >= 1.21.6
+	/** Every event has a bus of its own there; a few of those for loading the game are still asked for by the mod until 1.21.9. */
+	private static EventBus<?> bus(Class<?> type) {
+		try {
+			return (EventBus<?>) type.getField("BUS").get(null);
+		} catch (NoSuchFieldException none) {
+			try {
+				return (EventBus<?>) type.getMethod("getBus", BusGroup.class).invoke(null, mods);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(type.getName(), e);
+			}
+		} catch (IllegalAccessException e) {
+			throw new IllegalStateException(type.getName(), e);
+		}
 	}
 
-	private static <T extends net.minecraftforge.eventbus.api.Event> void onLoading(Class<T> type, Consumer<T> listener) {
-		mods.addListener(EventPriority.NORMAL, false, type, listener);
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static <T> void on(Class<T> type, Consumer<T> listener) {
+		((EventBus) bus(type)).addListener(listener);
+	}
+
+	private static <T> void onLoading(Class<T> type, Consumer<T> listener) {
+		on(type, listener);
 	}
 
 	/** An event of the player's hand on a window: `allow` says whether the window may still see it. */
-	private static <T extends net.minecraftforge.eventbus.api.Event> void allow(Class<T> type, Predicate<T> allow) {
-		on(type, e -> {
-			if (!allow.test(e)) e.setCanceled(true);
-		});
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static <T> void allow(Class<T> type, Predicate<T> allow) {
+		((CancellableEventBus) bus(type)).addListener((Predicate<T>) e -> !allow.test(e));
 	}
+	//#else
+	//$ private static <T extends net.minecraftforge.eventbus.api.Event> void on(Class<T> type, Consumer<T> listener) {
+	//$ 	MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, type, listener);
+	//$ }
+	//$
+	//$ private static <T extends net.minecraftforge.eventbus.api.Event> void onLoading(Class<T> type, Consumer<T> listener) {
+	//$ 	mods.addListener(EventPriority.NORMAL, false, type, listener);
+	//$ }
+	//$
+	//$ /** An event of the player's hand on a window: `allow` says whether the window may still see it. */
+	//$ private static <T extends net.minecraftforge.eventbus.api.Event> void allow(Class<T> type, Predicate<T> allow) {
+	//$ 	on(type, e -> {
+	//$ 		if (!allow.test(e)) e.setCanceled(true);
+	//$ 	});
+	//$ }
+	//#endif
 
 	private static void screens() {
 		on(ScreenEvent.Init.Pre.class, e -> {
@@ -96,8 +157,10 @@ public final class SlashHudForge {
 		});
 		allow(ScreenEvent.MouseButtonReleased.Pre.class, e -> {
 			var events = ScreenEvents.of(e.getScreen());
-			if (!events.allowRelease.invoker().allow(e.getScreen(), e.getInfo())) return false;
-			events.beforeRelease.invoker().before(e.getScreen(), e.getInfo());
+			// Forge keeps only the button's number here
+			var click = new MouseButtonEvent(e.getMouseX(), e.getMouseY(), new MouseButtonInfo(e.getButton(), 0));
+			if (!events.allowRelease.invoker().allow(e.getScreen(), click)) return false;
+			events.beforeRelease.invoker().before(e.getScreen(), click);
 			return true;
 		});
 		//#else
@@ -122,10 +185,20 @@ public final class SlashHudForge {
 		//#endif
 	}
 
-	/** The players' models. */
+	/** The players' models (and the mannequins', which wear players' skins). */
 	private static void layers(EntityRenderersEvent.AddLayers e) {
-		//#if MC >= 1.20.2
-		for (var skin : e.getSkins()) layers(EntityType.PLAYER, e.getPlayerSkin(skin), e);
+		//#if MC >= 26.2
+		for (var skin : e.getModelTypes()) {
+			layers(EntityTypes.PLAYER, e.getPlayerRenderer(skin), e);
+			layers(EntityTypes.MANNEQUIN, e.getMannequinRenderer(skin), e);
+		}
+		//#elif MC >= 1.21.9
+		//$ for (var skin : e.getModelTypes()) {
+		//$ 	layers(EntityType.PLAYER, e.getPlayerRenderer(skin), e);
+		//$ 	layers(EntityType.MANNEQUIN, e.getMannequinRenderer(skin), e);
+		//$ }
+		//#elif MC >= 1.20.2
+		//$ for (var skin : e.getSkins()) layers(EntityType.PLAYER, e.getPlayerSkin(skin), e);
 		//#else
 		//$ for (String skin : e.getSkins()) layers(EntityType.PLAYER, e.getPlayerSkin(skin), e);
 		//#endif

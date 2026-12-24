@@ -16,7 +16,16 @@ public final class TestServerContext {
 	}
 
 	public void runCommand(String command) {
-		runOnServer(s -> s.getCommands().performPrefixedCommand(s.createCommandSourceStack(), OldItems.command(command)));
+		runOnServer(s -> {
+			s.getCommands().performPrefixedCommand(s.createCommandSourceStack(), OldItems.command(command));
+			//#if MC < 1.21.4
+			//$ // the time goes out to the players at once in the later versions, once a second before
+			//$ if (command.startsWith("time ")) {
+			//$ 	var world = s.overworld();
+			//$ 	s.getPlayerList().broadcastAll(new net.minecraft.network.protocol.game.ClientboundSetTimePacket(world.getGameTime(), world.getDayTime(), world.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DAYLIGHT)));
+			//$ }
+			//#endif
+		});
 	}
 
 	public <E extends Throwable> void runOnServer(FailableConsumer<MinecraftServer, E> what) throws E {

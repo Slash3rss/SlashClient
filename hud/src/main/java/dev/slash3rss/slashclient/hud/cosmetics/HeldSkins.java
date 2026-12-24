@@ -151,7 +151,11 @@ public final class HeldSkins {
 	//$ 	if (KINDS.get(skin).equals("shield") && !model.isCustomRenderer()) return model;
 	//$ 	boolean blocking = KINDS.get(skin).equals("shield") && owner.isUsingItem() && owner.getUseItem() == stack;
 	//$ 	var manager = Minecraft.getInstance().getModelManager();
+	//#if FORGE && MC >= 1.21
+	//$ 	var ours = manager.getModel(new net.minecraft.client.resources.model.ModelResourceLocation(legacyModel(skin, blocking ? BLOCKING : ""), "inventory"));
+	//#else
 	//$ 	var ours = manager.getModel(legacyModel(skin, blocking ? BLOCKING : ""));
+	//#endif
 	//$ 	if (ours == null || ours == manager.getMissingModel()) return model;
 	//$ 	// a bow's model picks its drawn picture itself
 	//$ 	var resolved = ours.getOverrides().resolve(ours, stack, level instanceof net.minecraft.client.multiplayer.ClientLevel cl ? cl : null, owner, 0);

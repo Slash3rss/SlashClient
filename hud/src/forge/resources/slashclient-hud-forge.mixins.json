@@ -3,6 +3,8 @@
 	"package": "dev.slash3rss.slashclient.hud.forge.mixin",
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
+		"BlockBreakMixin",
+		"BossBarMixin",
 		"ForgeGuiMixin",
 		"GuiMixin",
 		"LevelRendererMixin",
@@ -10,6 +12,7 @@
 		"ScreenListsAccessor",
 		"ScreenMixin",
 		"SendMessageMixin",
+		"TabListMixin",
 		"TooltipPictureMixin"
 	],
 	"injectors": {

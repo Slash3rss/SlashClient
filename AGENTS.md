@@ -39,6 +39,9 @@ Mod (`hud/`, potrzebny JDK 25, np. `JAVA_HOME="/c/Program Files/Eclipse Adoptium
 - wszystkie wersje: `./build-all.sh`
 - NeoForge (na razie tylko 26.2, launcher go jeszcze nie używa): `./gradlew jar -Pmc=26.2 -Ploader=neoforge`, testy
   `./gametest.sh 26.2 4 -Ploader=neoforge`; zamienniki Fabric API są w `hud/src/neoforge`
+- Forge (`forge_version` w `versions/*.properties`): `./gradlew forgeJar -Pmc=1.20.1 -Ploader=forge`; zamienniki Fabric API
+  są w `hud/src/forge`, mała biblioteka testów w `hud/src/forge/gametest` (`forgeGametestJar` to drugi mod: wkładasz oba
+  jary do `mods` zwykłej instalacji Forge i gra sama puszcza testy). Jar pasuje tylko do jednej wersji gry, nie do `targets`
 - nie uruchamiaj pełnych testów sekwencyjnie (kwadrans), używaj `gametest.sh` albo `-Ptests`
 - `FriendsChat` i `GameChatEdits` bywają niestabilne – przy pojedynczej porażce powtórz je osobno
 

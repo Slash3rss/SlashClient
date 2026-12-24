@@ -56,20 +56,25 @@ jarJar.register()
 
 dependencies {
 	implementation minecraft.dependency("net.minecraftforge:forge:${mc}-${v.getProperty('forge_version')}")
-	annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
+	// writes down the mixins' names in the game: needed only where those are not Mojang's
+	if (srg) annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
 	// an MP3 file as a notice's own sound (CustomSounds), as on Fabric: shipped inside the mod
 	implementation 'javazoom:jlayer:1.0.1'
 	jarJar 'javazoom:jlayer:1.0.1'
 	if (bringsExtras) {
 		compileOnly 'io.github.llamalad7:mixinextras-common:0.5.4'
-		annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
+		if (srg) annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
 		runtimeOnly 'io.github.llamalad7:mixinextras-forge:0.5.4'
 		jarJar 'io.github.llamalad7:mixinextras-forge:0.5.4'
 	}
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-tasks.named('jar') { archiveClassifier = 'slim' }
+tasks.named('jar') {
+	archiveClassifier = 'slim'
+	// jarJar takes its manifest from here
+	manifest.attributes 'MixinConfigs': mixinConfigs.join(',')
+}
 tasks.named('jarJar') {
 	archiveClassifier = srg ? 'named' : ''
 	manifest.attributes 'MixinConfigs': mixinConfigs.join(',')
@@ -103,3 +108,7 @@ if (srg) renamer.classes('forgeGametestJar', tasks.named('gametestJar', Jar)) {
 	libraries.from sourceSets.main.output, sourceSets.main.compileClasspath
 }
 else tasks.register('forgeGametestJar') { dependsOn 'gametestJar' }
+// the renaming runs on the game's own Java, instead of asking for a Java 8 besides
+if (srg) tasks.matching { it.name in ['forgeJar', 'forgeGametestJar'] }.configureEach {
+	javaLauncher = javaToolchains.launcherFor { it.languageVersion = JavaLanguageVersion.of(v.getProperty('java').toInteger()) }
+}

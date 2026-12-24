@@ -5,7 +5,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -13,6 +12,11 @@ import java.util.function.Function;
 
 /** The player's hands: given to the game through the window's own callbacks, the same in every version. */
 public final class TestInput {
+	//#if MC >= 26.3
+	private static final InputConstants.Type KEYBOARD = InputConstants.Type.KEYBOARD;
+	//#else
+	//$ private static final InputConstants.Type KEYBOARD = InputConstants.Type.KEYSYM;
+	//#endif
 	private static final Set<InputConstants.Key> DOWN = new HashSet<>();
 
 	private final ClientGameTestContext context;
@@ -24,7 +28,7 @@ public final class TestInput {
 	/** For the game's own question about a held key (mixin.TestKeysMixin). */
 	public static boolean isDown(int key) {
 		synchronized (DOWN) {
-			return DOWN.contains(InputConstants.Type.KEYSYM.getOrCreate(key));
+			return DOWN.contains(KEYBOARD.getOrCreate(key));
 		}
 	}
 
@@ -45,31 +49,38 @@ public final class TestInput {
 	}
 
 	private static void send(Minecraft mc, InputConstants.Key key, int action) {
+		//#if MC >= 26.3
+		// SDL's window: its events end in these methods, and a key's number is its place on the keyboard
 		long w = window(mc);
-		if (key.getType() == InputConstants.Type.MOUSE) {
-			var game = GLFW.glfwSetMouseButtonCallback(w, null);
-			GLFW.glfwSetMouseButtonCallback(w, game);
-			game.invoke(w, key.getValue(), action, 0);
-		} else {
-			var game = GLFW.glfwSetKeyCallback(w, null);
-			GLFW.glfwSetKeyCallback(w, game);
-			boolean code = key.getType() == InputConstants.Type.SCANCODE;
-			game.invoke(w, code ? GLFW.GLFW_KEY_UNKNOWN : key.getValue(), code ? key.getValue() : 0, action, 0);
-		}
+		if (key.getType() == InputConstants.Type.MOUSE) mc.mouseHandler.onButton(w, new net.minecraft.client.input.MouseButtonInfo(key.getValue(), 0), action);
+		else mc.keyboardHandler.keyPress(w, action, new net.minecraft.client.input.KeyEvent(key.getValue(), org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(key.getValue(), (short) 0, false), 0));
+		//#else
+		//$ long w = window(mc);
+		//$ if (key.getType() == InputConstants.Type.MOUSE) {
+		//$ 	var game = org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback(w, null);
+		//$ 	org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback(w, game);
+		//$ 	game.invoke(w, key.getValue(), action, 0);
+		//$ } else {
+		//$ 	var game = org.lwjgl.glfw.GLFW.glfwSetKeyCallback(w, null);
+		//$ 	org.lwjgl.glfw.GLFW.glfwSetKeyCallback(w, game);
+		//$ 	boolean code = key.getType() == InputConstants.Type.SCANCODE;
+		//$ 	game.invoke(w, code ? org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN : key.getValue(), code ? key.getValue() : 0, action, 0);
+		//$ }
+		//#endif
 	}
 
 	public void holdKey(InputConstants.Key key) {
 		synchronized (DOWN) {
 			if (!DOWN.add(key)) return;
 		}
-		context.runOnClient(mc -> send(mc, key, GLFW.GLFW_PRESS));
+		context.runOnClient(mc -> send(mc, key, 1));
 	}
 
 	public void releaseKey(InputConstants.Key key) {
 		synchronized (DOWN) {
 			if (!DOWN.remove(key)) return;
 		}
-		context.runOnClient(mc -> send(mc, key, GLFW.GLFW_RELEASE));
+		context.runOnClient(mc -> send(mc, key, 0));
 	}
 
 	public void pressKey(InputConstants.Key key) {
@@ -79,15 +90,15 @@ public final class TestInput {
 	}
 
 	public void holdKey(int key) {
-		holdKey(InputConstants.Type.KEYSYM.getOrCreate(key));
+		holdKey(KEYBOARD.getOrCreate(key));
 	}
 
 	public void releaseKey(int key) {
-		releaseKey(InputConstants.Type.KEYSYM.getOrCreate(key));
+		releaseKey(KEYBOARD.getOrCreate(key));
 	}
 
 	public void pressKey(int key) {
-		pressKey(InputConstants.Type.KEYSYM.getOrCreate(key));
+		pressKey(KEYBOARD.getOrCreate(key));
 	}
 
 	private InputConstants.Key bound(KeyMapping mapping) {
@@ -171,17 +182,21 @@ public final class TestInput {
 	}
 
 	public void typeChars(String text) {
-		context.runOnClient(mc -> {
-			long w = window(mc);
-			var game = GLFW.glfwSetCharModsCallback(w, null);
-			GLFW.glfwSetCharModsCallback(w, game);
-			var plain = GLFW.glfwSetCharCallback(w, null);
-			GLFW.glfwSetCharCallback(w, plain);
-			text.codePoints().forEach(c -> {
-				if (game != null) game.invoke(w, c, 0);
-				else plain.invoke(w, c);
-			});
-		});
+		//#if MC >= 26.3
+		context.runOnClient(mc -> mc.keyboardHandler.textInput(window(mc), text));
+		//#else
+		//$ context.runOnClient(mc -> {
+		//$ 	long w = window(mc);
+		//$ 	var game = org.lwjgl.glfw.GLFW.glfwSetCharModsCallback(w, null);
+		//$ 	org.lwjgl.glfw.GLFW.glfwSetCharModsCallback(w, game);
+		//$ 	var plain = org.lwjgl.glfw.GLFW.glfwSetCharCallback(w, null);
+		//$ 	org.lwjgl.glfw.GLFW.glfwSetCharCallback(w, plain);
+		//$ 	text.codePoints().forEach(c -> {
+		//$ 		if (game != null) game.invoke(w, c, 0);
+		//$ 		else plain.invoke(w, c);
+		//$ 	});
+		//$ });
+		//#endif
 	}
 
 	public void scroll(double amount) {
@@ -189,12 +204,16 @@ public final class TestInput {
 	}
 
 	public void scroll(double x, double y) {
-		context.runOnClient(mc -> {
-			long w = window(mc);
-			var game = GLFW.glfwSetScrollCallback(w, null);
-			GLFW.glfwSetScrollCallback(w, game);
-			game.invoke(w, x, y);
-		});
+		//#if MC >= 26.3
+		context.runOnClient(mc -> mc.mouseHandler.onScroll(window(mc), x, y));
+		//#else
+		//$ context.runOnClient(mc -> {
+		//$ 	long w = window(mc);
+		//$ 	var game = org.lwjgl.glfw.GLFW.glfwSetScrollCallback(w, null);
+		//$ 	org.lwjgl.glfw.GLFW.glfwSetScrollCallback(w, game);
+		//$ 	game.invoke(w, x, y);
+		//$ });
+		//#endif
 	}
 
 	public void setCursorPos(double x, double y) {
@@ -206,20 +225,29 @@ public final class TestInput {
 	}
 
 	private static void cursor(Minecraft mc, double x, double y) {
-		long w = window(mc);
-		var game = GLFW.glfwSetCursorPosCallback(w, null);
-		GLFW.glfwSetCursorPosCallback(w, game);
-		game.invoke(w, x, y);
+		//#if MC >= 26.3
+		mc.mouseHandler.onMove(window(mc), x, y, x - mc.mouseHandler.xpos(), y - mc.mouseHandler.ypos());
+		//#else
+		//$ long w = window(mc);
+		//$ var game = org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(w, null);
+		//$ org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback(w, game);
+		//$ game.invoke(w, x, y);
+		//#endif
 	}
 
 	public void resizeWindow(int width, int height) {
-		context.runOnClient(mc -> {
-			GLFW.glfwSetWindowSize(window(mc), width, height);
-			for (int i = 0; i < 200 && (mc.getWindow().getWidth() != width || mc.getWindow().getHeight() != height); i++) {
-				java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
-				GLFW.glfwPollEvents();
-			}
-			if (mc.getWindow().getWidth() != width || mc.getWindow().getHeight() != height) throw new AssertionError("The window did not change to " + width + "x" + height);
-		});
+		//#if MC >= 26.3
+		context.runOnClient(mc -> org.lwjgl.sdl.SDLVideo.SDL_SetWindowSize(window(mc), width, height));
+		context.waitFor(mc -> mc.getWindow().getWidth() == width && mc.getWindow().getHeight() == height);
+		//#else
+		//$ context.runOnClient(mc -> {
+		//$ 	org.lwjgl.glfw.GLFW.glfwSetWindowSize(window(mc), width, height);
+		//$ 	for (int i = 0; i < 200 && (mc.getWindow().getWidth() != width || mc.getWindow().getHeight() != height); i++) {
+		//$ 		java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+		//$ 		org.lwjgl.glfw.GLFW.glfwPollEvents();
+		//$ 	}
+		//$ 	if (mc.getWindow().getWidth() != width || mc.getWindow().getHeight() != height) throw new AssertionError("The window did not change to " + width + "x" + height);
+		//$ });
+		//#endif
 	}
 }

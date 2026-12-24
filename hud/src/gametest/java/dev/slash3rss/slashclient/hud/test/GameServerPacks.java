@@ -56,8 +56,10 @@ public class GameServerPacks implements FabricClientGameTest {
 	}
 
 	private static void push(TestSingleplayerContext world, UUID id, boolean required) {
-		//#if MC >= 1.20.3
+		//#if MC >= 1.20.5
 		world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new ClientboundResourcePackPushPacket(id, URL, "", required, Optional.empty())));
+		//#elif MC >= 1.20.3
+		//$ world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new ClientboundResourcePackPushPacket(id, URL, "", required, null)));
 		//#else
 		//$ world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new net.minecraft.network.protocol.game.ClientboundResourcePackPacket(URL, "", required, null)));
 		//#endif
@@ -382,6 +384,11 @@ public class GameServerPacks implements FabricClientGameTest {
 			context.waitTicks(10);
 			if (!ServerPacks.lastDecision.equals("accept")) throw new AssertionError("Accept: no decision");
 			String asked = context.computeOnClient(mc -> String.valueOf(Compat.screen(mc)));
+			//#if MC < 1.20.3
+			//$ // the pack's address leads nowhere, and there the game says so on a screen of the same kind: not a question
+			//$ if (asked.contains("ConfirmScreen") && context.computeOnClient(mc -> Compat.screen(mc).getTitle().getString().equals(net.minecraft.network.chat.Component.translatable("multiplayer.texturePrompt.failure.line1").getString()))) asked = "null";
+			//$ context.setScreen(() -> null);
+			//#endif
 			if (!asked.equals("null")) throw new AssertionError("Accept: a prompt opened: " + asked);
 			pop(world, accepted);
 			context.waitTicks(10);

@@ -19,7 +19,12 @@ package dev.slash3rss.slashclient.hud.forge;
 //$ 	}
 //$
 //$ 	static void register(ModelEvent.RegisterAdditional e) {
+//#if MC >= 1.21
+//$ 		// under the name HeldSkins asks for: the game keeps no models by a plain path there
+//$ 		ALL.forEach(p -> p.onInitializeModelLoader(ids -> ids.forEach(id -> e.register(new net.minecraft.client.resources.model.ModelResourceLocation(id, "inventory")))));
+//#else
 //$ 		ALL.forEach(p -> p.onInitializeModelLoader(ids -> ids.forEach(e::register)));
+//#endif
 //$ 	}
 //$
 //$ 	interface Context {

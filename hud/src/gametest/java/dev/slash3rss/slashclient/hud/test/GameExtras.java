@@ -85,7 +85,13 @@ public class GameExtras implements FabricClientGameTest {
 			context.setScreen(() -> null);
 			// the longer chat history: as many lines as set, the game's 100 when off
 			String longer = context.computeOnClient(mc -> TestHooks.chatHistory(true, 1200)), vanilla = context.computeOnClient(mc -> TestHooks.chatHistory(false, 1200));
-			if (!longer.equals("1200/1200") || !vanilla.equals("100/100")) throw new AssertionError("Chat history kept (lines/sent) " + longer + " | " + vanilla);
+			//#if MC >= 1.20.2
+			String sent = "1200", sentVanilla = "100";
+			//#else
+			//$ // the game itself forgets none of the sent ones yet
+			//$ String sent = "1500", sentVanilla = "1500";
+			//#endif
+			if (!longer.equals("1200/" + sent) || !vanilla.equals("100/" + sentVanilla)) throw new AssertionError("Chat history kept (lines/sent) " + longer + " | " + vanilla);
 
 			// F2: the preview in the corner
 			context.runOnClient(mc -> TestHooks.screenshot());

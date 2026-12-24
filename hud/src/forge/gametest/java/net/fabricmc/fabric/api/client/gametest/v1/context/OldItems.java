@@ -6,13 +6,23 @@ final class OldItems {
 
 	static String command(String command) {
 		//#if MC < 1.21.4
-		//$ command = command.replace("red_bundle", "bundle").replaceAll("custom_model_data=\\{floats:\\[(\\d+)(?:\\.0)?f]}", "custom_model_data=$1");
+		//$ command = command.replace("red_bundle", "bundle").replaceAll("custom_model_data=\\{floats:\\[(\\d+)(?:\\.0)?f]}", "custom_model_data=$1")
+		//$ 	.replaceAll("custom_model_data\":\\{floats:\\[(\\d+)f]}", "custom_model_data\":$1");
+		//#endif
+		//#if MC < 1.21.2 && MC >= 1.21
+		//$ command = command.replace("minecraft:max_health", "minecraft:generic.max_health");
+		//#endif
+		//#if MC < 1.21
+		//$ command = command.replaceAll("attributes:\\[\\{id:\"minecraft:max_health\",base:(\\d+)}]", "Attributes:[{Name:\"generic.max_health\",Base:$1.0}]");
 		//#endif
 		//#if MC < 1.21.5 && MC >= 1.20.5
 		//$ command = command.replaceAll("enchantments=(\\{[^}]*})", "enchantments={levels:$1}");
 		//#endif
 		//#if MC < 1.20.5
 		//$ // a tag instead of components, and "Count" as a byte
+		//$ command = command.replace("\"minecraft:custom_model_data\":", "CustomModelData:").replace("\"minecraft:damage\":", "Damage:")
+		//$ 	.replaceAll("\"minecraft:custom_data\":\\{(\\w+:\\{[^}]*})}", "$1")
+		//$ 	.replaceAll(",count:(\\d+),components:\\{", ",Count:$1b,tag:{");
 		//$ command = command.replaceAll("\\[(?:minecraft:)?damage=(\\d+)]", "{Damage:$1}")
 		//$ 	.replaceAll("\\[custom_model_data=(\\d+)]", "{CustomModelData:$1}")
 		//$ 	.replaceAll("\\[enchantments=\\{\"([a-z_:]+)\":(\\d+)}]", "{Enchantments:[{id:\"$1\",lvl:$2s}]}")

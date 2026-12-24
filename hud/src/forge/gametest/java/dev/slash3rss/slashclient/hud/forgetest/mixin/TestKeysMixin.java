@@ -13,15 +13,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class TestKeysMixin {
 	// both names: the game's, and the one it runs with on Forge up to 1.20.4
 	@Inject(method = {"isKeyDown", "m_84830_"}, at = @At("HEAD"), cancellable = true)
-	//#if MC >= 1.21.9
-	private static void slashclient$held(com.mojang.blaze3d.platform.Window window, int key, CallbackInfoReturnable<Boolean> cir) {
+	//#if MC >= 26.3
+	private static void slashclient$held(int key, CallbackInfoReturnable<Boolean> cir) {
+	//#elif MC >= 1.21.9
+	//$ private static void slashclient$held(com.mojang.blaze3d.platform.Window window, int key, CallbackInfoReturnable<Boolean> cir) {
 	//#else
 	//$ private static void slashclient$held(long window, int key, CallbackInfoReturnable<Boolean> cir) {
 	//#endif
 		cir.setReturnValue(TestInput.isDown(key));
 	}
 
-	@Inject(method = {"grabOrReleaseMouse", "m_84833_"}, at = @At("HEAD"), cancellable = true)
+	@Inject(method = {"grabOrReleaseMouse", "m_84833_", "grabMouse", "releaseMouse"}, at = @At("HEAD"), cancellable = true)
 	private static void slashclient$pointer(CallbackInfo ci) {
 		ci.cancel();
 	}

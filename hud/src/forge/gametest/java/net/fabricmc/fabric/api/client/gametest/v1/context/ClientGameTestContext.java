@@ -4,7 +4,7 @@ import dev.slash3rss.slashclient.hud.Compat;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.Turns;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldBuilder;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
@@ -110,7 +110,7 @@ public final class ClientGameTestContext {
 			//#else
 			//$ mc.gameRenderer.render(1f, Util.getNanos(), true);
 			//#endif
-			Screenshot.takeScreenshot(mc.getMainRenderTarget(), 1, image -> {
+			java.util.function.Consumer<com.mojang.blaze3d.platform.NativeImage> save = image -> {
 				try (image) {
 					Files.createDirectories(file.getParent());
 					image.writeToFile(file);
@@ -119,7 +119,16 @@ public final class ClientGameTestContext {
 				} finally {
 					done[0] = true;
 				}
-			});
+			};
+			//#if MC >= 1.21.6
+			Screenshot.takeScreenshot(mc.getMainRenderTarget(), 1, save);
+			//#elif MC >= 1.21.5
+			//$ Screenshot.takeScreenshot(mc.getMainRenderTarget(), save);
+			//#elif MC >= 1.21.2
+			//$ save.accept(Screenshot.takeScreenshot(mc.getMainRenderTarget()));
+			//#else
+			//$ Screenshot.takeScreenshot(mc.getMainRenderTarget(), 1, save);
+			//#endif
 		});
 		for (int i = 0; i < 100 && !done[0]; i++) waitTick();
 		if (!done[0]) throw new AssertionError("No picture: " + name);

@@ -3,7 +3,6 @@ package net.fabricmc.fabric.api.client.gametest.v1.context;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.server.MinecraftServer;
 
 /** An open world of the test's own; closing it ends on the title screen. */
@@ -35,7 +34,7 @@ public final class TestSingleplayerContext implements AutoCloseable {
 	/** Out of the world, if one is open. */
 	public static void leave(ClientGameTestContext context) {
 		context.runOnClient(minecraft -> {
-			if (minecraft.level != null) minecraft.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE);
+			if (minecraft.level != null) dev.slash3rss.slashclient.hud.Compat.leaveWorld(minecraft, net.minecraft.network.chat.Component.empty());
 		});
 		context.waitFor(mc -> mc.level == null && mc.getSingleplayerServer() == null, 1200);
 	}

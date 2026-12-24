@@ -42,12 +42,14 @@ public class GameAutoClicker implements FabricClientGameTest {
 			// a name with nothing to read (an NPC's hidden one) is looked past
 			String readable = context.computeOnClient(mc -> TestHooks.targetReadable());
 			if (!readable.equals("1100000")) throw new AssertionError("Names the Target box reads: " + readable);
+			//#if MC >= 1.21
 			// or by a text display over it (two lines: the first is the name)
 			world.getServer().runCommand("kill @e[type=armor_stand]");
 			world.getServer().runCommand("execute as @e[type=husk,limit=1] at @s run summon text_display ~ ~2.4 ~ {text:" + nbtText("27.98 ❤ | Rozbitek poz. 3\\nBoss") + "}");
 			context.waitTicks(10);
 			String displayName = context.computeOnClient(mc -> TestHooks.shownTargetName());
 			if (!displayName.equals("Rozbitek poz. 3")) throw new AssertionError("The Target box's name from a text display: '" + displayName + "'");
+			//#endif
 			world.getServer().runCommand("kill @e[type=text_display]");
 			// held: no button held, no clicks
 			context.runOnClient(mc -> TestHooks.autoClicker(true, "hold", true, true, false, 10));

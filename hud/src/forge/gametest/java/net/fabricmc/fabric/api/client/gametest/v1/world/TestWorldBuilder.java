@@ -9,7 +9,6 @@ import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import java.util.Properties;
@@ -37,15 +36,31 @@ public final class TestWorldBuilder {
 
 	public TestSingleplayerContext create() {
 		context.runOnClient(mc -> {
-			CreateWorldScreen.openFresh(mc, Compat.screen(mc));
+			//#if MC >= 1.21.9
+			var before = Compat.screen(mc);
+			CreateWorldScreen.openFresh(mc, () -> mc.setScreenAndShow(before));
+			//#else
+			//$ CreateWorldScreen.openFresh(mc, Compat.screen(mc));
+			//#endif
 			WorldCreationUiState state = ((CreateWorldScreen) Compat.screen(mc)).getUiState();
 			if (consistent) {
-				state.setWorldType(new WorldCreationUiState.WorldTypeEntry(state.getSettings().worldgenLoadContext().registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT)));
+				//#if MC >= 1.21.2
+				state.setWorldType(new WorldCreationUiState.WorldTypeEntry(state.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT)));
+				//#else
+				//$ state.setWorldType(new WorldCreationUiState.WorldTypeEntry(state.getSettings().worldgenLoadContext().registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT)));
+				//#endif
 				state.setSeed("1");
 				state.setGenerateStructures(false);
-				state.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, null);
-				state.getGameRules().getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
-				state.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+				//#if MC >= 1.21.11
+				var rules = state.getGameRules();
+				rules.set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_TIME, false, null);
+				rules.set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_WEATHER, false, null);
+				rules.set(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS, false, null);
+				//#else
+				//$ state.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DAYLIGHT).set(false, null);
+				//$ state.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_WEATHER_CYCLE).set(false, null);
+				//$ state.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING).set(false, null);
+				//#endif
 			}
 			adjust.accept(state);
 		});
