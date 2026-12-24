@@ -211,10 +211,11 @@ public final class SlashHudForge {
 		//$ 	layers(EntityType.PLAYER, e.getPlayerRenderer(skin), e);
 		//$ 	layers(EntityType.MANNEQUIN, e.getMannequinRenderer(skin), e);
 		//$ }
-		//#elif MC >= 1.20.2
+		//#elif MC >= 1.20.5
 		//$ for (var skin : e.getSkins()) layers(EntityType.PLAYER, e.getPlayerSkin(skin), e);
 		//#else
-		//$ for (String skin : e.getSkins()) layers(EntityType.PLAYER, e.getPlayerSkin(skin), e);
+		//$ // the older name: many modpacks stay on Forge 47.2, which has no getPlayerSkin yet
+		//$ for (var skin : e.getSkins()) layers(EntityType.PLAYER, e.getSkin(skin), e);
 		//#endif
 	}
 
