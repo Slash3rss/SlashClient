@@ -197,11 +197,13 @@ public class GameExtras implements FabricClientGameTest {
 		}
 	}
 
-	/** The menu on screen has "Mods" only with Mod Menu there; it opens the list, which leads back to the menu. */
+	/** The menu on screen has "Mods" only with a list of mods there (Forge's, NeoForge's or Mod Menu's); it opens the list, which leads back to the menu. */
 	private static void modsButton(ClientGameTestContext context, String menu) {
-		boolean real = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("modmenu");
+		var mods = net.fabricmc.loader.api.FabricLoader.getInstance();
+		String list = mods.isModLoaded("neoforge") ? "net.neoforged.neoforge." : mods.isModLoaded("forge") ? "net.minecraftforge." : mods.isModLoaded("modmenu") ? "com.terraformersmc.modmenu." : null;
+		boolean real = list != null;
 		if (!real) {
-			if (context.computeOnClient(mc -> modsAt(mc)) != null) throw new AssertionError("\"Mods\" in the " + menu + " menu without Mod Menu");
+			if (context.computeOnClient(mc -> modsAt(mc)) != null) throw new AssertionError("\"Mods\" in the " + menu + " menu without a list of mods");
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.ModList.useForTest(FakeModMenu.class.getName()));
 			context.waitTicks(3);
 		}
@@ -214,12 +216,12 @@ public class GameExtras implements FabricClientGameTest {
 			context.waitTicks(5);
 			var opened = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
 			context.takeScreenshot("extras-mods-" + menu + "-list");
-			if (real ? !opened.getClass().getName().startsWith("com.terraformersmc.modmenu.") : !(opened instanceof ModsStandIn list && list.previous == before))
+			if (real ? !opened.getClass().getName().startsWith(list) : !(opened instanceof ModsStandIn standIn && standIn.previous == before))
 				throw new AssertionError("\"Mods\" in the " + menu + " menu opened " + opened);
 			if (real) {
 				context.runOnClient(mc -> opened.onClose());
 				context.waitTicks(3);
-				if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc)) != before) throw new AssertionError("Mod Menu did not lead back to the " + menu + " menu");
+				if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc)) != before) throw new AssertionError("The list of mods did not lead back to the " + menu + " menu");
 			}
 			context.setScreen(() -> before);
 		} finally {
