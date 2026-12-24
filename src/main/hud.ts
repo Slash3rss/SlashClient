@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 import { readModMeta, satisfies } from './modcheck';
 import { cachedModFile } from './modrinth';
 import { hudRuns, QUILT_AS_FABRIC, type HudVersions } from '../shared/hudLoaders';
 
 /**
  * SlashClient HUD: our own mod (folder hud/), shipped inside the launcher as
- * dist/hud/slashclient-hud-<game version>.jar for Fabric and slashclient-hud-<neoforge|forge>-<game version>.jar.
+ * dist/hud/slashclient-hud-<game version>.pack for Fabric and slashclient-hud-<neoforge|forge>-<game version>.pack
+ * (what the jars have in common lies once in parts.bin; a whole .jar there works too).
  * It is not put into the player's mods/: the launcher keeps it (and Fabric API, when the profile has none)
  * in its own folder and hands both to Fabric at start with -Dfabric.addMods (Quilt: -Dloader.addMods).
  * NeoForge and Forge get it with the start command too (forgeModArgs), and need no Fabric API.
@@ -18,11 +20,11 @@ const OURS = /^slashclient-hud-.*\.jar$/;
 
 const forgeLike = (loader: string): loader is 'neoforge' | 'forge' => loader === 'neoforge' || loader === 'forge';
 
-/** Game versions the bundled HUD supports with each loader, from the jars next to the launcher (a version starts with a digit). */
+/** Game versions the bundled HUD supports with each loader, from the files next to the launcher (a version starts with a digit). */
 export async function hudVersions(dir: string): Promise<HudVersions> {
   const found: HudVersions = { fabric: [], neoforge: [], forge: [] };
   for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
-    const m = /^slashclient-hud-(?:(neoforge|forge)-)?(\d.*)\.jar$/.exec(f);
+    const m = /^slashclient-hud-(?:(neoforge|forge)-)?(\d.*)\.(?:jar|pack)$/.exec(f);
     if (m) found[(m[1] ?? 'fabric') as 'fabric' | 'neoforge' | 'forge'].push(m[2]);
   }
   // written by build.mjs; without it only the start itself notices an old loader (fitsForge)
@@ -32,10 +34,29 @@ export async function hudVersions(dir: string): Promise<HudVersions> {
 
 export interface HudOptions { enabled: boolean; loader: string; loaderVersion?: string; gameVersion: string }
 
-/** The bundled jar for this profile, or undefined when the HUD should not run there. */
+/** The bundled jar for this profile (to be read with readHudJar), or undefined when the HUD should not run there. */
 export async function hudJarFor(bundleDir: string, opts: HudOptions): Promise<string | undefined> {
   if (!opts.enabled || opts.loader === 'vanilla' || !hudRuns(opts.loader, opts.gameVersion, opts.loaderVersion ?? '', await hudVersions(bundleDir))) return undefined;
   return path.join(bundleDir, `slashclient-hud-${forgeLike(opts.loader) ? `${opts.loader}-` : ''}${opts.gameVersion}.jar`);
+}
+
+/** A bundled jar's content: the file itself, or the same bytes put together from its .pack and parts.bin (packHud in scripts/hud-pack.mjs). */
+export async function readHudJar(file: string): Promise<Buffer> {
+  const whole = await fs.readFile(file).catch(() => undefined);
+  if (whole) return whole;
+  const pack = inflateRawSync(await fs.readFile(file.replace(/\.jar$/, '.pack')));
+  const parts = await fs.readFile(path.join(path.dirname(file), 'parts.bin'));
+  const line = pack.indexOf('\n');
+  const { sha256, runs } = JSON.parse(pack.toString('utf8', 0, line)) as { sha256: string; runs: [gap: number, at: number, length: number][] };
+  const pieces: Buffer[] = [];
+  let done = line + 1;
+  for (const [gap, at, length] of runs) {
+    pieces.push(pack.subarray(done, done + gap), parts.subarray(at, at + length));
+    done += gap;
+  }
+  const jar = Buffer.concat([...pieces, pack.subarray(done)]);
+  if (createHash('sha256').update(jar).digest('hex') !== sha256) throw new Error(`${path.basename(file)} is damaged`);
+  return jar;
 }
 
 /**
@@ -47,7 +68,7 @@ export async function hudJarFor(bundleDir: string, opts: HudOptions): Promise<st
  * older ones find it only so.
  */
 export async function stageJar(source: string, cacheDir: string, loader = ''): Promise<string> {
-  const fresh = await fs.readFile(source);
+  const fresh = await readHudJar(source);
   const base = path.basename(source, '.jar');
   const hash = createHash('sha256').update(fresh).digest('hex').slice(0, 12);
   const artifact = `slashclient-hud-${loader}`;
@@ -147,7 +168,7 @@ export async function prepareHud(
     const source = await hudJarFor(bundleDir, opts);
     if (!source) return [];
     const forge = forgeLike(opts.loader);
-    if (forge && !fitsForge(await fs.readFile(source), opts.loader, opts.loaderVersion ?? '')) throw new Error(`${path.basename(source)} was not built for ${opts.loader} ${opts.loaderVersion}`);
+    if (forge && !fitsForge(await readHudJar(source), opts.loader, opts.loaderVersion ?? '')) throw new Error(`${path.basename(source)} was not built for ${opts.loader} ${opts.loaderVersion}`);
     const jars = [await stageJar(source, opts.cacheDir, forge ? opts.loader : '')];
     if (opts.socialUrl) await writeLauncherInfo(gameDir, opts.socialUrl, opts.seasonal !== false);
     if (forge) {

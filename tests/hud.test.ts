@@ -4,10 +4,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
+import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, prepareHud, readHudJar, stageJar, writeLauncherInfo } from '../src/main/hud';
 import { decodeHud, encodeHud, exportHud, importHud } from '../src/main/hudShare';
 // @ts-expect-error build.mjs's own helper, plain JavaScript without types
 import { oldestLoaders } from '../scripts/hud-loaders.mjs';
+// @ts-expect-error build.mjs's own helper, plain JavaScript without types
+import { packHud } from '../scripts/hud-pack.mjs';
 import { hudRuns, hudVersionsFor, newerLoaderNeeded, NO_HUD } from '../src/shared/hudLoaders';
 import { setLang } from '../src/shared/i18n';
 
@@ -183,6 +185,35 @@ describe('SlashClient HUD on NeoForge and Forge', () => {
       await fs.rm(root, { recursive: true });
     });
   }
+
+  it('gives back the very same jars from the packed ones', async () => {
+    const { root, bundle } = await setup();
+    const picture = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * i * 31) % 251));
+    const jars = ['slashclient-hud-1.21.1.jar', 'slashclient-hud-26.3.jar', 'slashclient-hud-neoforge-26.3.jar'];
+    for (const [i, f] of jars.entries()) {
+      const zip = new AdmZip();
+      zip.addFile('META-INF/MANIFEST.MF', Buffer.from('Manifest-Version: 1.0\n'));
+      zip.addFile('empty.txt', Buffer.alloc(0));
+      zip.addFile('picture.png', picture);
+      zip.addFile('Own.class', Buffer.from(`${f} `.repeat(200 + i)));
+      await fs.writeFile(path.join(bundle, f), zip.toBuffer());
+    }
+    const packed = path.join(root, 'packed');
+    await fs.mkdir(packed);
+    packHud(bundle, packed);
+    assert.deepEqual(await hudVersions(packed), { fabric: ['1.21.1', '26.3'], neoforge: ['26.3'], forge: [] });
+    for (const f of jars) assert.deepEqual(await readHudJar(path.join(packed, f)), await fs.readFile(path.join(bundle, f)), f);
+    // the picture they share is there once
+    const parts = await fs.readFile(path.join(packed, 'parts.bin'));
+    const shared = new AdmZip(path.join(bundle, jars[0])).getEntry('picture.png')!.getCompressedData();
+    assert.ok(shared.length > 64);
+    assert.equal(parts.indexOf(shared), parts.lastIndexOf(shared));
+    // a damaged file is not given to the game
+    parts[10] ^= 1;
+    await fs.writeFile(path.join(packed, 'parts.bin'), parts);
+    await assert.rejects(readHudJar(path.join(packed, jars[0])), /damaged/);
+    await fs.rm(root, { recursive: true });
+  });
 
   it('says which NeoForge or Forge a profile needs when its own is too old', async () => {
     const { root, bundle } = await setup();

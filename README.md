@@ -130,7 +130,7 @@ vanilla są uruchamiane przez ukryty Fabric Loader (jak w Feather), którego fol
 Gdy profil nie ma własnego Fabric API, launcher pobiera je z Modrinth do `hud/fabric-api/<wersja>/` i wstrzykuje tak samo.
 NeoForge i Forge mają własne jary (`slashclient-hud-neoforge-<wersja>.jar`, `slashclient-hud-forge-<wersja>.jar`), bez Fabric
 API. Starsze (NeoForge do 1.21.8, Forge do 1.20.2) dostają je przez `--fml.mods`, nowsze na classpath. Które wersje działają
-z którym loaderem, launcher czyta z nazw jarów w `dist/hud`.
+z którym loaderem, launcher czyta z nazw plików w `dist/hud`. `npm run build` pakuje tam jary tak, że to, co mają wspólne, leży raz (`scripts/hud-pack.mjs`), a launcher składa z tego jar przy starcie gry.
 Znajomi i czat w grze idą przez lokalny most launchera (127.0.0.1, klucz na sesję), więc gra nie dostaje tokenu konta.
 
 ## Aktualizacje

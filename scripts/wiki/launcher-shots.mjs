@@ -258,12 +258,12 @@ function patchVersion() {
 }
 
 /**
- * The launcher lists the versions with SlashClient HUD from its jars in dist/hud (npm run build copies them from
+ * The launcher lists the versions with SlashClient HUD from its files in dist/hud (npm run build packs them from
  * hud/build/bundle). In a worktree without a built mod SHOTS_HUD_BUNDLE points at a folder with the jars.
  */
 function hudJars() {
   const dist = path.join(ROOT, 'dist', 'hud');
-  const has = existsSync(dist) && readdirSync(dist).some((f) => f.endsWith('.jar'));
+  const has = existsSync(dist) && readdirSync(dist).some((f) => /\.(jar|pack)$/.test(f));
   const from = process.env.SHOTS_HUD_BUNDLE;
   if (!has && from) {
     mkdirSync(dist, { recursive: true });
