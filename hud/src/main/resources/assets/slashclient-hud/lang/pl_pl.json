@@ -518,6 +518,7 @@
 	"slashclient-hud.cameraDistance.key": "Tylko z wciśniętym klawiszem",
 	"slashclient-hud.cameraDistance.reset": "Powrót do niej po wyjściu z F5",
 	"slashclient-hud.cameraDistance.value": "Odległość kamery: %s bloku",
+	"slashclient-hud.cameraDistance.first": "Najpierw zmień widok na zza pleców (F5)",
 	"slashclient-hud.share.pointTitle": "Udostępnij %s",
 	"slashclient-hud.share.subtitle": "%s · znajomym, których wybierzesz (SlashClient)",
 	"slashclient-hud.share.send": "Wyślij",

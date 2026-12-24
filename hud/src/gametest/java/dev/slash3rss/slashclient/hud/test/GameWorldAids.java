@@ -215,9 +215,24 @@ public class GameWorldAids implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.runOnClient(mc -> WorldAidsTestHooks.cameraDistance(true, false, 100f));
 		if (context.computeOnClient(mc -> WorldAidsTestHooks.cameraTarget()) != CameraDistance.MAX) throw new AssertionError("Past the far limit");
+		// on a phone: each tap takes the next distance, also with the module off; from the eyes it only says what to do
 		context.runOnClient(mc -> {
 			WorldAidsTestHooks.cameraDistance(false, true, Float.NaN);
-			TestHooks.thirdPerson(false);
+			CameraDistance.touch = true;
+		});
+		StringBuilder taps = new StringBuilder();
+		for (int i = 0; i < 4; i++) {
+			if (i == 3) context.runOnClient(mc -> TestHooks.thirdPerson(false));
+			context.getInput().pressKey(o -> CameraDistance.key);
+			context.waitTicks(2);
+			float at = context.computeOnClient(mc -> WorldAidsTestHooks.cameraTarget());
+			taps.append(at).append(' ');
+		}
+		context.takeScreenshot("worldaids-camera-tap-first-person");
+		if (!taps.toString().equals("8.0 16.0 4.0 4.0 ")) throw new AssertionError("The taps on a phone went to: " + taps);
+		context.runOnClient(mc -> {
+			CameraDistance.touch = false;
+			WorldAidsTestHooks.cameraDistance(false, true, Float.NaN);
 		});
 	}
 }
