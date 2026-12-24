@@ -51,10 +51,14 @@ public final class ReplayTestHooks {
 		int w = Math.max(2, all.get(all.size() - 1).width() / 2), h = Math.max(2, all.get(all.size() - 1).height() / 2);
 		var image = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
 		for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) image.setRGB(x, y, (x * 255 / w) << 16 | (y * 255 / h) << 8 | 0x80);
+		// on the recorder's own thread: frames still on their way go in before these, not between them
 		try {
-			for (int i = 0; i < count; i++) Clips.keep(image, w, h, System.nanoTime());
-		} catch (java.io.IOException e) {
-			throw new java.io.UncheckedIOException(e);
+			Clips.WORKER.submit(() -> {
+				for (int i = 0; i < count; i++) Clips.keep(image, w, h, System.nanoTime());
+				return null;
+			}).get();
+		} catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+			throw new IllegalStateException(e);
 		}
 	}
 

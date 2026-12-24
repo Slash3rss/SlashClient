@@ -1,0 +1,16 @@
+{
+	"required": true,
+	"package": "dev.slash3rss.slashclient.hud.neoforge.test.mixin",
+	"compatibilityLevel": "JAVA_${java}",
+	"plugin": "net.fabricmc.fabric.impl.client.gametest.ClientGameTestMixinConfigPlugin",
+	"mixins": [
+		"ConfigSyncMixin",
+		"FrozenTagsMixin",
+		"ServerConfigsMixin",
+		"ServerMainMixin",
+		"TestInputMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

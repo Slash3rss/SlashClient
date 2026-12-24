@@ -119,10 +119,18 @@ abstract class LegacyHudMixin {
 	//$ 	HudElementRegistry.render(VanillaHudElements.STATUS_EFFECTS, g, null, (gg, d) -> original.call(gg));
 	//$ }
 	//$
+	//#if NEOFORGE
+	//$ // NeoForge calls it from a class of its own (OldHudMixin has the rest of what it draws there)
+	//$ @WrapMethod(method = "displayScoreboardSidebar")
+	//$ private void slashclient$scoreboard(GuiGraphics g, Objective objective, Operation<Void> original) {
+	//$ 	HudElementRegistry.render(VanillaHudElements.SCOREBOARD, g, null, (gg, d) -> original.call(gg, objective));
+	//$ }
+	//#else
 	//$ @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;displayScoreboardSidebar(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/scores/Objective;)V"))
 	//$ private void slashclient$scoreboard(Gui gui, GuiGraphics g, Objective objective, Operation<Void> original) {
 	//$ 	HudElementRegistry.render(VanillaHudElements.SCOREBOARD, g, null, (gg, d) -> original.call(gui, gg, objective));
 	//$ }
+	//#endif
 	//$
 	//$ @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;render(Lnet/minecraft/client/gui/GuiGraphics;III)V"))
 	//$ private void slashclient$chat(ChatComponent chat, GuiGraphics g, int tick, int mouseX, int mouseY, Operation<Void> original) {

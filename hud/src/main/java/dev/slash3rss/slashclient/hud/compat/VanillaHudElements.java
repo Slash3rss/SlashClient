@@ -16,7 +16,7 @@
 //$ 	public static final ResourceLocation PLAYER_LIST = ResourceLocation.withDefaultNamespace("player_list");
 //$ 	public static final ResourceLocation OVERLAY_MESSAGE = ResourceLocation.withDefaultNamespace("overlay_message");
 //$ }
-//#elif MC < 1.21.6
+//#elif MC < 1.21.6 && FABRIC
 //$ package dev.slash3rss.slashclient.hud.compat;
 //$
 //$ import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;

@@ -155,19 +155,27 @@ def regexes = v.stringPropertyNames().findAll { it.startsWith('regex.') }.sort()
 def loaderRegexes = [main: [:], gametest: [:]]
 if (neoforge) {
 	def ours = 'dev.slash3rss.slashclient.hud.neoforge.'
+	// names Fabric's events had before 26.1: the shared code asks for them there, so the stand-ins take them too
+	if (compareVersions(mc, '26.1') < 0) renames += [LevelRenderEvents: 'WorldRenderEvents', ClientTooltipComponentCallback: 'TooltipComponentCallback', PictureInPictureRendererRegistry: 'SpecialGuiElementRegistry',
+		extractHealthLevel: 'renderHealthLevel', extractFoodLevel: 'renderFoodLevel']
+	// NeoForge has HUD layers from the start, so only the versions that wrap the game's own methods use compat's registry
+	if (compareVersions(mc, '1.21.2') >= 0) replaces.remove('net.fabricmc.fabric.api.client.rendering.v1.hud.')
 	loaderRegexes.main = ['\\bnet\\.fabricmc\\.(?:[a-z0-9_]+\\.)+(?=[A-Z])': ours]
 	loaderRegexes.gametest = ['\\bnet\\.fabricmc\\.fabric\\.api\\.client\\.screen\\.v1\\.(?=[A-Z])': ours]
 }
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 
 // done while configuring, so Loom and the IDE see plain Java folders
-['main', 'gametest', 'neoforge'].each { set ->
+// (gametest.sh's games find them ready: -Pprepared)
+(project.hasProperty('prepared') ? [] : ['main', 'gametest', 'neoforge', 'neoforgeTest']).each { set ->
 	def from = file("src/${set}/java")
 	def to = new File(generated, "${set}/java")
 	project.delete(to)
-	if (!from.exists() || set == 'neoforge' && !neoforge) return
+	if (!from.exists() || set.startsWith('neoforge') && !neoforge) return
 	from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
 		def rel = from.toPath().relativize(f.toPath()).toString()
+		// a stand-in whose name in Fabric API was another one before is that one there (KeyMappingHelper, KeyBindingHelper)
+		if (set == 'neoforge') renames.each { a, b -> if (f.name == "${a}.java") rel = rel.replace("${a}.java", "${b}.java") }
 		def target = new File(to, rel)
 		target.parentFile.mkdirs()
 		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, loader, renames, replaces, regexes + (loaderRegexes[set] ?: [:]), "src/${set}/java/${rel}") : f.text
@@ -184,6 +192,8 @@ processResources {
 		expand props
 	}
 	if (neoforge) exclude 'fabric.mod.json'
+	// NeoForge's file about a mod kept Forge's name before 1.20.5
+	if (neoforge && compareVersions(mc, '1.20.5') < 0) rename('neoforge.mods.toml', 'mods.toml')
 	// the licences travel with the mod: SlashClient's own and those of the parts it ships
 	from(['../LICENSE.md', '../THIRD-PARTY.md']) { into 'META-INF/licenses' }
 	from('../LICENSES') { into 'META-INF/licenses/LICENSES' }
@@ -213,10 +223,43 @@ if (gametests && !neoforge) fabricApi {
 	}
 }
 afterEvaluate {
-	if (sourceSets.findByName('gametest')) sourceSets.gametest.java.srcDirs = [new File(generated, 'gametest/java')]
+	if (sourceSets.findByName('gametest')) sourceSets.gametest.java.srcDirs = neoforge ? [new File(generated, 'gametest/java'), new File(generated, 'neoforgeTest/java')] : [new File(generated, 'gametest/java')]
 }
 
 if (neoforge) apply from: 'neoforge.gradle'
+// the client gametest library's own jar for the NeoForge tests (neoforge.gradle runs this)
+else if (gametests) tasks.register('gametestApi') {
+	doLast {
+		def jar = sourceSets.gametest.compileClasspath.files.find { it.name.startsWith('fabric-client-gametest-api-v1') }
+		java.nio.file.Files.copy(jar.toPath(), file(project.property('to')).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+		// the library of 1.21.4 looks names up in a list written with Fabric's own names: NeoForge needs the game's
+		def names = [:]
+		java.nio.file.FileSystems.newFileSystem(file(project.property('to')).toPath()).withCloseable { fs ->
+			java.nio.file.Files.list(fs.getPath('/')).filter { it.toString().endsWith('refmap.json') }.toList().each { list ->
+				if (!names) {
+					def lines = java.nio.file.Files.readAllLines(loom.mappingConfiguration.tinyMappings)
+					def spaces = lines[0].split('\t').drop(3) as List
+					int from = spaces.indexOf('intermediary'), to = spaces.indexOf('named')
+					lines.each { line ->
+						def c = line.split('\t')
+						if (c[0] == 'c') names[c[1 + from]] = c[1 + to]
+						else if (c.length > 3 && c[0] == '' && c[1] in ['m', 'f']) names[c[3 + from]] = c[3 + to]
+					}
+				}
+				list.text = list.text.replaceAll('net/minecraft/class_\\d+(\\$class_\\d+)*|(method|field)_\\d+') { all -> names[all[0]] ?: all[0] }
+			}
+			// and a few of its own fields stand for the game's
+			if (names) java.nio.file.Files.walk(fs.getPath('/net/fabricmc/fabric/mixin')).filter { it.toString().endsWith('.class') }.toList().each { path ->
+				def out = new org.objectweb.asm.ClassWriter(0)
+				new org.objectweb.asm.ClassReader(java.nio.file.Files.readAllBytes(path)).accept(new org.objectweb.asm.commons.ClassRemapper(out, new org.objectweb.asm.commons.Remapper() {
+					String mapFieldName(String owner, String name, String type) { names[name] ?: name }
+					String mapMethodName(String owner, String name, String type) { names[name] ?: name }
+				}), 0)
+				java.nio.file.Files.write(path, out.toByteArray())
+			}
+		}
+	}
+}
 // the settings of a run by its name, written the same way for both loaders
 def gameRuns = { String name, Closure settings ->
 	if (neoforge) neoForge.runs.matching { it.name == name }.configureEach { run ->

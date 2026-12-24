@@ -1,5 +1,6 @@
 package dev.slash3rss.slashclient.hud.neoforge;
 
+//#if MC >= 1.21.2
 import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
@@ -16,3 +17,4 @@ public final class VanillaHudElements {
 	public static final Identifier PLAYER_LIST = VanillaGuiLayers.TAB_LIST;
 	public static final Identifier OVERLAY_MESSAGE = VanillaGuiLayers.OVERLAY_MESSAGE;
 }
+//#endif

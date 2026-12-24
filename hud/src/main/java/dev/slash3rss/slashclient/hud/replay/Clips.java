@@ -74,7 +74,7 @@ public final class Clips {
 	private static long framesBytes;
 	/** At most a quarter of the game's memory for the buffer: a minute at 1440p could take gigabytes and crash it. */
 	private static final long MAX_BYTES = Runtime.getRuntime().maxMemory() / 4;
-	private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
+	static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "SlashClient clips");
 		t.setDaemon(true);
 		t.setPriority(Thread.MIN_PRIORITY);

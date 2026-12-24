@@ -14,7 +14,8 @@ shift
 # compiled once, so the games only start (several builds of the same classes at once would collide)
 ./gradlew compileGametestJava processGametestResources -Pmc="$mc" "$@" -q || exit 1
 
-NO_COMPILE="-x compileJava -x processResources -x compileGametestJava -x processGametestResources"
+# prepared: the shares also share the preprocessed sources, one deleting them would fail another just starting
+NO_COMPILE="-Pprepared -x compileJava -x processResources -x compileGametestJava -x processGametestResources"
 export NO_COMPILE
 pids=()
 for i in $(seq 1 "$n"); do rm -f "build/gametest-$i.log" "build/gametest-$i.status"; done
@@ -36,7 +37,13 @@ stop_game() {
   if command -v powershell.exe > /dev/null; then
     powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='java.exe'\" | Where-Object { \$_.CommandLine -like '*$mark *' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" > /dev/null 2>&1
   else
-    pkill -f "$mark " || true
+    # as on Windows: a game asked politely can get stuck while closing. NeoForge's error window is a program
+    # of its own here and has to go too: gradle waits for it as long as it is open
+    local game window
+    for game in $(pgrep -f "$mark "); do
+      for window in $(pgrep -P "$game"); do pkill -9 -P "$window"; kill -9 "$window"; done
+      kill -9 "$game"
+    done
   fi
 }
 share() {

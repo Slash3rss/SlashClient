@@ -18,15 +18,10 @@ config = "slashclient-hud.mixins.json"
 [[mixins]]
 config = "slashclient-hud-neoforge.mixins.json"
 
+# each NeoForge version is for one Minecraft version, so its range says both. It starts at the oldest build tried:
+# older ones know less (before MixinExtras 0.4 the HUD would be missing without a word), so NeoForge says what it needs
 [[dependencies.slashclient_hud]]
 modId = "neoforge"
-type = "required"
-versionRange = "${neoforge_range}"
-ordering = "NONE"
-side = "CLIENT"
-
-[[dependencies.slashclient_hud]]
-modId = "minecraft"
 type = "required"
 versionRange = "${neoforge_range}"
 ordering = "NONE"

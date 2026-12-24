@@ -1,5 +1,6 @@
 package dev.slash3rss.slashclient.hud.neoforge;
 
+//#if MC >= 1.21.2
 import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 
@@ -30,3 +31,4 @@ public final class HudElementRegistry {
 		CHANGES.forEach(c -> c.accept(e));
 	}
 }
+//#endif
