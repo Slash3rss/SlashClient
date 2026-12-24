@@ -231,6 +231,23 @@ else if (gametests) tasks.register('gametestApi') {
 	doLast {
 		def jar = sourceSets.gametest.compileClasspath.files.find { it.name.startsWith('fabric-client-gametest-api-v1') }
 		java.nio.file.Files.copy(jar.toPath(), file(project.property('to')).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+		// the library of 1.21.4 looks names up in a list written with Fabric's own names: NeoForge needs the game's
+		def names = [:]
+		java.nio.file.FileSystems.newFileSystem(file(project.property('to')).toPath()).withCloseable { fs ->
+			java.nio.file.Files.list(fs.getPath('/')).filter { it.toString().endsWith('refmap.json') }.toList().each { list ->
+				if (!names) {
+					def lines = java.nio.file.Files.readAllLines(loom.mappingConfiguration.tinyMappings)
+					def spaces = lines[0].split('\t').drop(3) as List
+					int from = spaces.indexOf('intermediary'), to = spaces.indexOf('named')
+					lines.each { line ->
+						def c = line.split('\t')
+						if (c[0] == 'c') names[c[1 + from]] = c[1 + to]
+						else if (c.length > 3 && c[0] == '' && c[1] in ['m', 'f']) names[c[3 + from]] = c[3 + to]
+					}
+				}
+				list.text = list.text.replaceAll('net/minecraft/class_\\d+(\\$class_\\d+)*|(method|field)_\\d+') { all -> names[all[0]] ?: all[0] }
+			}
+		}
 	}
 }
 // the settings of a run by its name, written the same way for both loaders
