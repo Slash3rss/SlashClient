@@ -350,7 +350,7 @@ if (obfuscated && fabric) tasks.named('remapJar').configure {
 tasks.register('bundle', Copy) {
 	def jarTask = forge ? (plugins.hasPlugin('net.minecraftforge.renamer') ? 'forgeJar' : 'jarJar') : obfuscated && fabric ? 'remapJar' : 'jar'
 	dependsOn tasks.named(jarTask)
-	def jarFile = tasks.named(jarTask).flatMap { it.archiveFile }
+	def jarFile = tasks.named(jarTask).flatMap { jarTask == 'forgeJar' ? it.output : it.archiveFile }
 	// (Forge's own version is made for one game version, so its jar is for that one only)
 	def targets = forge ? [v.getProperty('minecraft_version')] : v.getProperty('targets').split(',')*.trim()
 	into rootProject.file('build/bundle')
