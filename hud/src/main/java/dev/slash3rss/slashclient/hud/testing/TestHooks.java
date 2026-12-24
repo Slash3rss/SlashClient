@@ -1112,7 +1112,8 @@ public final class TestHooks {
 		cfg.chatLongHistory = longer;
 		cfg.chatHistoryLines = lines;
 		var chat = Compat.chat(net.minecraft.client.Minecraft.getInstance());
-		chat.clearMessages(false);
+		// the sent ones too: tests before this one may have sent some, and 1.20.1 forgets none
+		chat.clearMessages(true);
 		for (int i = 0; i < 1500; i++) {
 			//#if MC >= 26.1
 			chat.addClientSystemMessage(net.minecraft.network.chat.Component.literal("history line " + i));
