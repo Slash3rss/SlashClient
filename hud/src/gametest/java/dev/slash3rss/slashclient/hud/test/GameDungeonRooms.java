@@ -79,7 +79,7 @@ public class GameDungeonRooms implements FabricClientGameTest {
 			if (!opened.equals("false true")) throw new AssertionError("Opened by the inventory, by a chest's window: " + opened);
 			// a mob with a player's model (an NPC's id, as servers' NPCs have) in the 1×1 room: a mob there, not a player
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.testing.MapSortTestHooks.fakePlayer("Npc", x0 + 5 * c + 6.5, y, z0 + 6.5, true));
-			context.waitTicks(20);
+			context.waitTicks(40);
 			String npc = context.computeOnClient(mc -> TestHooks.dungeonRooms());
 			if (!npc.contains("mob tiles 2")) throw new AssertionError("A mob with a player's model on its room's tile: " + npc);
 			// such a mob on the tab list still: its name has health and a level in it, a player's has not

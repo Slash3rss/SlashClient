@@ -3,7 +3,7 @@ package dev.slash3rss.slashclient.hud.test;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 import dev.slash3rss.slashclient.hud.wiki.McWikiTestHooks;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 
@@ -23,7 +23,7 @@ public class GameMcWiki implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		if (TestFilter.skip(context, getClass())) return;
-		//#if MC >= 1.21.4
+		//#if MC >= 1.20.1
 		Map<String, String> answers = new HashMap<>();
 		answers.put("/mc-wiki/search?lang=pl&q=diament", read("search-pl-diament"));
 		answers.put("/mc-wiki/article?lang=pl&title=Diament", read("article-pl-diament"));
@@ -109,7 +109,7 @@ public class GameMcWiki implements FabricClientGameTest {
 		//#endif
 	}
 
-	//#if MC >= 1.21.4
+	//#if MC >= 1.20.1
 	/** The article a link in the infobox of "Diament" leads to: its title, its path in the bridge and its test answer. */
 	private static final String LINKED_TITLE = "Zasoby odnawialne", LINKED_PATH = "Zasoby+odnawialne", LINKED_FILE = "article-pl-zasoby-odnawialne";
 

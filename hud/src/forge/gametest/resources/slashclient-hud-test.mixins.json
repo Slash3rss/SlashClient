@@ -1,0 +1,9 @@
+{
+	"required": true,
+	"package": "dev.slash3rss.slashclient.hud.forgetest.mixin",
+	"compatibilityLevel": "JAVA_17",
+	"client": ["TestKeysMixin", "TestServerMixin", "TestTicksMixin"],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

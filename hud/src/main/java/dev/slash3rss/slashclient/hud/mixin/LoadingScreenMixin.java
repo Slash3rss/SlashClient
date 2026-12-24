@@ -23,6 +23,15 @@ abstract class LoadingScreenMixin {
 	//$ @Inject(method = "renderWithTooltip", at = @At("TAIL"))
 	//#endif
 	private void slashclient$loadingLook(GuiGraphicsExtractor g, int mx, int my, float delta, CallbackInfo ci) {
+		//#if MC < 1.21.2
+		//$ // the game's text stands a little in front of flat pictures: without this its title shows through ours
+		//$ var pose = ((net.minecraft.client.gui.GuiGraphics) g).pose();
+		//$ pose.pushPose();
+		//$ pose.translate(0, 0, 1);
+		//#endif
 		SlashLoading.afterRender((Screen) (Object) this, g, mx, my);
+		//#if MC < 1.21.2
+		//$ pose.popPose();
+		//#endif
 	}
 }

@@ -12,9 +12,12 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 //$ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //#else
 //$ import org.spongepowered.asm.mixin.injection.Inject;
-//$ import org.spongepowered.asm.mixin.injection.ModifyArgs;
+//$ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+//$ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+//$ import com.mojang.blaze3d.vertex.PoseStack;
+//$ import com.mojang.blaze3d.vertex.VertexConsumer;
+//$ import net.minecraft.world.phys.shapes.VoxelShape;
 //$ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-//$ import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 //#endif
 
 /**
@@ -81,15 +84,13 @@ abstract class BlockOutlineMixin {
 	//$ 	BlockOutline.widthPending = false;
 	//$ }
 	//#else
-	//$ @ModifyArgs(method = "renderHitOutline", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderShape(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/phys/shapes/VoxelShape;DDDFFFF)V"))
-	//$ private void slashclient$outlineColor(Args args) {
-	//$ 	int vanilla = Math.round((float) args.get(9) * 255f) << 24;
+	//$ // not @ModifyArgs: Forge cannot load the class Mixin makes for it
+	//$ @WrapOperation(method = "renderHitOutline", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderShape(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/phys/shapes/VoxelShape;DDDFFFF)V"))
+	//$ private void slashclient$outlineColor(PoseStack pose, VertexConsumer lines, VoxelShape shape, double x, double y, double z, float red, float green, float blue, float alpha, Operation<Void> original) {
+	//$ 	int vanilla = Math.round(alpha * 255f) << 24;
 	//$ 	int color = BlockOutline.color(vanilla);
-	//$ 	if (color == vanilla) return;
-	//$ 	args.set(6, (color >> 16 & 0xFF) / 255f);
-	//$ 	args.set(7, (color >> 8 & 0xFF) / 255f);
-	//$ 	args.set(8, (color & 0xFF) / 255f);
-	//$ 	args.set(9, (color >>> 24) / 255f);
+	//$ 	if (color == vanilla) original.call(pose, lines, shape, x, y, z, red, green, blue, alpha);
+	//$ 	else original.call(pose, lines, shape, x, y, z, (color >> 16 & 0xFF) / 255f, (color >> 8 & 0xFF) / 255f, (color & 0xFF) / 255f, (color >>> 24) / 255f);
 	//$ }
 	//$
 	//$ // the lines are drawn later in renderLevel, with the next batch change or endLastBatch

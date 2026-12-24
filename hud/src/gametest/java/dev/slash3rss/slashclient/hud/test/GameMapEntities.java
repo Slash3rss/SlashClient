@@ -123,6 +123,10 @@ public class GameMapEntities implements FabricClientGameTest {
 			StringBuilder expected = new StringBuilder();
 			// only the mobs this version of the game has
 			String[] all = java.util.Arrays.stream(ALL).filter(id -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.containsKey(net.minecraft.resources.Identifier.withDefaultNamespace(id))).toArray(String[]::new);
+			//#if MC < 1.21
+			//$ // 1.20.3 to 1.20.6 have the mobs of 1.21 already, but only in worlds with the experiment on
+			//$ all = java.util.Arrays.stream(all).filter(id -> !id.equals("breeze") && !id.equals("bogged")).toArray(String[]::new);
+			//#endif
 			java.util.List<String> sorted = new java.util.ArrayList<>(java.util.List.of(all));
 			sorted.sort(null);
 			for (String id : sorted) expected.append(id).append(":head,");

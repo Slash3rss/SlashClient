@@ -57,7 +57,10 @@ public class GameCosmetics implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.wear("pet", "allay"));
 			context.runOnClient(mc -> TestHooks.wear("aura", "souls"));
 			context.waitTicks(30);
+			//#if MC >= 1.21.2
+			// (no wings before, so the cape stays)
 			if (!context.computeOnClient(mc -> TestHooks.capeTexture()).equals("none")) throw new AssertionError("The cape shows under the wings");
+			//#endif
 			context.takeScreenshot("cosmetics-wings-back");
 			context.runOnClient(mc -> TestHooks.cosmeticsSelf("aurora", true));
 			context.waitTicks(10);

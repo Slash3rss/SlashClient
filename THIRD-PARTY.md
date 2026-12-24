@@ -38,10 +38,11 @@ These parts are not SlashClient's own. They keep their own licences, whatever [L
 | Outfit (font) | mod | OFL-1.1 (`hud/src/main/resources/assets/slashclient-hud/font/ofl_license.txt`) |
 | Font Awesome Free (icons turned into pictures) | mod | CC-BY-4.0 (`…/slashclient-hud/textures/icon/fontawesome_license.txt`) |
 | JLayer 1.0.1 (javazoom:jlayer) | mod | LGPL-2.0-or-later ([LGPL-2.1 text](LICENSES/LGPL-2.1-or-later.txt)) |
+| MixinExtras 0.5.4 (io.github.llamalad7:mixinextras-forge) | mod (Forge, up to 1.21.8) | MIT |
 | androidbrowserhelper and AndroidX | phone app | Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0) |
 | Gradle Wrapper | build scripts in `hud/` and `android/` | Apache-2.0 |
 
-- **JLayer** (© JavaZoom and others) is shipped unchanged as a separate jar inside the mod (`META-INF/jars/`, on NeoForge `META-INF/jarjar/`), so it can be
+- **JLayer** (© JavaZoom and others) is shipped unchanged as a separate jar inside the mod (`META-INF/jars/`, on NeoForge and Forge `META-INF/jarjar/`), so it can be
   replaced with another build. Its source:
   https://repo1.maven.org/maven2/javazoom/jlayer/1.0.1/jlayer-1.0.1-sources.jar
 - **Electron** also contains Chromium and Node.js; their notices are in `LICENSES.chromium.html` in the launcher's folder.

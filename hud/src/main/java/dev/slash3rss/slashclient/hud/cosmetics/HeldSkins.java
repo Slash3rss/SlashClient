@@ -153,6 +153,8 @@ public final class HeldSkins {
 	//$ 	var manager = Minecraft.getInstance().getModelManager();
 	//#if NEOFORGE && MC >= 1.21
 	//$ 	var ours = manager.getModel(net.minecraft.client.resources.model.ModelResourceLocation.standalone(legacyModel(skin, blocking ? BLOCKING : "")));
+	//#elif FORGE && MC >= 1.21
+	//$ 	var ours = manager.getModel(new net.minecraft.client.resources.model.ModelResourceLocation(legacyModel(skin, blocking ? BLOCKING : ""), "inventory"));
 	//#else
 	//$ 	var ours = manager.getModel(legacyModel(skin, blocking ? BLOCKING : ""));
 	//#endif

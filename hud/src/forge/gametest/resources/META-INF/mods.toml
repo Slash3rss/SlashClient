@@ -1,0 +1,15 @@
+modLoader = "javafml"
+loaderVersion = "*"
+license = "GPL-3.0-only"
+
+[[mods]]
+modId = "slashclient_hud_test"
+version = "1.0.0"
+displayName = "SlashClient tests"
+
+[[dependencies.slashclient_hud_test]]
+modId = "slashclient_hud"
+mandatory = true
+versionRange = "*"
+ordering = "AFTER"
+side = "CLIENT"

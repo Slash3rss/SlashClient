@@ -13,8 +13,10 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
+//#if MC >= 1.20.3
 import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
+//#endif
 
 import java.util.List;
 import java.util.Optional;
@@ -54,7 +56,13 @@ public class GameServerPacks implements FabricClientGameTest {
 	}
 
 	private static void push(TestSingleplayerContext world, UUID id, boolean required) {
+		//#if MC >= 1.20.5
 		world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new ClientboundResourcePackPushPacket(id, URL, "", required, Optional.empty())));
+		//#elif MC >= 1.20.3
+		//$ world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new ClientboundResourcePackPushPacket(id, URL, "", required, null)));
+		//#else
+		//$ world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new net.minecraft.network.protocol.game.ClientboundResourcePackPacket(URL, "", required, null)));
+		//#endif
 	}
 
 	//#if MC >= 26.3
@@ -228,7 +236,11 @@ public class GameServerPacks implements FabricClientGameTest {
 	//#endif
 
 	private static void pop(TestSingleplayerContext world, UUID id) {
+		//#if MC >= 1.20.3
 		world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new ClientboundResourcePackPopPacket(Optional.of(id))));
+		//#else
+		//$ // there is nothing that takes a pack away
+		//#endif
 	}
 
 	/** Waits for a resource reload that may be about to start: until it shows (a moment at most), then until it is done. */
@@ -343,8 +355,13 @@ public class GameServerPacks implements FabricClientGameTest {
 			SlashHud.config.serverPackDefault = "ignore";
 			ServerPacks.heard.clear();
 			push(world, UUID.randomUUID(), true);
-			List<String> ignore = heard(context, 3);
-			if (!ignore.equals(List.of("ACCEPTED", "DOWNLOADED", "SUCCESSFULLY_LOADED")) || !ServerPacks.lastDecision.equals("ignore"))
+			//#if MC >= 1.20.3
+			List<String> want = List.of("ACCEPTED", "DOWNLOADED", "SUCCESSFULLY_LOADED");
+			//#else
+			//$ List<String> want = List.of("ACCEPTED", "SUCCESSFULLY_LOADED");
+			//#endif
+			List<String> ignore = heard(context, want.size());
+			if (!ignore.equals(want) || !ServerPacks.lastDecision.equals("ignore"))
 				throw new AssertionError("Ignore: the server heard " + ignore + " (" + ServerPacks.lastDecision + ")");
 			if (context.computeOnClient(mc -> Compat.screen(mc) != null)) throw new AssertionError("Ignore: a screen opened");
 			context.takeScreenshot("server-packs-ignored");
@@ -366,7 +383,13 @@ public class GameServerPacks implements FabricClientGameTest {
 			for (int i = 0; i < 40 && !ServerPacks.lastDecision.equals("accept"); i++) context.waitTick();
 			context.waitTicks(10);
 			if (!ServerPacks.lastDecision.equals("accept")) throw new AssertionError("Accept: no decision");
-			if (context.computeOnClient(mc -> Compat.screen(mc) != null)) throw new AssertionError("Accept: a prompt opened");
+			String asked = context.computeOnClient(mc -> String.valueOf(Compat.screen(mc)));
+			//#if MC < 1.20.3
+			//$ // the pack's address leads nowhere, and there the game says so on a screen of the same kind: not a question
+			//$ if (asked.contains("ConfirmScreen") && context.computeOnClient(mc -> Compat.screen(mc).getTitle().getString().equals(net.minecraft.network.chat.Component.translatable("multiplayer.texturePrompt.failure.line1").getString()))) asked = "null";
+			//$ context.setScreen(() -> null);
+			//#endif
+			if (!asked.equals("null")) throw new AssertionError("Accept: a prompt opened: " + asked);
 			pop(world, accepted);
 			context.waitTicks(10);
 
@@ -376,7 +399,11 @@ public class GameServerPacks implements FabricClientGameTest {
 			for (int i = 0; i < 40 && !context.computeOnClient(mc -> Compat.screen(mc) != null); i++) context.waitTick();
 			context.waitTicks(5);
 			String prompt = context.computeOnClient(mc -> Compat.screen(mc) == null ? "none" : Compat.screen(mc).getClass().getName());
+			//#if MC >= 1.20.3
 			if (!prompt.contains("PackConfirmScreen")) throw new AssertionError("Prompt: no question, the screen is " + prompt);
+			//#else
+			//$ if (!prompt.contains("ConfirmScreen")) throw new AssertionError("Prompt: no question, the screen is " + prompt);
+			//#endif
 			context.takeScreenshot("server-packs-prompt");
 			context.setScreen(() -> null);
 			context.waitTicks(5);
@@ -385,7 +412,9 @@ public class GameServerPacks implements FabricClientGameTest {
 			//#endif
 			// the server's packs taken off while still in the world, and the reload that brings waited for: left to
 			// the leaving, that reload ran while the world was being closed and the game hung there
+			//#if MC >= 1.20.3
 			world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().get(0).connection.send(new ClientboundResourcePackPopPacket(Optional.empty())));
+			//#endif
 			waitReload(context);
 		} finally {
 			ServerPacks.listening = false;

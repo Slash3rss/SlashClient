@@ -33,7 +33,10 @@ public class GameLiveCosmetics implements FabricClientGameTest {
 			String worn = context.computeOnClient(mc -> TestHooks.wornAll(self));
 			if (!worn.equals(new java.util.TreeMap<>(set).toString())) throw new AssertionError("The live set did not apply: " + worn);
 			context.waitTicks(30);
+			//#if MC >= 1.21.2
+			// (no wings before, so the cape stays)
 			if (!context.computeOnClient(mc -> TestHooks.capeTexture()).equals("none")) throw new AssertionError("The cape shows under the new wings");
+			//#endif
 			context.takeScreenshot("live-cosmetics-after");
 
 			// a new set replaces the old one whole: only the new cape stays

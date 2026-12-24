@@ -164,7 +164,7 @@ public class GameServerList implements FabricClientGameTest {
 			ServerData words = server("w", "text.test"), old = server("o", "old.test");
 			words.version = net.minecraft.network.chat.Component.literal("NOWY SEZON w sobotę");
 			old.version = net.minecraft.network.chat.Component.literal("1.8.9");
-			//#if MC >= 1.21
+			//#if MC >= 1.20.5
 			words.setState(ServerData.State.INCOMPATIBLE);
 			old.setState(ServerData.State.INCOMPATIBLE);
 			//#else

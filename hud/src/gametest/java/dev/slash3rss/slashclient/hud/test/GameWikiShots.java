@@ -254,7 +254,7 @@ public class GameWikiShots implements FabricClientGameTest {
 
 		// TNT with its fuse counted down
 		context.runOnClient(mc -> SlashHud.config.tntTimer = true);
-		server.runCommand("execute as @p at @s rotated ~ 0 run summon tnt ^ ^ ^4 {fuse:200,NoGravity:1b}");
+		server.runCommand("execute as @p at @s rotated ~ 0 run summon tnt ^ ^ ^4 {fuse:200,Fuse:200,NoGravity:1b}");
 		server.runCommand("execute as @p at @s run tp @s ~ ~ ~ facing entity @e[type=tnt,limit=1] feet");
 		context.waitTicks(20);
 		region(context, "tnt", 0.5, 0.5, 300, 200);

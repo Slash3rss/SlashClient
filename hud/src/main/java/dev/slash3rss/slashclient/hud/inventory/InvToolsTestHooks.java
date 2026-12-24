@@ -1,5 +1,5 @@
 // only the client gametests call these, and their API came in 1.21.4
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 package dev.slash3rss.slashclient.hud.inventory;
 
 import dev.slash3rss.slashclient.hud.mixin.ContainerScreenAccessor;
@@ -85,7 +85,11 @@ public final class InvToolsTestHooks {
 		Minecraft mc = Minecraft.getInstance();
 		ItemStack s = mc.player.getInventory().getItem(inventorySlot);
 		StringBuilder out = new StringBuilder(ShulkerPreview.describe(s)).append('|');
+		//#if MC >= 1.20.5
 		for (Component line : s.getTooltipLines(net.minecraft.world.item.Item.TooltipContext.of(mc.level), mc.player, TooltipFlag.NORMAL)) out.append(line.getString()).append(';');
+		//#else
+		//$ for (Component line : s.getTooltipLines(mc.player, TooltipFlag.NORMAL)) out.append(line.getString()).append(';');
+		//#endif
 		return out.toString();
 	}
 

@@ -2,7 +2,7 @@ package dev.slash3rss.slashclient.hud.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.slash3rss.slashclient.hud.ui.HudEditScreen;
-//#if MC >= 1.21.4
+//#if MC >= 1.20.1
 import dev.slash3rss.slashclient.hud.inventory.InvToolsTestHooks;
 //#endif
 import dev.slash3rss.slashclient.hud.testing.MapSortTestHooks;
@@ -403,7 +403,11 @@ public class GameInventoryTools implements FabricClientGameTest {
 		expect(context, "stone x10,dirt x4,", 1, "dirt x32", "dirt out of the chest beside a locked slot");
 		// the bundle stays in its slot: the wheel is the game's there
 		roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(2)), -1);
+		//#if MC >= 1.21.2
 		expect(context, "stone x10,dirt x4,-,", 2, "red_bundle x1", "the wheel over a bundle");
+		//#else
+		//$ expect(context, "stone x10,dirt x4,-,", 2, "bundle x1", "the wheel over a bundle");
+		//#endif
 		context.runOnClient(mc -> MapSortTestHooks.closeWindow());
 		context.waitTicks(5);
 		// a crafting table: a log goes into the grid, and the planks offered for it are not crafted by the wheel
