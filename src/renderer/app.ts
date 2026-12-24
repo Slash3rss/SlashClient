@@ -49,7 +49,7 @@ import { askDependants, depsDetails, modsCount, pickOrphans } from './modDepsUi'
 import { showContextMenu } from './contextMenu';
 import { brokenBy, orphansAfter, planChange, type ModNode } from '../shared/modDeps';
 import { selectAllVisible, selectRange, visibleSelection } from '../shared/selection';
-import { hudRuns, hudVersionsFor, NO_HUD, type HudVersions, QUILT_MIN, quiltLacks, quiltTooOld } from '../shared/hudLoaders';
+import { hudRuns, hudVersionsFor, newerLoaderNeeded, NO_HUD, type HudVersions, quiltLacks } from '../shared/hudLoaders';
 
 declare global {
   interface Window {
@@ -457,10 +457,10 @@ function renderHudHint() {
   const version = resolvedVersion((form.elements.namedItem('versionId') as HTMLSelectElement | HTMLInputElement).value);
   // vanilla profiles get it through a hidden Fabric, like Feather; Quilt runs Fabric mods; NeoForge and Forge have builds of their own
   const supported = hudVersionsFor(loader, store.hudVersions ?? NO_HUD);
-  const quilt = loader === 'quilt' && quiltTooOld((form.elements.namedItem('loaderVersion') as HTMLSelectElement).value);
+  const newer = newerLoaderNeeded(loader, version, (form.elements.namedItem('loaderVersion') as HTMLSelectElement).value, store.hudVersions ?? NO_HUD);
   const hint = !supported.length && (loader === 'forge' || loader === 'neoforge')
     ? t('jeszcze nie dla {0}; działa w profilach vanilla, Fabric i Quilt', LOADER_NAMES[loader])
-    : quilt ? t('potrzebuje Quilt Loadera {0} albo nowszego', QUILT_MIN)
+    : newer ? (loader === 'quilt' ? t('potrzebuje Quilt Loadera {0} albo nowszego', newer) : t('potrzebuje {0} {1} albo nowszego', LOADER_NAMES[loader as keyof typeof LOADER_NAMES], newer))
     : supported.includes(version)
       ? t('FPS, ping, CPS, pancerz, klawisze i więcej. W grze Prawy Shift otwiera edycję.')
       : t('jeszcze nie dla {0}; dostępny dla {1}', version, supported.join(', ') || '—');

@@ -398,7 +398,7 @@ tasks.register('bundle', Copy) {
 	dependsOn tasks.named(jarTask)
 	def jarFile = tasks.named(jarTask).flatMap { jarTask == 'forgeJar' ? it.output : it.archiveFile }
 	// (Forge's own version is made for one game version, so its jar is for that one only)
-	def targets = forge ? [v.getProperty('minecraft_version')] : v.getProperty('targets').split(',')*.trim()
+	def targets = forge ? [v.getProperty('minecraft_version')] : (v.getProperty("${loader}_targets") ?: v.getProperty('targets')).split(',')*.trim()
 	into rootProject.file('build/bundle')
 	targets.each { target ->
 		from(jarFile) { rename { fabric ? "slashclient-hud-${target}.jar" : "slashclient-hud-${loader}-${target}.jar" } }

@@ -4,9 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
+import { addModsArgs, fitsForge, fitsQuilt, forgeModArgs, hasFabricApi, hudJarFor, hudVersions, oldestLoaders, prepareHud, stageJar, writeLauncherInfo } from '../src/main/hud';
 import { decodeHud, encodeHud, exportHud, importHud } from '../src/main/hudShare';
-import { hudRuns, hudVersionsFor, quiltTooOld } from '../src/shared/hudLoaders';
+import { hudRuns, hudVersionsFor, newerLoaderNeeded, NO_HUD } from '../src/shared/hudLoaders';
 import { setLang } from '../src/shared/i18n';
 
 setLang('pl');
@@ -98,8 +98,8 @@ describe('SlashClient HUD', () => {
   });
 
   it('knows which Quilt can run it', () => {
-    assert.deepEqual(['', '0.30.2', '0.31.0-beta.9', '1.0.0'].filter(quiltTooOld), []);
-    assert.deepEqual(['0.29.2', '0.30.1', '0.30.2-beta.1'].filter((v) => !quiltTooOld(v)), []);
+    assert.deepEqual(['', '0.30.2', '0.31.0-beta.9', '1.0.0'].filter((v) => newerLoaderNeeded('quilt', '26.3', v, NO_HUD)), []);
+    assert.deepEqual(['0.29.2', '0.30.1', '0.30.2-beta.1'].filter((v) => !newerLoaderNeeded('quilt', '26.3', v, NO_HUD)), []);
     const fabric = ['1.20.1', '26.3', '26.4', '26.4.1'];
     const all = { fabric, neoforge: ['26.2'], forge: [] };
     assert.deepEqual(hudVersionsFor('quilt', all), ['1.20.1', '26.3']);
@@ -181,6 +181,25 @@ describe('SlashClient HUD on NeoForge and Forge', () => {
       await fs.rm(root, { recursive: true });
     });
   }
+
+  it('says which NeoForge or Forge a profile needs when its own is too old', async () => {
+    const { root, bundle } = await setup();
+    const jar = (file: string, toml: string, loader: string, range: string) => {
+      const zip = new AdmZip();
+      zip.addFile(toml, Buffer.from(`modLoader = "javafml"\n[[mods]]\nmodId = "slashclient_hud"\nversion = "1"\n[[dependencies.slashclient_hud]]\nmodId = "${loader}"\nmandatory = true\nversionRange = "${range}"\n`));
+      return fs.writeFile(path.join(bundle, file), zip.toBuffer());
+    };
+    await jar('slashclient-hud-neoforge-1.21.9.jar', 'META-INF/neoforge.mods.toml', 'neoforge', '[21.9.16-beta,21.11)');
+    await jar('slashclient-hud-forge-1.20.1.jar', 'META-INF/mods.toml', 'forge', '[47.1.0,)');
+    const all = await hudVersions(bundle);
+    all.oldest = await oldestLoaders(bundle, all);
+    assert.deepEqual(all.oldest, { neoforge: { '1.21.9': '21.9.16-beta' }, forge: { '1.20.1': '47.1.0' } });
+    assert.equal(newerLoaderNeeded('neoforge', '1.21.9', '21.9.15-beta', all), '21.9.16-beta');
+    for (const v of ['21.9.16-beta', '21.9.16', '21.9.17-beta', '']) assert.equal(newerLoaderNeeded('neoforge', '1.21.9', v, all), undefined, v);
+    assert.equal(hudRuns('forge', '1.20.1', '47.0.50', all), false);
+    assert.equal(hudRuns('forge', '1.20.1', '47.4.0', all), true);
+    await fs.rm(root, { recursive: true });
+  });
 
   it('keeps the build a running game uses, and clears builds of the same version after two days', async () => {
     const { root } = await setup();

@@ -448,6 +448,7 @@ const EN: Record<string, string> = {
   'Wczytano ustawienia HUD z kodu. Zobaczysz je przy następnym uruchomieniu gry.': 'HUD settings loaded from the code. You will see them the next time the game starts.',
   'jeszcze nie dla {0}; działa w profilach vanilla, Fabric i Quilt': 'not for {0} yet; works in vanilla, Fabric and Quilt profiles',
   'potrzebuje Quilt Loadera {0} albo nowszego': 'needs Quilt Loader {0} or newer',
+  'potrzebuje {0} {1} albo nowszego': 'needs {0} {1} or newer',
   'FPS, ping, CPS, pancerz, klawisze i więcej. W grze Prawy Shift otwiera edycję.': 'FPS, ping, CPS, armour, keystrokes and more. In game, Right Shift opens the editor.',
   'jeszcze nie dla {0}; dostępny dla {1}': 'not for {0} yet; available for {1}',
   'Mod SlashClient': 'SlashClient mod',

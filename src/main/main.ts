@@ -103,7 +103,7 @@ const consoleHistory = new ConsoleHistory(path.join(paths.root, 'console'));
 let gnomeHintShown = false;
 import { checkModsFolder, inspectModsFolder, installedModIds, type ModOrigin } from './modcheck';
 import { binContent, emptyBin, restoreContent } from './contentBin';
-import { addModsArgs, hudVersions, prepareHud } from './hud';
+import { addModsArgs, hudVersions, oldestLoaders, prepareHud } from './hud';
 import { NO_HUD } from '../shared/hudLoaders';
 import { exportHud, importHud } from './hudShare';
 import { distroName, osName, readBenchmarks, type BenchmarkResult, type DeviceSpecs } from './benchmark';
@@ -3773,6 +3773,7 @@ app.whenReady().then(async () => {
   // players who already use the launcher never get the first-run wizard
   if (markExistingUser(store)) await saveStore(store);
   hudSupported = await hudVersions(HUD_DIR);
+  hudSupported.oldest = await oldestLoaders(HUD_DIR, hudSupported);
   // first start: follow the system language
   if (!store.settings.language) store.settings.language = app.getLocale().toLowerCase().startsWith('pl') ? 'pl' : 'en';
   setLang(store.settings.language);
