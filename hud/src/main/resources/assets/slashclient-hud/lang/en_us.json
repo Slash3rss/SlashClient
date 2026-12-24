@@ -518,6 +518,7 @@
 	"slashclient-hud.cameraDistance.key": "Only while its key is held",
 	"slashclient-hud.cameraDistance.reset": "Back to it after leaving F5",
 	"slashclient-hud.cameraDistance.value": "Camera distance: %s blocks",
+	"slashclient-hud.cameraDistance.first": "First change the view to third person (F5)",
 	"slashclient-hud.share.pointTitle": "Share %s",
 	"slashclient-hud.share.subtitle": "%s · with the friends you pick (SlashClient)",
 	"slashclient-hud.share.send": "Send",

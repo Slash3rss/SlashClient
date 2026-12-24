@@ -1680,9 +1680,8 @@ public class HudEditScreen extends Screen {
 		//#else
 		//$ if (super.mouseClicked(e.x(), e.y(), e.button())) return true;
 		//#endif
-		if (search != null) search.setFocused(false);
-		if (presetName != null) presetName.setFocused(false);
-		for (EditBox box : textFields.values()) box.setFocused(false);
+		// through the screen: a field it still counted as chosen would not take a click again
+		setFocused(null);
 		HudModule last = clicked;
 		clicked = null;
 		if (e.button() == InputConstants.MOUSE_BUTTON_RIGHT && !window) {

@@ -73,6 +73,11 @@ public class GameModules implements FabricClientGameTest {
 			context.waitTicks(5);
 			String kept = context.computeOnClient(mc -> TestHooks.listKept());
 			if (!kept.equals("k 30.0")) throw new AssertionError("The list after going back from settings (search scroll): " + kept);
+			// the search box after a click beside it, as after switching a module on: it takes typing again
+			context.setScreen(dev.slash3rss.slashclient.hud.ui.HudEditScreen::settingsWindow);
+			context.waitTicks(5);
+			String again = context.computeOnClient(mc -> TestHooks.searchAgain());
+			if (!again.equals("true false true")) throw new AssertionError("The search box clicked, left and clicked again: " + again);
 			// starred cards first: the clock starred goes to the top; unstarred, back in its place
 			context.setScreen(dev.slash3rss.slashclient.hud.ui.HudEditScreen::settingsWindow);
 			context.waitTicks(5);
