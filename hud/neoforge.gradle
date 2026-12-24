@@ -52,6 +52,8 @@ dependencies {
 	// an MP3 file as a notice's own sound (CustomSounds), as on Fabric: shipped inside the mod
 	implementation 'javazoom:jlayer:1.0.1'
 	jarJar 'javazoom:jlayer:1.0.1'
+	// from 1.21.9 a plain library is found by itself in a game started from here
+	if (compareVersions(mc, '1.21.9') < 0) additionalRuntimeClasspath 'javazoom:jlayer:1.0.1'
 	if (testApi) gametestCompileOnly files(testApiJar)
 }
 
