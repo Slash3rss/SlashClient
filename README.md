@@ -73,8 +73,8 @@ Strona: <https://slashclient.pl>. Poradniki dla graczy: [wiki](https://github.co
 - status „Nie przeszkadzać” wycisza powiadomienia od znajomych i społeczności (osiągnięcia zostają) i trafia też do gry,
 - status na Discordzie (na SkyUp.pl z sektorem).
 
-**Mod SlashClient** (mod Fabric w `hud/`, dawniej „SlashClient HUD”), instalowany przez launcher razem z Fabric API.
-Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.5, 1.21.6–1.21.8, 1.21.9–1.21.10, 1.21.11, 26.1.x, 26.2, 26.3 i 26.4:
+**Mod SlashClient** (`hud/`, dla Fabrica, a na wybranych wersjach gry także dla NeoForge i Forge; dawniej „SlashClient HUD”), instalowany przez launcher razem z Fabric API.
+Na Fabricu Minecraft 1.20.1, 1.21.1, 1.21.4, 1.21.5, 1.21.6–1.21.8, 1.21.9–1.21.10, 1.21.11, 26.1.x, 26.2, 26.3 i 26.4:
 
 - moduły: FPS, ping, CPS, współrzędne (też Netheru), prędkość, zegar, serwer, gracze, pamięć, CPU, GPU, TPS, sieć, biom,
   pora dnia, światło, czas sesji, combo, zasięg, sprint/skradanie, nasycenie, licznik przedmiotów, cel, pancerz, efekty,
@@ -128,6 +128,9 @@ Mod jest dołączony do launchera. HUD nie trafia do `mods/` gracza: launcher ko
 go do `hud/` w folderze danych i wstrzykuje przy starcie przez `-Dfabric.addMods` (w Quilcie `-Dloader.addMods`). Profile Fabric dostają go wprost, tak samo Quilt od wersji 0.30.2 (oprócz gry 26.4), a profile
 vanilla są uruchamiane przez ukryty Fabric Loader (jak w Feather), którego folder modów wskazuje pusty katalog.
 Gdy profil nie ma własnego Fabric API, launcher pobiera je z Modrinth do `hud/fabric-api/<wersja>/` i wstrzykuje tak samo.
+NeoForge i Forge mają własne jary (`slashclient-hud-neoforge-<wersja>.jar`, `slashclient-hud-forge-<wersja>.jar`), bez Fabric
+API. Starsze (NeoForge do 1.21.8, Forge do 1.20.2) dostają je przez `--fml.mods`, nowsze na classpath. Które wersje działają
+z którym loaderem, launcher czyta z nazw jarów w `dist/hud`.
 Znajomi i czat w grze idą przez lokalny most launchera (127.0.0.1, klucz na sesję), więc gra nie dostaje tokenu konta.
 
 ## Aktualizacje
@@ -182,7 +185,7 @@ Status odnawia się co 30 s, więc pojawi się też, gdy Discord zostanie urucho
 | `src/main/lan.ts`      | światy LAN dla znajomych |
 | `src/main/main.ts`     | proces główny Electrona i IPC |
 | `src/renderer/`        | interfejs |
-| `hud/`                 | mod SlashClient (Fabric, Java) |
+| `hud/`                 | mod SlashClient (Fabric, NeoForge i Forge, Java) |
 | `server/`              | serwer znajomych, API i strona |
 | `release-notes/`       | opisy wydań (`v<wersja>.md`) |
 

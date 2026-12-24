@@ -17,6 +17,7 @@ export const PERF_MODS: Record<string, { slugs: string[]; why: string }[]> = {
   ],
   neoforge: [
     { slugs: ['sodium', 'embeddium'], why: 'szybsze renderowanie' },
+    { slugs: ['lithium'], why: 'szybsza logika gry' },
     { slugs: ['ferrite-core'], why: 'mniej pamięci' },
     { slugs: ['modernfix'], why: 'szybszy start' },
     { slugs: ['entityculling'], why: 'nie rysuje niewidocznych bytów' },

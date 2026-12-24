@@ -62,7 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - name: Mod SlashClient (Fabric, every game version)
+      - name: Mod SlashClient (every game version and loader)
         working-directory: hud
         shell: bash
         run: ./build-all.sh

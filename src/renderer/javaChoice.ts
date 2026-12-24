@@ -9,7 +9,7 @@ import { effectiveJavaVendor, isJavaVendor, JAVA_VENDOR_NAMES, type JavaVendor }
  * the runs live in the main process (src/main/javaVendors.ts, src/main/javaCompare.ts).
  */
 
-interface JavaProfile { id: string; javaPath: string; javaVendor?: string; hud?: boolean; loader: string }
+interface JavaProfile { id: string; javaPath: string; javaVendor?: string; hud?: boolean; loader: string; versionId: string; loaderVersion: string }
 interface Fps { avg: number; low1: number }
 interface CompareRun { vendor: JavaVendor; release?: string; result: { fps: Fps; version: string } }
 interface Comparison { at: number; version: string; runs: [CompareRun, CompareRun]; avgChange: number; low1Change: number }
@@ -21,6 +21,8 @@ export interface JavaChoiceDeps {
   errorText: (err: unknown) => string;
   editing: () => string | undefined;
   profile: (id: string) => JavaProfile | undefined;
+  /** Whether the profile's game starts with the SlashClient mod. */
+  hudRuns: (profile: JavaProfile) => boolean;
   defaultVendor: () => string | undefined;
   accountId: () => string;
   running: (profileId: string) => boolean;
@@ -70,10 +72,10 @@ export function initJavaChoice(d: JavaChoiceDeps) {
     else if (comparing) note = comparing === p.id ? t('Trwa porównanie…') : t('Trwa porównanie w innym profilu.');
     else if (!current) note = t('Porównanie działa z Javą pobieraną przez launcher (bez własnej ścieżki).');
     else if (!chosen || chosen === current) note = t('Wybierz wyżej inną Javę, żeby porównać ją z obecną ({0}).', name(current));
-    else if (p.hud === false || !['vanilla', 'fabric', 'quilt'].includes(p.loader)) note = t('Scena testowa działa z modem SlashClient: w profilu Fabric, Quilt lub vanilla z włączonym HUD.');
+    else if (!d.hudRuns(p)) note = t('Scena testowa działa z modem SlashClient: w profilu z włączonym HUD, z loaderem i wersją gry, które mod obsługuje.');
     else note = t('Dwa przeloty sceny testowej, około 2 × 1,5 minuty: {0}, potem {1}. Gra zamknie się sama po każdym.', name(current), name(chosen));
     $('#java-compare-note').textContent = note;
-    button.disabled = !!comparing || !p || !current || !chosen || chosen === current || p.hud === false || !['vanilla', 'fabric', 'quilt'].includes(p.loader);
+    button.disabled = !!comparing || !p || !current || !chosen || chosen === current || !d.hudRuns(p);
   }
 
   function renderComparison(c: Comparison | undefined) {

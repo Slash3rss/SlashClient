@@ -1,6 +1,6 @@
 import { locale, t } from '../shared/i18n';
 import { newestRelease, wizardVersions } from '../shared/firstRun';
-import { hudVersionsFor } from '../shared/hudLoaders';
+import { hudVersionsFor, NO_HUD, type HudVersions } from '../shared/hudLoaders';
 import { PERF_PRESETS, partOn, suggestedPreset, type PerfPreset } from '../shared/perfPresets';
 import { recommendedMemoryMb } from '../main/jvm';
 import type { SlashApi } from '../main/preload';
@@ -26,7 +26,7 @@ interface Profile {
   id: string; name: string; versionId: string; loader: string; loaderVersion: string; memoryMb: number; hud?: boolean;
   perfPreset?: PerfPreset; perfOff?: string[];
 }
-interface Store { systemMemoryMb: number; platform?: string; arch?: string; board?: string; hudVersions?: string[] }
+interface Store { systemMemoryMb: number; platform?: string; arch?: string; board?: string; hudVersions?: HudVersions }
 
 export interface ProfileWizardDeps {
   api: SlashApi;
@@ -72,13 +72,14 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
     preset: 'off' as PerfPreset, name: '', nameTouched: false,
   };
 
-  const fabricLike = () => choice.loader === 'fabric' || choice.loader === 'quilt';
+  // a game with mods: performance mods and ours (where it was built for that loader)
+  const modded = () => choice.loader !== 'vanilla';
   // which versions have the HUD in the picked kind of game (vanilla here is the plain game: marked as with Fabric)
-  const hudVersions = () => new Set(hudVersionsFor(choice.loader === 'quilt' ? 'quilt' : 'fabric', deps.store().hudVersions ?? []));
+  const hudVersions = () => new Set(hudVersionsFor(choice.loader, deps.store().hudVersions ?? NO_HUD));
   const versionLabel = (id: string) => (id === 'latest-release' ? t('Najnowsze wydanie') : id);
   const loaderName = (l: Loader) => ({ fabric: 'Fabric', vanilla: 'Minecraft', quilt: 'Quilt', neoforge: 'NeoForge', forge: 'Forge' })[l];
   // a preset with its mods part brings the performance mods too
-  const perfMods = () => fabricLike() && (choice.perf || partOn(choice.preset, [], 'mods'));
+  const perfMods = () => modded() && (choice.perf || partOn(choice.preset, [], 'mods'));
   const recommended = () => recommendedMemoryMb(deps.store().systemMemoryMb || 8192, choice.loader, perfMods() ? PERF_MOD_COUNT : 0);
   const defaultName = () => `${choice.loader === 'fabric' ? 'SlashClient' : loaderName(choice.loader)} ${versionLabel(choice.versionId || 'latest-release')}`;
 
@@ -188,10 +189,10 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
     const all = control<HTMLInputElement>('input', { type: 'checkbox', checked: allVersions });
     all.addEventListener('change', () => { allVersions = all.checked; render(); });
     const hint = el('small', { className: 'muted' });
-    if (fabricLike() && choice.versionId) {
+    if (modded() && choice.versionId) {
       hint.textContent = hud.has(choice.versionId)
         ? t('SlashClient HUD działa w tej wersji: FPS, CPS, pancerz, klawisze i więcej.')
-        : t('SlashClient HUD nie jest jeszcze dostępny dla {0}. Wersje z HUD: {1}.', choice.versionId, [...hud].join(', ') || '—');
+        : t('SlashClient HUD nie jest jeszcze dostępny dla {0}. Wersje z HUD: {1}.', choice.loader === 'fabric' ? choice.versionId : `${loaderName(choice.loader)} ${choice.versionId}`, [...hud].join(', ') || '—');
     }
     const pick = (loader: Loader) => () => {
       choice.loader = loader;
@@ -233,9 +234,9 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
       render();
     });
     const suggested = suggestedPreset(s.systemMemoryMb, navigator.hardwareConcurrency || 0, s.platform ?? '', s.arch ?? '', s.board ?? '');
-    // performance mods (Fabric and Quilt): a preset's mods part brings them anyway
+    // performance mods (not in the plain game): a preset's mods part brings them anyway
     const inPreset = partOn(choice.preset, [], 'mods');
-    const perf = control<HTMLInputElement>('input', { type: 'checkbox', checked: perfMods(), disabled: !fabricLike() || inPreset });
+    const perf = control<HTMLInputElement>('input', { type: 'checkbox', checked: perfMods(), disabled: !modded() || inPreset });
     perf.addEventListener('change', () => {
       choice.perf = perf.checked;
       if (!choice.memoryTouched) choice.memoryMb = 0;
@@ -254,7 +255,7 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
     body.append(
       el('div', { className: 'wz-field' }, el('h4', { className: 'wz-label' }, t('Pamięć RAM'), ' ', value), range,
         el('small', { className: 'muted', textContent: t('Zalecane dla Twojego komputera ({0} GB RAM): {1} GB.', gb(sys), gb(recommended())) })),
-      el('label', { className: `check wz-check${!fabricLike() || inPreset ? ' off' : ''}` }, perf,
+      el('label', { className: `check wz-check${!modded() || inPreset ? ' off' : ''}` }, perf,
         el('span', { textContent: inPreset ? t('Mody poprawiające wydajność (w trybie dla słabszych komputerów)') : t('Zainstaluj mody poprawiające wydajność (Sodium, Lithium…)') })),
       el('div', { className: 'wz-field' },
         el('h4', { className: 'wz-label', textContent: t('Tryb dla słabszych komputerów') }), preset,
@@ -294,10 +295,9 @@ export function createProfileWizard(deps: ProfileWizardDeps) {
     btn.replaceChildren(el('span', { className: 'spinner' }), ' ', t('Tworzę profil…'));
     try {
       const base = (await api.newProfile()) as Profile;
-      const fabric = fabricLike();
       const profile: Profile = {
         ...base, name: choice.name.trim() || defaultName(), versionId: choice.versionId || 'latest-release', loader: choice.loader, loaderVersion: '',
-        hud: fabric, memoryMb: choice.memoryMb || recommended(), perfPreset: choice.preset, perfOff: [],
+        hud: modded(), memoryMb: choice.memoryMb || recommended(), perfPreset: choice.preset, perfOff: [],
       };
       const id = (await api.saveProfile(profile)) as string;
       const mods = perfMods();

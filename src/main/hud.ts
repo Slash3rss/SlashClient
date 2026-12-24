@@ -3,49 +3,58 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readModMeta, satisfies } from './modcheck';
 import { cachedModFile } from './modrinth';
-import { hudRuns, QUILT_AS_FABRIC } from '../shared/hudLoaders';
+import { hudRuns, QUILT_AS_FABRIC, type HudVersions } from '../shared/hudLoaders';
 
 /**
- * SlashClient HUD: our own Fabric mod (folder hud/), shipped inside the launcher as
- * dist/hud/slashclient-hud-<game version>.jar. It is not put into the player's mods/:
- * the launcher keeps it (and Fabric API, when the profile has none) in its own folder
- * and hands both to Fabric at start with -Dfabric.addMods (Quilt: -Dloader.addMods). Vanilla profiles get a hidden
- * Fabric Loader for it (see prepareProfileHud in main.ts).
+ * SlashClient HUD: our own mod (folder hud/), shipped inside the launcher as
+ * dist/hud/slashclient-hud-<game version>.jar for Fabric and slashclient-hud-<neoforge|forge>-<game version>.jar.
+ * It is not put into the player's mods/: the launcher keeps it (and Fabric API, when the profile has none)
+ * in its own folder and hands both to Fabric at start with -Dfabric.addMods (Quilt: -Dloader.addMods).
+ * NeoForge and Forge get it with the start command too (forgeModArgs), and need no Fabric API.
+ * Vanilla profiles get a hidden Fabric Loader for it (see prepareProfileHud in main.ts).
  */
 
 const OURS = /^slashclient-hud-.*\.jar$/;
 
-/** Game versions the bundled HUD supports, from the jars next to the launcher. */
-export async function hudVersions(dir: string): Promise<string[]> {
-  const files = await fs.readdir(dir).catch(() => [] as string[]);
-  return files.map((f) => /^slashclient-hud-(.+)\.jar$/.exec(f)?.[1]).filter((v): v is string => !!v);
+const forgeLike = (loader: string): loader is 'neoforge' | 'forge' => loader === 'neoforge' || loader === 'forge';
+
+/** Game versions the bundled HUD supports with each loader, from the jars next to the launcher (a version starts with a digit). */
+export async function hudVersions(dir: string): Promise<HudVersions> {
+  const found: HudVersions = { fabric: [], neoforge: [], forge: [] };
+  for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
+    const m = /^slashclient-hud-(?:(neoforge|forge)-)?(\d.*)\.jar$/.exec(f);
+    if (m) found[(m[1] ?? 'fabric') as keyof HudVersions].push(m[2]);
+  }
+  return found;
 }
 
 export interface HudOptions { enabled: boolean; loader: string; loaderVersion?: string; gameVersion: string }
 
 /** The bundled jar for this profile, or undefined when the HUD should not run there. */
 export async function hudJarFor(bundleDir: string, opts: HudOptions): Promise<string | undefined> {
-  if (!opts.enabled || opts.loader === 'vanilla' || !hudRuns(opts.loader, opts.gameVersion, opts.loaderVersion ?? '', [opts.gameVersion])) return undefined;
-  const jar = path.join(bundleDir, `slashclient-hud-${opts.gameVersion}.jar`);
-  return (await fs.access(jar).then(() => true, () => false)) ? jar : undefined;
+  if (!opts.enabled || opts.loader === 'vanilla' || !hudRuns(opts.loader, opts.gameVersion, opts.loaderVersion ?? '', await hudVersions(bundleDir))) return undefined;
+  return path.join(bundleDir, `slashclient-hud-${forgeLike(opts.loader) ? `${opts.loader}-` : ''}${opts.gameVersion}.jar`);
 }
 
 /**
- * Copies the jar out of the launcher (inside app.asar Java could not read it) into
- * `cacheDir`, rewriting it only when a launcher update brought a different one.
+ * Copies the HUD jar out of the launcher (inside app.asar Java could not read it) for a game to start with.
+ * Each build gets its own file name (with a hash of its content) and is written next to it first, then
+ * renamed: a game that is still running keeps reading its own jar. Overwriting it in place (as before) broke
+ * a running game the moment it loaded a class it had not loaded yet ("ZipFile invalid LOC header"). With a
+ * `loader` (NeoForge, Forge) it lies as in a Maven repository, <artifact>/<version>/<artifact>-<version>.jar:
+ * older ones find it only so.
  */
-/**
- * Copies the HUD jar for a game to start with. Each build gets its own file name (with a hash of
- * its content) and is written next to it first, then renamed: a game that is still running keeps
- * reading its own jar. Overwriting it in place (as before) broke a running game the moment it
- * loaded a class it had not loaded yet ("ZipFile invalid LOC header").
- */
-export async function stageJar(source: string, cacheDir: string): Promise<string> {
-  await fs.mkdir(cacheDir, { recursive: true });
+export async function stageJar(source: string, cacheDir: string, loader = ''): Promise<string> {
   const fresh = await fs.readFile(source);
   const base = path.basename(source, '.jar');
-  const name = `${base}-${createHash('sha256').update(fresh).digest('hex').slice(0, 12)}.jar`;
-  const dest = path.join(cacheDir, name);
+  const hash = createHash('sha256').update(fresh).digest('hex').slice(0, 12);
+  const artifact = `slashclient-hud-${loader}`;
+  // what is in `dir`: the jars themselves, or a folder for each build
+  const dir = loader ? path.join(cacheDir, artifact) : cacheDir;
+  const prefix = loader ? `${base.slice(artifact.length + 1)}-` : `${base}-`;
+  const name = loader ? `${prefix}${hash}` : `${prefix}${hash}.jar`;
+  const dest = loader ? path.join(dir, name, `${artifact}-${name}.jar`) : path.join(dir, name);
+  await fs.mkdir(path.dirname(dest), { recursive: true });
   if (!(await fs.stat(dest).catch(() => undefined))) {
     const tmp = `${dest}.${process.pid}.tmp`;
     await fs.writeFile(tmp, fresh);
@@ -53,12 +62,12 @@ export async function stageJar(source: string, cacheDir: string): Promise<string
   }
   // older builds of the same jar go after two days, when no game started with them is still running
   const old = Date.now() - 2 * 24 * 3_600_000;
-  for (const f of await fs.readdir(cacheDir).catch(() => [] as string[])) {
-    const same = f === `${base}.jar` || (f.startsWith(`${base}-`) && /^[0-9a-f]{12}\.jar$/.test(f.slice(base.length + 1)));
+  for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
+    const same = (!loader && f === `${base}.jar`) || (f.startsWith(prefix) && (loader ? /^[0-9a-f]{12}$/ : /^[0-9a-f]{12}\.jar$/).test(f.slice(prefix.length)));
     if (f === name || !same) continue;
-    const file = path.join(cacheDir, f);
+    const file = path.join(dir, f);
     const stat = await fs.stat(file).catch(() => undefined);
-    if (stat && stat.mtimeMs < old) await fs.rm(file, { force: true }).catch(() => {});
+    if (stat && stat.mtimeMs < old) await fs.rm(file, { force: true, recursive: true }).catch(() => {});
   }
   return dest;
 }
@@ -97,14 +106,32 @@ export function fitsQuilt(jar: Buffer): boolean {
   return !loader || satisfies(QUILT_AS_FABRIC, loader) !== false;
 }
 
-/** The argument that adds these jars to the game (none when the list is empty); Quilt has its own name for it. */
+/** Whether this NeoForge or Forge is one the mod was built for: another stops at its error window ("" or an unreadable range is taken as fine). */
+export function fitsForge(jar: Buffer, loader: string, loaderVersion: string): boolean {
+  const needs = readModMeta(jar, '')?.depends.find((d) => d.id === loader);
+  return !needs || !loaderVersion || satisfies(loaderVersion, needs) !== false;
+}
+
+/** The argument that adds these jars to the game (none when the list is empty); Quilt has its own name for it, NeoForge and Forge have none (forgeModArgs). */
 export function addModsArgs(jars: string[], loader = 'fabric'): string[] {
-  return jars.length ? [`-D${loader === 'quilt' ? 'loader' : 'fabric'}.addMods=${jars.join(path.delimiter)}`] : [];
+  return jars.length && !forgeLike(loader) ? [`-D${loader === 'quilt' ? 'loader' : 'fabric'}.addMods=${jars.join(path.delimiter)}`] : [];
+}
+
+/**
+ * How NeoForge or Forge is handed our jar from outside mods/. The older ones (started through cpw.mods's
+ * launcher: NeoForge to 1.21.8, Forge to 1.20.2) take Maven coordinates and the folder they start from;
+ * the newer ones look for mods among the libraries on the class path. The jar must come from stageJar with a loader.
+ */
+export function forgeModArgs(jars: string[], mainClass: string): { classpath: string[]; gameArgs: string[] } {
+  if (!jars.length || !mainClass.startsWith('cpw.mods.')) return { classpath: jars, gameArgs: [] };
+  // <root>/<group>/<artifact>/<version>/<file>: the group is the launcher's hud folder
+  const version = path.dirname(jars[0]), artifact = path.dirname(version), group = path.dirname(artifact);
+  return { classpath: [], gameArgs: ['--fml.mods', [group, artifact, version].map((d) => path.basename(d)).join(':'), '--fml.mavenRoots', path.dirname(group)] };
 }
 
 /**
  * Everything before a game starts. Returns the jars to inject: the HUD and, when the
- * profile has no Fabric API of its own, ours. Problems here never stop the game: without
+ * profile runs Fabric mods and has no Fabric API of its own, ours. Problems here never stop the game: without
  * Fabric API the HUD is left out, since Fabric would refuse to start with it.
  */
 export async function prepareHud(
@@ -117,8 +144,15 @@ export async function prepareHud(
     await removeOldHud(gameDir);
     const source = await hudJarFor(bundleDir, opts);
     if (!source) return [];
-    const jars = [await stageJar(source, opts.cacheDir)];
+    const forge = forgeLike(opts.loader);
+    if (forge && !fitsForge(await fs.readFile(source), opts.loader, opts.loaderVersion ?? '')) throw new Error(`${path.basename(source)} was not built for ${opts.loader} ${opts.loaderVersion}`);
+    const jars = [await stageJar(source, opts.cacheDir, forge ? opts.loader : '')];
     if (opts.socialUrl) await writeLauncherInfo(gameDir, opts.socialUrl, opts.seasonal !== false);
+    if (forge) {
+      // FML splits its lists at commas, so a data folder with one in its path would stop the game
+      if (jars[0].includes(',')) throw new Error(`a comma in ${jars[0]}`);
+      return jars;
+    }
     if (opts.ignoreProfileMods || !(await hasFabricApi(gameDir))) {
       onStage?.();
       const api = await cachedModFile('fabric-api', opts.gameVersion, 'fabric', path.join(opts.cacheDir, 'fabric-api', opts.gameVersion));
