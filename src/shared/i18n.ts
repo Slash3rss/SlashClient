@@ -1482,6 +1482,7 @@ const EN: Record<string, string> = {
   'Forge jest obsługiwany od Minecraft 1.13.': 'Forge is supported from Minecraft 1.13.',
   'Nieobsługiwany instalator {0} (brak install_profile.json).': 'Unsupported {0} installer (no install_profile.json).',
   'Instalator {0} zakończył się błędem (kod {1}). Szczegóły są w logu.': 'The {0} installer failed (code {1}). See the log for details.',
+  'Instalator nie przyjął plików zrobionych na Javie od Mojang. Próbuję na Javie Eclipse Temurin.': 'The installer refused the files made with Mojang\'s Java. Trying Eclipse Temurin\'s Java.',
   'Instalator {0} nie utworzył wersji {1}.': 'The {0} installer did not create version {1}.',
   'Nie znaleziono artykułu.': 'Article not found.',
   'To nie jest obrazek PNG': 'This is not a PNG image',

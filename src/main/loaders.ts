@@ -3,9 +3,10 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { downloadAll, fetchJson, httpMessage, netFetch } from './download';
+import { createInterface } from 'node:readline';
+import { downloadAll, fetchJson, httpMessage, netFetch, type ProgressFn } from './download';
 import { installVersion, type StageFn } from './install';
-import { ensureJava } from './java';
+import { ensureVendorJava, javaMajorOf, resolveJava } from './javaVendors';
 import { cachedJson } from './jsonCache';
 import { paths } from './paths';
 import { resolveVersion, type VersionJson } from './versions';
@@ -167,6 +168,30 @@ export async function forgeLikeInstalled(versionId: string): Promise<boolean> {
 }
 
 /**
+ * Runs an installer and logs what it says. It compares the files it makes with checksums, and on a Linux with zlib-ng
+ * (PikaOS, Fedora) Mojang's Java packs them a little differently, so all of them are refused: `otherJava`,
+ * which brings its own zlib, then has a go.
+ */
+export async function runInstaller(name: string, java: string, args: string[], cwd: string, onLog: (line: string) => void, otherJava?: () => Promise<string>): Promise<void> {
+  let refused = false;
+  const code = await new Promise<number | null>((resolve, reject) => {
+    const child = spawn(java, args, { cwd });
+    for (const out of [child.stdout, child.stderr]) {
+      createInterface({ input: out }).on('line', (l) => {
+        if (l.includes('invalid outputs')) refused = true;
+        if (l) onLog(`[${name}] ${l}`);
+      });
+    }
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  if (code === 0) return;
+  if (!refused || !otherJava) throw new Error(t('Instalator {0} zakończył się błędem (kod {1}). Szczegóły są w logu.', name, String(code)));
+  onLog(`[${name}] ${t('Instalator nie przyjął plików zrobionych na Javie od Mojang. Próbuję na Javie Eclipse Temurin.')}`);
+  return runInstaller(name, await otherJava(), args, cwd, onLog);
+}
+
+/**
  * Runs the official Forge/NeoForge installer headless into the launcher's
  * folder (it uses the same versions/ and libraries/ layout as Mojang's launcher)
  * and returns the version id it created. Already installed versions are reused.
@@ -200,19 +225,15 @@ async function installForgeLike(loader: 'forge' | 'neoforge', gameVersion: strin
 
     // the installer needs the vanilla client and a launcher_profiles.json next to it
     await installVersion(gameVersion, ctx.gameDir, ctx.onStage);
-    const java = await ensureJava(await resolveVersion(gameVersion), (d, n, s) => ctx.onStage('Java', d, n, s));
+    const game = await resolveVersion(gameVersion);
+    const progress: ProgressFn = (d, n, s) => ctx.onStage('Java', d, n, s);
+    const { java } = await resolveJava('mojang', game, progress, ctx.onLog);
     const profiles = path.join(paths.root, 'launcher_profiles.json');
     await fs.access(profiles).catch(() => fs.writeFile(profiles, JSON.stringify({ profiles: {} })));
 
     ctx.onStage(t('Instalowanie {0} {1} (to może potrwać kilka minut)', name, version), 0, 1);
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(java, ['-Djava.awt.headless=true', '-jar', installer, '--installClient', paths.root], { cwd: work });
-      const forward = (d: Buffer) => d.toString().split(/\r?\n/).filter(Boolean).forEach((l) => ctx.onLog(`[${name}] ${l}`));
-      child.stdout.on('data', forward);
-      child.stderr.on('data', forward);
-      child.on('error', reject);
-      child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(t('Instalator {0} zakończył się błędem (kod {1}). Szczegóły są w logu.', name, String(code))))));
-    });
+    await runInstaller(name, java, ['-Djava.awt.headless=true', '-jar', installer, '--installClient', paths.root], work, ctx.onLog,
+      process.platform === 'linux' ? async () => (await ensureVendorJava('temurin', javaMajorOf(game), progress)).java : undefined);
   } finally {
     await fs.rm(work, { recursive: true, force: true }).catch(() => {});
   }
