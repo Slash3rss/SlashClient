@@ -37,8 +37,9 @@ Mod (`hud/`, potrzebny JDK 25, np. `JAVA_HOME="/c/Program Files/Eclipse Adoptium
 - testy w grze, szybko i równolegle: `./gametest.sh 26.3` oraz `./gametest.sh 1.21.4`
 - tylko wybrane testy: `./gradlew runClientGameTest -Pmc=26.3 -Ptests=GameSpotify,HudScreenshots`
 - wszystkie wersje: `./build-all.sh`
-- NeoForge (na razie tylko 26.2, launcher go jeszcze nie używa): `./gradlew jar -Pmc=26.2 -Ploader=neoforge`, testy
-  `./gametest.sh 26.2 4 -Ploader=neoforge`; zamienniki Fabric API są w `hud/src/neoforge`
+- NeoForge (wersje z `neoforge_version` w `hud/versions`; 26.4 na becie NeoForge): `./gradlew jar -Pmc=26.3 -Ploader=neoforge`,
+  testy `./gametest.sh 26.3 2 -Ploader=neoforge` (od 1.21.4 w górę, starsze nie mają biblioteki testów ani na Fabric);
+  zamienniki Fabric API są w `hud/src/neoforge`, a to, czego potrzebują same testy, w `hud/src/neoforgeTest`
 - nie uruchamiaj pełnych testów sekwencyjnie (kwadrans), używaj `gametest.sh` albo `-Ptests`
 - `FriendsChat` i `GameChatEdits` bywają niestabilne – przy pojedynczej porażce powtórz je osobno
 
