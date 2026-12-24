@@ -93,7 +93,8 @@ public class GameMapExtras implements FabricClientGameTest {
 				context.waitTicks(3);
 			}
 			trail = context.computeOnClient(mc -> MapSortTestHooks.trail());
-			if (trail < 6) throw new AssertionError("No new trail after the old one faded: " + trail);
+			// (5 without the point where the player still stood before the walk)
+			if (trail < 5) throw new AssertionError("No new trail after the old one faded: " + trail);
 			// a long run round one place: the trail painted into the minimap's picture (as dots drawn one by one it cost frames)
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.map.MapTrail.walkInCirclesForTest(mc, 2000));
 			context.waitTicks(5);

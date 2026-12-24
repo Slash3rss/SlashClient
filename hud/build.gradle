@@ -191,7 +191,9 @@ sourceSets.main.java.srcDirs = fabric ? [new File(generated, 'main/java')] : [ne
 if (!fabric) sourceSets.main.resources.srcDir "src/${loader}/resources"
 
 processResources {
-	def props = [version: project.version, minecraft: minecraft_version, range: v.getProperty('range'), java: javaLevel,
+	// the newest Java each Forge's own Mixin has a name for: a higher one stops the game at start
+	def mixinJava = !forge ? javaLevel : Math.min(javaLevel, compareVersions(minecraft_version, '1.21') < 0 ? 18 : 21)
+	def props = [version: project.version, minecraft: minecraft_version, range: v.getProperty('range'), java: mixinJava,
 		neoforge: v.getProperty('neoforge_version') ?: '', neoforge_range: v.getProperty('neoforge_range') ?: '',
 		forge_loader: (v.getProperty('forge_version') ?: '').tokenize('.')[0] ?: '', forge_range: v.getProperty('forge_range') ?: '']
 	inputs.properties props

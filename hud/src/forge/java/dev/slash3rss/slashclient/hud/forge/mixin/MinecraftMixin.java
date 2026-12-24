@@ -16,7 +16,11 @@ abstract class MinecraftMixin {
 		ClientLifecycleEvents.CLIENT_STARTED.invoker().onClientStarted((Minecraft) (Object) this);
 	}
 
-	@Inject(method = "destroy", at = @At("HEAD"))
+	//#if MC >= 26.2
+	@Inject(method = "exitWorldAndClose", at = @At("HEAD"))
+	//#else
+	//$ @Inject(method = "destroy", at = @At("HEAD"))
+	//#endif
 	private void slashclient$stopping(CallbackInfo ci) {
 		ClientLifecycleEvents.CLIENT_STOPPING.invoker().onClientStopping((Minecraft) (Object) this);
 	}

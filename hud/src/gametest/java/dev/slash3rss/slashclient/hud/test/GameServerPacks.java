@@ -399,7 +399,11 @@ public class GameServerPacks implements FabricClientGameTest {
 			for (int i = 0; i < 40 && !context.computeOnClient(mc -> Compat.screen(mc) != null); i++) context.waitTick();
 			context.waitTicks(5);
 			String prompt = context.computeOnClient(mc -> Compat.screen(mc) == null ? "none" : Compat.screen(mc).getClass().getName());
+			//#if MC >= 1.20.3
 			if (!prompt.contains("PackConfirmScreen")) throw new AssertionError("Prompt: no question, the screen is " + prompt);
+			//#else
+			//$ if (!prompt.contains("ConfirmScreen")) throw new AssertionError("Prompt: no question, the screen is " + prompt);
+			//#endif
 			context.takeScreenshot("server-packs-prompt");
 			context.setScreen(() -> null);
 			context.waitTicks(5);
