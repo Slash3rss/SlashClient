@@ -166,7 +166,8 @@ if (neoforge) {
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 
 // done while configuring, so Loom and the IDE see plain Java folders
-['main', 'gametest', 'neoforge', 'neoforgeTest'].each { set ->
+// (gametest.sh's games find them ready: -Pprepared)
+(project.hasProperty('prepared') ? [] : ['main', 'gametest', 'neoforge', 'neoforgeTest']).each { set ->
 	def from = file("src/${set}/java")
 	def to = new File(generated, "${set}/java")
 	project.delete(to)
