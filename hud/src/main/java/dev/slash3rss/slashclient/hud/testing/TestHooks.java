@@ -625,7 +625,11 @@ public final class TestHooks {
 
 	/** The right mouse button pressed and let go on the open screen. */
 	public static void rightClick(double[] at) {
-		var e = new net.minecraft.client.input.MouseButtonEvent(at[0], at[1], new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT, 0));
+		click(at[0], at[1], com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+	}
+
+	private static void click(double x, double y, int button) {
+		var e = new net.minecraft.client.input.MouseButtonEvent(x, y, new net.minecraft.client.input.MouseButtonInfo(button, 0));
 		//#if MC >= 1.21.9
 		screen().mouseClicked(e, false);
 		screen().mouseReleased(e);
@@ -2858,6 +2862,17 @@ public final class TestHooks {
 	/** The settings list after a module's settings were opened and left: "search scroll" (kept: "k 30.0"). */
 	public static String listKept() {
 		return ((HudEditScreen) screen()).listKeptForTest();
+	}
+
+	/** The settings' search box clicked, left by a click beside it, and clicked again: whether it takes typing after each ("true false true"). */
+	public static String searchAgain() {
+		var box = (net.minecraft.client.gui.components.EditBox) screen().children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.EditBox).findFirst().orElseThrow();
+		String out = "";
+		for (int x : new int[] { 5, -22, 5 }) {
+			click(box.getX() + x, box.getY() + 4, com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+			out += " " + box.isFocused();
+		}
+		return out.trim();
 	}
 
 	//#if MC >= 26.3
