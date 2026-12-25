@@ -1775,40 +1775,40 @@ api.on('account:askClose', (id: string) => { accountQuestions.get(id)?.(); accou
 
 $('#play-btn').addEventListener('click', () => (selectedRunning() ? void api.kill($<HTMLSelectElement>('#play-profile').value) : startGame()));
 
-interface CrashAnalysis { title: string; details: string[]; fix?: string; crashReport?: string; missing?: string[]; profileId?: string }
-let crashReport: string | undefined;
-/** The mods the loader said are missing, and in which profile: "Zainstaluj brakujące" gets them. */
-let crashMissing: { profileId: string; ids: string[] } | undefined;
+/** `missing`: the mods the loader said are missing, "Zainstaluj brakujące" gets them. */
+interface CrashAnalysis { title: string; details: string[]; fix?: string; crashReport?: string; missing?: string[]; profileId: string }
+/** The crash in the window: its buttons are about that profile, whichever one is picked or shown in the console by then. */
+let crash: CrashAnalysis;
+const crashLog = () => (logs.get(crash.profileId) ?? []).join('\n');
 
 api.on('game:crash', (a: CrashAnalysis) => {
   $('#crash-title').textContent = a.title;
   $('#crash-details').replaceChildren(...a.details.map((d) => el('li', { textContent: d })));
   $('#crash-fix').textContent = a.fix ?? '';
-  crashReport = a.crashReport;
+  crash = a;
   $('#crash-report').classList.toggle('hidden', !a.crashReport);
-  crashMissing = a.missing?.length && a.profileId ? { profileId: a.profileId, ids: a.missing } : undefined;
-  $('#crash-install').classList.toggle('hidden', !crashMissing);
+  $('#crash-install').classList.toggle('hidden', !a.missing?.length);
   $('#crash').classList.remove('hidden');
   showView('play');
 });
 $('#crash-close').addEventListener('click', () => $('#crash').classList.add('hidden'));
-$('#crash-report').addEventListener('click', () => crashReport && api.revealFile(crashReport));
+$('#crash-report').addEventListener('click', () => api.revealFile(crash.crashReport!));
 $('#crash-install').addEventListener('click', () => busy($<HTMLButtonElement>('#crash-install'), async () => {
-  if (!crashMissing) return;
-  const ok = await installMissing(crashMissing.profileId, crashMissing.ids);
+  const ok = await installMissing(crash.profileId, crash.missing!);
   if (ok) $('#crash').classList.add('hidden');
 }));
 $('#crash-bug').addEventListener('click', () => busy($<HTMLButtonElement>('#crash-bug'), async () => {
-  const profileId = pickedProfile();
+  const { profileId } = crash;
+  const log = crashLog();
   if (!(await askBugReport(await api.bugDetails(profileId).catch(() => ({}))))) return;
   try {
-    await api.reportBug(logText(), profileId);
+    await api.reportBug(log, profileId);
   } catch (err) {
     toast(errorText(err), true);
   }
 }));
 $('#crash-copy').addEventListener('click', async () => {
-  await navigator.clipboard.writeText(logText());
+  await navigator.clipboard.writeText(crashLog());
   toast('Skopiowano log');
 });
 
