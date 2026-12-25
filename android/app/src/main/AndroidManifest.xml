@@ -65,6 +65,8 @@
             <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="https://${hostName}/" />
         </activity>
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+        <!-- Android's own question about notifications (13 and up): without it "Włącz powiadomienia" in the app asks nothing -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
         <activity
             android:name="com.google.androidbrowserhelper.trusted.WebViewFallbackActivity"
             android:configChanges="orientation|screenSize" />
