@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -202,5 +203,180 @@ describe('shared game settings', () => {
     assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.5\n');
     await pullShared(a, alt);
     assert.equal(await fs.readFile(path.join(a, 'options.txt'), 'utf8'), 'fov:1.0\n');
+  });
+});
+
+/** options.txt of a game: its version and settings, then its keys. */
+const optionsText = (...lines: string[]) => lines.join('\n') + '\n';
+const optionOf = (text: string, key: string) => text.match(new RegExp(`^${key}:(.*)$`, 'm'))?.[1];
+
+describe('shared options between game versions', () => {
+  const modern = optionsText('version:5023', 'ao:false', 'vignette:false', 'fov:0.5', 'key_key.jump:key.keyboard.r', 'key_key.friends:key.keyboard.o');
+  const old = optionsText('version:1343', 'ao:2', 'fov:0.0', 'key_key.jump:57', 'key_key.attack:-100', 'key_key.oldmod:30:NONE');
+
+  it('keeps the newer version when a somewhat older game closes, so the newer one does not convert its settings again', async () => {
+    const { mergeOptions } = await import('../src/main/sync.js');
+    const shared = mergeOptions(modern, optionsText('version:4189', 'fov:1.0', 'key_key.jump:key.keyboard.space'));
+    assert.equal(optionOf(shared, 'version'), '5023');
+    assert.equal(optionOf(shared, 'fov'), '1.0');
+    assert.equal(optionOf(shared, 'vignette'), 'false');
+    assert.equal(optionOf(shared, 'key_key.jump'), 'key.keyboard.space');
+    // and a file stamped with the older version already is right again from the profile's own
+    assert.equal(optionOf(mergeOptions(modern, shared.replace('5023', '4189')), 'version'), '5023');
+    assert.equal(shared.match(/^version:/gm)!.length, 1);
+  });
+
+  it('never mixes 1.12.2\'s key numbers with key names, in either direction', async () => {
+    const { mergeOptions, pullShared, pushShared, writesKeyNumbers, a, b, shared } = await twoProfiles();
+    const read = (dir: string) => fs.readFile(path.join(dir, 'options.txt'), 'utf8');
+    await fs.writeFile(path.join(a, 'options.txt'), modern);
+    await pushShared(a);
+    // the old game: its own keys and version, the settings it can read from the others
+    await fs.writeFile(path.join(b, 'options.txt'), old);
+    await pullShared(b, undefined, true);
+    let text = await read(b);
+    assert.deepEqual(text.match(/^key_.*/gm)!.sort(), ['key_key.attack:-100', 'key_key.jump:57', 'key_key.oldmod:30:NONE']);
+    assert.equal(optionOf(text, 'version'), '1343');
+    assert.equal(optionOf(text, 'fov'), '0.5');
+    // it closes: the names, the newer version and a setting it writes another way stay for the others
+    await fs.writeFile(path.join(b, 'options.txt'), old.replace('57', '19'));
+    await pushShared(b);
+    text = await read(shared);
+    assert.deepEqual(text.match(/^key_.*/gm)!.sort(), ['key_key.friends:key.keyboard.o', 'key_key.jump:key.keyboard.r']);
+    assert.equal(optionOf(text, 'version'), '5023');
+    assert.equal(optionOf(text, 'ao'), 'false');
+    assert.equal(optionOf(text, 'fov'), '0.0');
+    // a new profile on the old version, without a file yet: no names it cannot read
+    await fs.rm(path.join(b, 'options.txt'));
+    await pullShared(b, undefined, true);
+    assert.doesNotMatch(await read(b), /^key_/m);
+    // shared settings only an old game made: a newer game turns the numbers into names by the version they came with
+    assert.equal(mergeOptions('', old), old);
+    assert.equal(optionOf(mergeOptions('renderDistance:4\n', old), 'version'), '1343');
+    // and takes their place in the shared set as it closes
+    text = mergeOptions(old, modern);
+    assert.doesNotMatch(text, /^key_[^:]*:-?\d/m);
+    assert.equal(optionOf(text, 'version'), '5023');
+    for (const id of ['1.12.2', '1.8.9', '1.7.10', '1.0', 'b1.7.3', '16w20a', '17w13a']) assert.equal(writesKeyNumbers(id), true, id);
+    for (const id of ['1.13', '1.21.4', '1.20.1', '26.3', '26.3-snapshot-1', '18w20a', '17w47a']) assert.equal(writesKeyNumbers(id), false, id);
+  });
+
+  it('repairs a file that already mixes them', async () => {
+    const { mergeOptions } = await import('../src/main/sync.js');
+    const mixed = optionsText('version:1343', 'fov:0.0', 'key_key.jump:57', 'key_key.friends:key.keyboard.o');
+    const healed = mergeOptions(modern, mixed);
+    assert.equal(optionOf(healed, 'key_key.jump'), 'key.keyboard.r');
+    assert.equal(optionOf(healed, 'version'), '5023');
+    // nothing better on the profile's side: the names left, never with a version from before there were any
+    const alone = mergeOptions('', mixed);
+    assert.deepEqual(alone.match(/^key_.*/gm), ['key_key.friends:key.keyboard.o']);
+    assert.equal(optionOf(alone, 'version'), '1519');
+    // the old game takes its numbers out of it
+    assert.deepEqual(mergeOptions('', mixed, [], true).match(/^key_.*/gm), ['key_key.jump:57']);
+  });
+});
+
+describe('settings changed in a game the launcher did not see close', () => {
+  const at = (file: string, ms: number) => fs.utimes(file, new Date(ms), new Date(ms));
+  const mark = (dir: string) => path.join(dir, '.slashclient', 'playing.json');
+  const there = (file: string) => fs.access(file).then(() => true, () => false);
+
+  /** A launch with the launcher closed before the game: the mark is left, and the game writes its options at `ms`. */
+  async function outlived(dir: string, shared: string, options: string, ms: number, pid = 0) {
+    const { pullShared, markPlaying } = await import('../src/main/sync.js');
+    await pullShared(dir, shared);
+    await markPlaying(dir, { dir: shared, startedAt: ms - 1000, pid });
+    await at(path.join(dir, '.slashclient', 'synced'), ms - 1000);
+    await fs.writeFile(path.join(dir, 'options.txt'), options);
+    await at(path.join(dir, 'options.txt'), ms);
+  }
+
+  it('reach the shared set at the next launch, and the set of the account played as', async () => {
+    const { pullShared, pushShared, pushLeftover, sharedDirFor, a, b, shared } = await twoProfiles();
+    await fs.writeFile(path.join(a, 'options.txt'), 'fov:0.0\n');
+    await pushShared(a);
+    await at(path.join(shared, 'options.txt'), Date.now() - 60_000);
+    const alt = sharedDirFor('alt', ['alt']);
+    await outlived(a, alt, 'fov:0.5\n', Date.now() - 30_000);
+    await pushLeftover(a);
+    await pullShared(b, alt);
+    assert.equal(await fs.readFile(path.join(b, 'options.txt'), 'utf8'), 'fov:0.5\n');
+    assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.0\n');
+    // the game is gone: nothing waits any more
+    assert.equal(await there(mark(a)), false);
+  });
+
+  it('do not undo what another game shared later, whichever of two is first, nor push settings nobody changed', async () => {
+    const { pullShared, pushLeftover, markPlaying, a, b, shared } = await twoProfiles();
+    const now = Date.now();
+    await outlived(a, shared, 'fov:0.1\n', now - 30_000);
+    await outlived(b, shared, 'fov:0.9\n', now - 20_000);
+    await pushLeftover(b);
+    await pushLeftover(a);
+    assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.9\n');
+    // a launch after which the game wrote nothing
+    await pullShared(a, shared);
+    await markPlaying(a, { dir: shared, startedAt: now });
+    await at(path.join(a, '.slashclient', 'synced'), now + 5000);
+    await fs.writeFile(path.join(shared, 'options.txt'), 'fov:0.7\n');
+    await at(path.join(shared, 'options.txt'), now - 60_000);
+    await pushLeftover(a);
+    assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.7\n');
+  });
+
+  it('are taken from a game still running too, which keeps its mark; a closed game and a copied profile leave none', async () => {
+    const { pushShared, pushLeftover, a, b, shared } = await twoProfiles();
+    // this test's own process stands for the game
+    await outlived(a, shared, 'fov:0.3\n', Date.now() - 30_000, process.pid);
+    await pushLeftover(a);
+    assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.3\n');
+    assert.equal(await there(mark(a)), true);
+    await fs.cp(a, b, { recursive: true });
+    await fs.writeFile(path.join(b, 'options.txt'), 'fov:0.8\n');
+    await pushLeftover(b);
+    assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.3\n');
+    await pushShared(a, Date.now(), shared);
+    assert.equal(await there(mark(a)), false);
+  });
+
+  it('are pushed before the launch reads or changes any settings', () => {
+    const main = readFileSync('src/main/main.ts', 'utf8');
+    const start = main.slice(main.indexOf('async function startGame('));
+    const order = ['await pushLeftovers();', 'await applyPerfPreset(', 'await pullShared(', 'markPlaying('].map((s) => start.indexOf(s));
+    assert.ok(order.every((n) => n > 0), String(order));
+    assert.deepEqual(order, [...order].sort((x, y) => x - y));
+  });
+});
+
+describe('shared settings and the preset for slower computers', () => {
+  it('leaves the preset in its own profile, and the others\' graphics out of it', async () => {
+    const { applyPerfPreset } = await import('../src/main/perfPreset.js');
+    const { pullShared, pushShared, a, b } = await twoProfiles();
+    const option = async (dir: string, key: string) => optionOf(await fs.readFile(path.join(dir, 'options.txt'), 'utf8'), key);
+    /** A launch and the game closing, in the launcher's order. */
+    const play = async (dir: string, preset: 'off' | 'lighter', change = (text: string) => text) => {
+      await applyPerfPreset(dir, preset, undefined);
+      await pullShared(dir);
+      const file = path.join(dir, 'options.txt');
+      await fs.writeFile(file, change(await fs.readFile(file, 'utf8')));
+      await pushShared(dir);
+    };
+    await fs.writeFile(path.join(a, 'options.txt'), 'version:5023\nrenderDistance:16\nparticles:0\nfov:0.0\n');
+    await play(a, 'off');
+    await play(b, 'lighter', (text) => text.replace('fov:0.0', 'fov:0.5').replace('renderDistance:6', 'renderDistance:7'));
+    assert.equal(await option(b, 'particles'), '2');
+    await play(a, 'off', (text) => text.replace('renderDistance:16', 'renderDistance:20'));
+    assert.equal(await option(a, 'renderDistance'), '20');
+    assert.equal(await option(a, 'particles'), '0');
+    assert.equal(await option(a, 'fov'), '0.5');
+    // the next launch keeps what the player changed on top of the preset
+    await play(b, 'lighter');
+    assert.equal(await option(b, 'renderDistance'), '7');
+    // switched off: the settings everyone has now, not those from the day it was switched on
+    await play(b, 'off');
+    assert.equal(await option(b, 'renderDistance'), '20');
+    assert.equal(await option(b, 'particles'), '0');
+    await play(a, 'off');
+    assert.equal(await option(a, 'renderDistance'), '20');
   });
 });

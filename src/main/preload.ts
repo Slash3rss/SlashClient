@@ -18,6 +18,7 @@ const api = {
   renameProfile: (id: string, name: string) => invoke('profile:rename', id, name),
   moveProfile: (id: string, delta: number) => invoke('profile:move', id, delta),
   recoveredProfiles: () => invoke('profiles:recovered'),
+  putBackProfiles: () => invoke('profiles:putBack'),
   orphanProfiles: () => invoke('profiles:orphans'),
   orphanList: () => invoke('profiles:orphanList'),
   recoverProfiles: (ids?: string[]) => invoke('profiles:recover', ids),

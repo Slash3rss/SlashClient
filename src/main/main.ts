@@ -9,7 +9,7 @@ import { setLang } from '../shared/i18n';
 import { analyzeCrash } from './crash';
 import { currentIconId, iconFile, iconFromFile, iconFromLibrary, iconFromUrl, LIBRARY } from './profileIcon';
 import { libraryIcons, removeFromLibrary } from './iconLibrary';
-import { pullShared, pushShared, sharedDirFor } from './sync';
+import { markPlaying, pullShared, pushLeftover, pushShared, sharedDirFor, writesKeyNumbers } from './sync';
 import { clearUnfinishedCopies, inGame, shareOwnPacks, usePackSharing } from './sharedPacks';
 import { createLineBatcher } from './gamelog';
 import { createConsoleWindows } from './consoleWindow';
@@ -124,7 +124,7 @@ import { addPreset, listPresets, looksSlim, readPreset, rememberSkin, removePres
 import fsp from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { backupWorld, deleteFile, listBackups, listClips, listScreenshots, listWorlds, restoreBackup } from './worlds';
-import { applySnapshot, createSnapshot, deleteSnapshot, listSnapshots, restoreSnapshot } from './snapshots';
+import { applySnapshot, clearReplacing, createSnapshot, deleteSnapshot, finishReplacing, listSnapshots, markReplacing, restoreSnapshot, wasReplacing } from './snapshots';
 import { exportWorld, importWorldZip, installDatapack, listDatapacks, readWorldZip, removeDatapack, type WorldZipSummary } from './worldFiles';
 import { getLang, t } from '../shared/i18n';
 import { APP_USER_MODEL_ID, cleanTarget, Notifier } from './notifications';
@@ -682,6 +682,9 @@ handle('profiles:recovered', () => {
   // the list is locked by another program: nothing is saved this time, which the page says (as a negative number)
   return storeReadOnly ? -1 : n;
 });
+/** Profiles whose files were being replaced when the launcher last closed: put back at start, the page then says so (once). */
+const putBack: Promise<{ name: string; ok: boolean }>[] = [];
+handle('profiles:putBack', () => Promise.all(putBack.splice(0)));
 handle('profiles:orphans', async () => (await orphanProfiles(store.profiles)).length);
 /** The folders that could come back, with what helps tell them apart (version, mods, worlds, last change). */
 handle('profiles:orphanList', async () => Promise.all((await orphanProfiles(store.profiles)).map(async (p) => {
@@ -1465,6 +1468,8 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
     replacing = await withSnapshotLock(profile, () => createSnapshot({
       dir: snapshotsDirOf(profile), gameDir: profileGameDir(profile), profile, reason: 'update', label: `${pack.versionNumber} → ${version?.versionNumber ?? '?'}`,
     }));
+    // a launcher closed (or crashed) halfway puts the snapshot back at its next start
+    await markReplacing(snapshotsDirOf(profile), replacing.id);
     const { info, manual } = await installPackFile(profile, file, true, task.progress);
     replacing = undefined;
     applyPack(profile, info, version, pack.title, source);
@@ -1478,6 +1483,7 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
     task.finish(false, t('Nie udało się zaktualizować modpacka: {0}', message));
     throw restored ? new Error(message) : err;
   } finally {
+    await stopReplacing(profile.id);
     doneUpdating(profile.id);
   }
 });
@@ -1962,12 +1968,36 @@ const snapshotBefore = (profile: Profile, label: string) =>
 async function restoreBefore(profile: Profile, id: string) {
   applySnapshot(profile, await withSnapshotLock(profile, () => restoreSnapshot(snapshotsDirOf(profile), id, profileGameDir(profile))));
 }
+/** The profile's files are whole again: nothing to put back at the next start. */
+async function stopReplacing(id: string) {
+  const profile = store.profiles.find((p) => p.id === id);
+  if (profile) await clearReplacing(snapshotsDirOf(profile)).catch((err) => console.error('migawka:', (err as Error).message));
+}
+/** At start: the files of a profile the launcher was replacing when it closed come back; no Play until then. */
+async function putBackReplaced() {
+  for (const profile of store.profiles) {
+    // an id from an old list may not fit a folder name: such a profile has no snapshots
+    const dir = await Promise.resolve(profile).then(snapshotsDirOf).catch(() => undefined);
+    if (!dir || !(await wasReplacing(dir))) continue;
+    updating.add(profile.id);
+    putBack.push(finishReplacing(dir, (id) => restoreBefore(profile, id)).then(async (ok) => {
+      if (ok) await persist().catch((err) => console.error('zapis:', (err as Error).message));
+      return { name: profile.name, ok };
+    }).finally(() => doneUpdating(profile.id)));
+  }
+}
 const cloudProfiles = registerCloudProfiles({
   handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
   startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!socialToken(),
   pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage, profile.cloudSkip, true),
-  snapshot: snapshotBefore, restore: restoreBefore, defaults: newMemory,
-  hold: (profileId, on) => void (on ? updating.add(profileId) : doneUpdating(profileId)),
+  // the account's copy replaces the files right after the snapshot, until the hold is let go
+  snapshot: async (profile, label) => {
+    const snapshot = await snapshotBefore(profile, label);
+    await markReplacing(snapshotsDirOf(profile), snapshot.id);
+    return snapshot;
+  },
+  restore: restoreBefore, defaults: newMemory,
+  hold: (profileId, on) => void (on ? updating.add(profileId) : stopReplacing(profileId).finally(() => doneUpdating(profileId))),
   add: (profile) => {
     store.profiles.push(profile);
     store.settings.selectedProfileId = profile.id;
@@ -2213,9 +2243,12 @@ handle('skin:upload', async (accountId: string, variant: 'classic' | 'slim') => 
   if (!pendingSkin) throw new Error(t('Najpierw wybierz plik skina.'));
   forgetSkins();
   const account = await freshMsa(accountId);
-  await uploadSkin(account.accessToken, pendingSkin, variant).finally(forgetSkins);
-  rememberSet(pendingSkin, pendingSkinName ?? account.name, variant === 'slim');
-  pendingSkin = undefined;
+  // the page may drop it, or pick another, while this one uploads
+  const png = pendingSkin;
+  const name = pendingSkinName ?? account.name;
+  await uploadSkin(account.accessToken, png, variant).finally(forgetSkins);
+  rememberSet(png, name, variant === 'slim');
+  if (pendingSkin === png) pendingSkin = undefined;
 });
 handle('skin:reset', async (accountId: string) => resetSkin((await freshMsa(accountId)).accessToken).finally(forgetSkins));
 handle('skin:setCape', async (accountId: string, capeId: string | null) => setCape((await freshMsa(accountId)).accessToken, capeId).finally(forgetSkins));
@@ -2284,7 +2317,9 @@ handle('offlineSkin:fromPreset', async (id: string) => {
  */
 handle('offlineSkin:save', async (accountId: string, slim: boolean) => {
   const account = offlineAccount(accountId);
-  let png = pendingSkin;
+  const picked = pendingSkin;
+  const name = pendingSkinName ?? account.name;
+  let png = picked;
   if (!png) {
     const current = offlineSkinOf(await offlineSkinList(true), account.name);
     if (!current) throw new Error(t('Najpierw wybierz plik skina.'));
@@ -2293,8 +2328,8 @@ handle('offlineSkin:save', async (accountId: string, slim: boolean) => {
     png = Buffer.from(await res.arrayBuffer());
   }
   const saved = await offlineSkinCall<OfflineSkin>('PUT', `/v1/me/offline-skins/${encodeURIComponent(account.name)}`, offlineSkinUpload(account.name, png, slim));
-  if (pendingSkin) rememberSet(pendingSkin, pendingSkinName ?? account.name, slim);
-  pendingSkin = undefined;
+  if (picked) rememberSet(picked, name, slim);
+  if (pendingSkin === picked) pendingSkin = undefined;
   return saved;
 });
 handle('offlineSkin:remove', async (accountId: string) => {
@@ -2356,6 +2391,10 @@ handle('news:list', (offset: number, limit: number, filter: NewsFilter) => newsP
 handle('news:article', (id: string) => newsArticle(id));
 
 handle('game:launch', (profileId: string, accountId: string, server?: string, world?: string, benchmark: boolean | 'scene' = false) => launchGame(profileId, accountId, server, world, benchmark));
+/** Settings changed in games that closed without the launcher go to the shared set, before anything reads or writes it. */
+const pushLeftovers = () => Promise.all(store.profiles.filter((p) => p.syncOptions && !games.has(p.id))
+  .map((p) => pushLeftover(profileGameDir(p)).catch((err) => console.error('wspólne ustawienia:', (err as Error).message))));
+
 /** Launch options only the launcher itself uses (the Java comparison in javaCompare.ts). */
 interface LaunchExtras { javaVendor?: JavaVendor; quitAfterBenchmark?: boolean; onJava?: (choice: JavaChoice) => void }
 async function launchGame(profileId: string, accountId: string, server?: string, world?: string, benchmark: boolean | 'scene' = false, extras: LaunchExtras = {}) {
@@ -2390,9 +2429,11 @@ async function startGame(profileId: string, accountId: string, server: string | 
   // shared game settings: the profile gets them before the game starts and gives them back afterwards
   // (the account played as may have a set of its own)
   const sharedDir = sharedDirFor(account.id, store.settings.sharedPerAccount);
-  if (profile.syncOptions) await pullShared(profileGameDir(profile), sharedDir);
-  // "Tryb dla słabszych komputerów": its game settings written when it was picked or changed (the player's own kept)
+  await pushLeftovers();
+  // "Tryb dla słabszych komputerów": its game settings written when it was picked or changed (the player's own kept);
+  // before the shared ones, which then replace the player's own put back by a preset switched off
   await applyPerfPreset(profileGameDir(profile), profile.perfPreset, profile.perfOff, isOtherArmBoard(process.platform, process.arch, boardModel())).catch((err) => console.error('tryb wydajności:', (err as Error).message));
+  if (profile.syncOptions) await pullShared(profileGameDir(profile), sharedDir, writesKeyNumbers(await resolveVersionId(profile.versionId)));
   await piSodiumChecks(profileGameDir(profile), profile.perfPreset, profile.perfOff).catch((err) => console.error('Sodium na Pi:', (err as Error).message));
 
   // keep the tail of the output for crash analysis
@@ -2527,6 +2568,8 @@ async function startGame(profileId: string, accountId: string, server: string | 
   };
   const running: RunningGame = { child, hasHud: hud.jvmArgs.length > 0, killRequested: false, presence, link: linkPlayer, discord: gameDiscord, accounts: new Set([account.id]) };
   games.set(profile.id, running);
+  // for a launcher closed before the game: where its settings go
+  void markPlaying(profileGameDir(profile), profile.syncOptions ? { dir: sharedDir, startedAt, pid: child.pid } : undefined);
   // a clip saved in the game becomes a WebM a few seconds later, at a low priority
   const clipsDir = path.join(profileGameDir(profile), 'clips');
   if (autoWebm()) clipConverter.watch(clipsDir, clipsSince);
@@ -3794,6 +3837,8 @@ app.whenReady().then(async () => {
     store.settings.clipsWebmSince = Date.now();
     await saveStore(store);
   }
+  void pushLeftovers();
+  await putBackReplaced();
   // clips saved while the launcher was closed (the game started some other way), a while after starting
   setTimeout(() => {
     if (autoWebm()) for (const p of store.profiles) void clipConverter.scan(path.join(profileGameDir(p), 'clips'), clipsSince());

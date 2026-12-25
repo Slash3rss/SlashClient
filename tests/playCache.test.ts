@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { cachedJson } from '../src/main/jsonCache';
+import { resolveVersionId } from '../src/main/launch';
 import { paths } from '../src/main/paths';
+import { getManifest } from '../src/main/versions';
 import { forgeLikeId, forgeLikeInstalled, installedLoaderProfile, installLoader, loaderProfileId } from '../src/main/loaders';
 
 describe('what the Play click keeps on disk', () => {
@@ -24,6 +26,37 @@ describe('what the Play click keeps on disk', () => {
       await assert.rejects(installLoader('forge', '1.20.1', '47.4.23', ctx));
       await fs.writeFile(path.join(paths.versionDir(id), '.installed'), '');
       assert.equal(await installLoader('forge', '1.20.1', '47.4.23', ctx), id);
+    } finally {
+      paths.root = root;
+      globalThis.fetch = real;
+    }
+  });
+
+  it('knows the newest Minecraft offline from the last list, and asks again once the network is back', async (test) => {
+    const root = paths.root;
+    const real = globalThis.fetch;
+    paths.root = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-manifest-'));
+    let release = '26.3';
+    let offline = false;
+    globalThis.fetch = (async () => {
+      if (offline) throw new Error('offline');
+      return Response.json({ latest: { release, snapshot: release }, versions: [{ id: release, type: 'release', url: 'https://x' }] });
+    }) as typeof fetch;
+    test.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    try {
+      assert.equal(await resolveVersionId('latest-release'), '26.3');
+      // the next start (nothing in memory), without a network
+      offline = true;
+      assert.equal((await getManifest(true)).latest.release, '26.3');
+      assert.equal(await resolveVersionId('latest-release'), '26.3');
+      offline = false;
+      release = '26.4';
+      test.mock.timers.tick(61_000);
+      assert.equal(await resolveVersionId('latest-release'), '26.4');
+      // asked once per start while there is a network
+      release = '26.5';
+      test.mock.timers.tick(3_600_000);
+      assert.equal(await resolveVersionId('latest-release'), '26.4');
     } finally {
       paths.root = root;
       globalThis.fetch = real;

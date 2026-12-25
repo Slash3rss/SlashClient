@@ -37,6 +37,23 @@ describe('sharing logs', () => {
     assert.match(out, /Setting user: Steve/);
   });
 
+  it('hides the home folder however the log writes it, and leaves other text alone', () => {
+    const win = 'C:\\Users\\Jan Żak';
+    for (const [line, clean] of [
+      ['> C:\\Users\\Jan Żak\\AppData\\x.exe', '> ~\\AppData\\x.exe'],
+      ['Source=file:/C:/Users/Jan%20Żak/AppData/x.jar', 'Source=file:/~/AppData/x.jar'],
+      ['jar:file:///c:/users/JAN%20%C5%BBak/x.jar', 'jar:file:///~/x.jar'],
+      ['uri=file%3A%2F%2FC%3A%2FUsers%2FJan%20%c5%bbak%2Fx', 'uri=file%3A%2F%2F~%2Fx'],
+      ['{"path":"C:\\\\Users\\\\Jan Żak\\\\mods"}', '{"path":"~\\\\mods"}'],
+      ['home is "C:/Users/Jan Żak".', 'home is "~".'],
+      ['C:\\Users\\Jan Żakowski\\x C:\\Users\\Public\\y Jan Żak joined', 'C:\\Users\\Jan Żakowski\\x C:\\Users\\Public\\y Jan Żak joined'],
+    ]) assert.equal(redactLog(line, win), clean);
+    assert.equal(redactLog('file:/Users/ala/Library/x /users/ala/y /Users/ala2/z', '/Users/ala'), 'file:~/Library/x ~/y /Users/ala2/z');
+    assert.equal(redactLog('/home/jan.k/mods /home/janek /home/jan.k.old', '/home/jan.k'), '~/mods /home/janek /home/jan.k.old');
+    assert.equal(redactLog('/root/.slashclient /data/root/x textures/root', '/root'), '~/.slashclient /data/root/x textures/root');
+    assert.equal(redactLog('a/b', '/'), 'a/b');
+  });
+
   it('posts the redacted log and returns the link', async () => {
     let received = '';
     const server = http.createServer((req, res) => {

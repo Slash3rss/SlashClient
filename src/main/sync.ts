@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Reader, readNbt, type NbtValue } from './nbt';
 import { paths } from './paths';
+import { presetOptionKeys } from './perfPreset';
 
 /**
  * Game settings shared by every profile that has sync turned on:
@@ -98,7 +99,7 @@ export async function writeAtomic(to: string, data: Buffer | string): Promise<vo
   });
 }
 
-interface SyncOptions { mergeServers: boolean; backup: boolean }
+interface SyncOptions { mergeServers: boolean; backup: boolean; /** Settings that never leave the profile they are in (options.txt). */ own?: string[]; oldKeys?: boolean }
 
 /**
  * The binary files (server list, hotbars): an empty or damaged file is skipped, and a server list
@@ -138,16 +139,43 @@ async function syncBinary(file: string, from: string, to: string, opts: SyncOpti
  * options.txt line by line: `top` wins where both have a setting, and what only `base` has stays.
  * The game writes only the keys it knows at that moment (the mods and the version it runs), so a
  * profile without a mod would otherwise wipe that mod's key bindings for every profile.
+ *
+ * Up to 1.12.2 the game writes its keys as numbers, since 1.13 by name, and neither reads the other's: the
+ * result has only one kind, the names when there are any (`oldKeys`, for a game up to 1.12.2: the numbers),
+ * so each game keeps its own keys. The newer `version:` stays: with an older one the newer game would
+ * convert its settings from that version again, putting some back to their defaults.
  */
-export function mergeOptions(base: string, top: string, own: readonly string[] = []): string {
+export function mergeOptions(base: string, top: string, own: readonly string[] = [], oldKeys = false): string {
   const lines = (text: string) => text.split(/\r?\n/).filter((l) => l.includes(':'));
   const keyOf = (l: string) => l.slice(0, l.indexOf(':'));
+  const valueOf = (l: string) => l.slice(l.indexOf(':') + 1);
+  const versionOf = (list: string[]) => Number(list.find((l) => l.startsWith('version:'))?.slice(8)) || 0;
+  const numbered = (l: string) => /^key_[^:]*:-?\d+(:|$)/.test(l);
+  const named = (list: string[]) => list.some((l) => l.startsWith('key_') && !numbered(l));
+  const a = lines(base);
+  const b = lines(top);
+  const byName = !oldKeys && (named(a) || named(b));
+  const readable = (l: string) => !l.startsWith('key_') || numbered(l) !== byName;
+  // an older game writes some of the settings another way (1.12.2 "ao:2" where newer ones have "ao:false"): those stay too
+  const before = new Map(versionOf(b) < versionOf(a) ? a.map((l) => [keyOf(l), valueOf(l)]) : []);
+  const onOff = (v: string) => v === 'true' || v === 'false';
+  const otherKind = (l: string) => before.has(keyOf(l)) && onOff(before.get(keyOf(l))!) !== onOff(valueOf(l));
   // `own` settings never come from `top`: what `base` has of them stays as it is
-  const incoming = lines(top).filter((l) => !own.includes(keyOf(l)));
+  const incoming = b.filter((l) => !own.includes(keyOf(l)) && readable(l) && !otherKind(l));
   const topKeys = new Set(incoming.map(keyOf));
-  const kept = lines(base).filter((l) => !topKeys.has(keyOf(l)));
-  return [...incoming, ...kept].join('\n') + '\n';
+  const merged = [...incoming, ...a.filter((l) => !topKeys.has(keyOf(l)) && readable(l))];
+  // numbers go with the version of the file they came from, so a newer game still turns them into names
+  const numbers = merged.some(numbered);
+  let version = Math.max(0, ...[a, b].filter((f) => !numbers || (f.some(numbered) && !named(f))).map(versionOf));
+  if (byName && version) version = Math.max(version, NAMED_KEYS_VERSION);
+  return merged.filter((l) => version || !l.startsWith('version:')).map((l) => (l.startsWith('version:') ? `version:${version}` : l)).join('\n') + '\n';
 }
+
+/** The `version:` of 1.13, the first release with keys by name: a file with names never says an older one (an older game's number was put over it). */
+const NAMED_KEYS_VERSION = 1519;
+
+/** Whether this game version writes its keys as numbers (up to 1.12.2, with its snapshots and the betas). */
+export const writesKeyNumbers = (versionId: string) => /^(1\.(\d|1[0-2])(\D|$)|[abc]\d|rd-|inf-|1[1-6]w|17w[0-3])/.test(versionId);
 
 /**
  * Settings that stay each profile's own: the resource packs turned on name files in the profile's own
@@ -162,7 +190,7 @@ async function sync(file: string, from: string, to: string, opts: SyncOptions): 
   try {
     const top = await fs.readFile(from, 'utf8');
     const base = await fs.readFile(to, 'utf8').catch(() => '');
-    const merged = mergeOptions(base, top, PROFILE_OWN_OPTIONS);
+    const merged = mergeOptions(base, top, [...PROFILE_OWN_OPTIONS, ...(opts.own ?? [])], opts.oldKeys);
     if (merged === base) return true;
     if (opts.backup && base) await fs.copyFile(to, `${to}.bak`).catch(() => {});
     await writeAtomic(to, merged);
@@ -189,14 +217,16 @@ async function markSynced(gameDir: string): Promise<void> {
 /**
  * Before launch: give the profile the shared settings (if there are any yet). A profile that just turned
  * sync on (or was played with it off) keeps its own servers next to the shared ones, and its own files
- * stay as .bak, so neither its server list nor its saved hotbars are lost.
+ * stay as .bak, so neither its server list nor its saved hotbars are lost. `oldKeys`: see mergeOptions.
+ * What a preset for slower computers wrote into the profile stays (perfPreset.ts), here and when pushed.
  */
-export async function pullShared(gameDir: string, dir = commonDir()): Promise<string[]> {
+export async function pullShared(gameDir: string, dir = commonDir(), oldKeys = false): Promise<string[]> {
   await seedShared(dir);
   const copied: string[] = [];
+  const preset = await presetOptionKeys(gameDir);
   for (const f of SYNCED_FILES) {
     const own = await changedSinceSync(gameDir, f);
-    if (await sync(f, path.join(dir, f), path.join(gameDir, f), { mergeServers: own, backup: own })) copied.push(f);
+    if (await sync(f, path.join(dir, f), path.join(gameDir, f), { mergeServers: own, backup: own, own: preset, oldKeys })) copied.push(f);
   }
   await markSynced(gameDir);
   return copied;
@@ -208,18 +238,72 @@ export async function pullShared(gameDir: string, dir = commonDir()): Promise<st
  * synced profile played at the same time, so the two lists are merged instead of one replacing the other.
  */
 export function pushShared(gameDir: string, startedAt?: number, dir = commonDir()): Promise<void> {
-  // two games closing at once: one after the other, so the second merges into what the first wrote instead of overwriting it
-  const run = pushing.catch(() => {}).then(() => pushNow(gameDir, startedAt, dir));
+  return inTurn(() => pushNow(gameDir, startedAt, dir));
+}
+let pushing: Promise<void> = Promise.resolve();
+/** Two games closing at once: one after the other, so the second merges into what the first wrote instead of overwriting it. */
+function inTurn(work: () => Promise<void>): Promise<void> {
+  const run = pushing.catch(() => {}).then(work);
   pushing = run;
   return run;
 }
-let pushing: Promise<void> = Promise.resolve();
 
 async function pushNow(gameDir: string, startedAt: number | undefined, dir: string): Promise<void> {
+  const own = await presetOptionKeys(gameDir);
   for (const f of SYNCED_FILES) {
     const to = path.join(dir, f);
     const changedMeanwhile = startedAt !== undefined && ((await fs.stat(to).catch(() => undefined))?.mtimeMs ?? 0) > startedAt;
-    await sync(f, path.join(gameDir, f), to, { mergeServers: changedMeanwhile, backup: true });
+    await sync(f, path.join(gameDir, f), to, { mergeServers: changedMeanwhile, backup: true, own });
   }
   await markSynced(gameDir);
+  await markPlaying(gameDir, undefined);
+}
+
+/** A game with shared settings that runs: where they go when it closes, noted for a launcher closed before the game. */
+interface Playing { gameDir: string; dir: string; startedAt: number; pid?: number }
+const playingMark = (gameDir: string) => path.join(gameDir, '.slashclient', 'playing.json');
+
+/** The profile's game was started with shared settings (undefined: without them, so nothing waits to be shared). */
+export async function markPlaying(gameDir: string, game: Omit<Playing, 'gameDir'> | undefined): Promise<void> {
+  if (game) await writeAtomic(playingMark(gameDir), JSON.stringify({ gameDir, ...game } satisfies Playing)).catch(() => {});
+  else await fs.rm(playingMark(gameDir), { force: true }).catch(() => {});
+}
+
+/** Whether a process still runs (one of another user counts too). */
+function alive(pid: unknown): boolean {
+  if (typeof pid !== 'number' || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Settings changed in a game that outlived the launcher: nobody gave them to the shared set, and the next
+ * launch would have put the old ones over them. Only files the game wrote since, and only when they are
+ * newer than what another profile's game shared meanwhile (server lists are merged instead). A game that
+ * still runs keeps its mark, for what the player changes later.
+ */
+export function pushLeftover(gameDir: string): Promise<void> {
+  return inTurn(async () => {
+    const mark = await fs.readFile(playingMark(gameDir), 'utf8').then((text) => JSON.parse(text) as Playing).catch(() => undefined);
+    // a copied profile brings the mark of the one it was copied from
+    if (!mark || mark.gameDir !== gameDir || typeof mark.dir !== 'string' || !(mark.dir === commonDir() || mark.dir.startsWith(commonDir() + path.sep))) return;
+    const own = await presetOptionKeys(gameDir);
+    for (const f of SYNCED_FILES) {
+      if (!(await changedSinceSync(gameDir, f))) continue;
+      const to = path.join(mark.dir, f);
+      const { mtime } = await fs.stat(path.join(gameDir, f));
+      const theirs = (await fs.stat(to).catch(() => undefined))?.mtimeMs ?? 0;
+      const servers = f === 'servers.dat';
+      if (!servers && theirs > mtime.getTime()) continue;
+      const done = await sync(f, path.join(gameDir, f), to, { mergeServers: theirs > mark.startedAt, backup: true, own });
+      // as old as the game wrote it, so another profile's newer settings still count as newer
+      if (done && !servers) await fs.utimes(to, mtime, mtime).catch(() => {});
+    }
+    await markSynced(gameDir);
+    if (!alive(mark.pid)) await markPlaying(gameDir, undefined);
+  });
 }

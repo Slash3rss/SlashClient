@@ -1104,6 +1104,8 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
    */
   let due: { chat: boolean } | undefined;
   function redrawSoon(chat = false) {
+    // the number of unread also goes on the taskbar icon, which shows with the window hidden
+    updateBadge();
     if (due) return void (due.chat ||= chat);
     due = { chat };
     requestAnimationFrame(function draw() {

@@ -1,4 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import zlib from 'node:zlib';
+
+/**
+ * Runs pieces of a module that starts a whole page or the launcher when loaded (app.ts, main.ts): each piece
+ * goes from its first line (`starts`) to the line that closes it, and `scope` stands in for everything
+ * around it (variables the code assigns are changed there). Answers what `names` are in it.
+ */
+export function runSource(file: string, starts: string[], scope: Record<string, unknown>, names: string[] = []): Record<string, (...args: any[]) => any> {
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+  const code = starts.map((start) => {
+    const from = lines.findIndex((l) => l.trimStart().startsWith(start));
+    if (from < 0) throw new Error(`${file}: ${start}`);
+    const indent = /^ */.exec(lines[from])![0];
+    const to = lines.findIndex((l, i) => i > from && (l.startsWith(`${indent}}`)));
+    return lines.slice(from, to + 1).join('\n');
+  }).join('\n');
+  return new Function('scope', `with (scope) { return (() => { ${stripTypeScriptTypes(code)}\n return { ${names.join(', ')} }; })(); }`)(scope);
+}
 
 /** Writes a tiny gzip-compressed level.dat by hand. */
 export function levelDat(name: string, gameType: number): Buffer {

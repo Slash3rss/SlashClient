@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { applySnapshot, createSnapshot, deleteSnapshot, listSnapshots, restoreSnapshot } from '../src/main/snapshots';
+import { applySnapshot, clearReplacing, createSnapshot, deleteSnapshot, finishReplacing, listSnapshots, markReplacing, restoreSnapshot, wasReplacing } from '../src/main/snapshots';
+import { runSource } from './helpers';
 import { newProfile } from '../src/main/store';
 
 async function write(root: string, rel: string, data: string) {
@@ -110,5 +111,70 @@ describe('profile snapshots', () => {
     await write(game, 'mods/later.jar', 'x');
     await restoreSnapshot(dir, snap.id, game);
     assert.equal(await exists(path.join(game, 'mods')), false);
+  });
+});
+
+describe('a launcher closed while a profile\'s files are replaced', () => {
+  /** The launcher's real modpack:update handler, with `install` standing in for the download of the new files. */
+  function updateHandler(game: string, dir: string, profile: ReturnType<typeof newProfile>, install: () => Promise<unknown>) {
+    const handlers: Record<string, (id: string) => Promise<void>> = {};
+    const persisted: boolean[] = [];
+    const said: string[] = [];
+    runSource('src/main/main.ts', ["handle('modpack:update'", 'async function stopReplacing('], {
+      handle: (name: string, fn: (id: string) => Promise<void>) => (handlers[name] = fn),
+      store: { profiles: [profile] }, profileById: () => profile, profileBusy: () => false, snapshotBusy: new Set(), updating: new Set(), doneUpdating: () => {},
+      startTask: () => ({ progress: () => {}, finish: (_ok: boolean, message: string) => said.push(message) }),
+      downloadPack: async () => ({ file: 'x', version: { versionNumber: '2.0' } }), withSnapshotLock: (_p: unknown, work: () => unknown) => work(),
+      createSnapshot, markReplacing, clearReplacing, snapshotsDirOf: () => dir, profileGameDir: () => game, installPackFile: install,
+      restoreBefore: async (p: typeof profile, id: string) => applySnapshot(p, await restoreSnapshot(dir, id, game)),
+      applyPack: () => {}, fitPackMemory: async () => '', manualNote: () => '', t: (text: string) => text,
+      // the mark goes only after the profile's new version is saved
+      persist: async () => persisted.push(await wasReplacing(dir)),
+    });
+    return { update: () => handlers['modpack:update'](profile.id), persisted, said };
+  }
+
+  it('puts the old mods, config and version back at the next start', async () => {
+    const { game, dir, profile } = await setup();
+    let reached = () => {};
+    const halfway = new Promise<void>((r) => (reached = r));
+    // the old mods are gone, the new ones still download, and the launcher goes away: this update never ends
+    void updateHandler(game, dir, profile, async () => {
+      await fs.rm(path.join(game, 'mods'), { recursive: true });
+      await write(game, 'mods/new.jar', 'new');
+      reached();
+      return new Promise(() => {});
+    }).update();
+    await halfway;
+    assert.equal(await wasReplacing(dir), true);
+    // the list of snapshots stays as it was
+    assert.equal((await listSnapshots(dir)).length, 1);
+    const done = await finishReplacing(dir, async (id) => applySnapshot(profile, await restoreSnapshot(dir, id, game)));
+    assert.equal(done, true);
+    assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['a.jar', 'b.jar', 'off.jar.disabled']);
+    assert.equal(profile.modpack?.versionNumber, '1.0');
+    assert.equal(await wasReplacing(dir), false);
+  });
+
+  it('leaves no mark after an update that ended, well or not', async () => {
+    const { game, dir, profile } = await setup();
+    const good = updateHandler(game, dir, profile, async () => ({ info: {}, manual: [] }));
+    await good.update();
+    assert.deepEqual(good.persisted, [true]);
+    assert.equal(await wasReplacing(dir), false);
+    await assert.rejects(updateHandler(game, dir, profile, async () => { throw new Error('offline'); }).update(), /offline/);
+    assert.equal(await wasReplacing(dir), false);
+  });
+
+  it('goes on without the snapshot, or with a broken mark, and forgets it', async () => {
+    const { game, dir, profile } = await setup();
+    const snap = await createSnapshot({ dir, gameDir: game, profile, reason: 'update' });
+    for (const id of [snap.id, '../../x', '']) {
+      await deleteSnapshot(dir, snap.id);
+      await markReplacing(dir, id);
+      assert.equal(await finishReplacing(dir, async (x) => void (await restoreSnapshot(dir, x, game))), false);
+      assert.equal(await wasReplacing(dir), false);
+    }
+    assert.equal(await read(game, 'mods/a.jar'), 'a v1');
   });
 });

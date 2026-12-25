@@ -270,7 +270,8 @@ describe('Windows update swap script', { skip: !WINDOWS }, () => {
     const log = path.join(root, 'logi', 'update.log');
     const launcher = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 500)']);
     startSwap({ pid: launcher.pid!, install, next, version: '0.9.91', log, relaunch: null, retries: 3 });
-    for (let i = 0; i < 100 && !(await fs.readFile(log, 'utf8').catch(() => '')).includes('zaktualizowano'); i++) await new Promise((r) => setTimeout(r, 200));
+    // up to a minute: Windows takes most of a second to answer about each half-closed program, and a busy computer has many
+    for (let i = 0; i < 300 && !(await fs.readFile(log, 'utf8').catch(() => '')).includes('zaktualizowano'); i++) await new Promise((r) => setTimeout(r, 200));
     assert.equal(await fs.readFile(install.exe, 'utf8'), 'exe 2');
     await new Promise((r) => setTimeout(r, 1500));
     // the script cleans up after itself, its own folder too

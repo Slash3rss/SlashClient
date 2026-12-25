@@ -22,6 +22,12 @@ interface Applied {
 
 const stateFile = (gameDir: string) => path.join(gameDir, '.slashclient', 'perf-preset.json');
 
+/** The settings the preset last written into this profile holds: with shared settings they stay this profile's own (sync.ts). */
+export async function presetOptionKeys(gameDir: string): Promise<string[]> {
+  const applied = await fs.readFile(stateFile(gameDir), 'utf8').then((t) => JSON.parse(t) as Applied).catch(() => undefined);
+  return applied ? Object.keys(applied.values ?? presetOptions(applied.preset)) : [];
+}
+
 /** options.txt's lines as key → value. */
 function parse(text: string): Map<string, string> {
   const out = new Map<string, string>();

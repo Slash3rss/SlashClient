@@ -28,6 +28,7 @@ export interface ProfileFilesDeps {
   fmtDate: (ms: number) => string;
   /** A picture for a project (Modrinth CDN only), or the launcher's logo. */
   projectIcon: (url?: string) => HTMLImageElement;
+  profileName: (profileId: string) => string;
   /** The world's own icon.png, or the launcher's logo. */
   worldIcon: (world: World) => HTMLImageElement;
   /** The profile changed in the main process (a snapshot was restored): reload and redraw. */
@@ -56,6 +57,11 @@ export function createProfileFiles(deps: ProfileFilesDeps) {
 
   let shownSnapshots: string | undefined;
 
+  /** The list again after a change that took a while, unless the player went to another profile meanwhile. */
+  const redrawSnapshots = async (profileId: string, list: HTMLElement) => {
+    if (shownSnapshots === profileId) await renderSnapshots(profileId, list);
+  };
+
   async function renderSnapshots(profileId: string, list: HTMLElement) {
     shownSnapshots = profileId;
     const snapshots: SnapshotInfo[] = (await guard(() => api.listSnapshots(profileId))) ?? [];
@@ -69,14 +75,14 @@ export function createProfileFiles(deps: ProfileFilesDeps) {
       const title = s.reason === 'update' ? t('Przed aktualizacją modpacka') : t('Migawka ręczna');
       const restore = el('button', { type: 'button' }, el('i', { className: 'fa-solid fa-clock-rotate-left' }), t('Przywróć'));
       restore.addEventListener('click', async () => {
-        if (!(await ask(t('Przywrócić migawkę z {0}? Foldery mods i config wrócą do stanu z tamtej chwili, a zmiany wprowadzone od tego czasu zostaną usunięte.', fmtDate(s.createdAt)), t('Przywróć'), { danger: true, okIcon: 'fa-rotate-left' }))) return;
+        if (!(await ask(t('Przywrócić migawkę profilu „{0}” z {1}? Foldery mods i config wrócą do stanu z tamtej chwili, a zmiany wprowadzone od tego czasu zostaną usunięte.', deps.profileName(profileId), fmtDate(s.createdAt)), t('Przywróć'), { danger: true, okIcon: 'fa-rotate-left' }))) return;
         const done = await busy(restore, () => guard(() => api.restoreSnapshot(profileId, s.id)), t('Przywracam…'));
         if (!done) return;
         toast(t('Przywrócono migawkę z {0}.', fmtDate(s.createdAt)));
         await deps.profileChanged(profileId);
       });
       const remove = iconButton('fa-solid fa-trash', t('Usuń'), async () => {
-        if (await ask(t('Usunąć migawkę z {0}?', fmtDate(s.createdAt)), t('Usuń'), { danger: true, okIcon: 'fa-trash' })) guard(() => api.deleteSnapshot(profileId, s.id)).then(() => renderSnapshots(profileId, list));
+        if (await ask(t('Usunąć migawkę z {0}?', fmtDate(s.createdAt)), t('Usuń'), { danger: true, okIcon: 'fa-trash' })) guard(() => api.deleteSnapshot(profileId, s.id)).then(() => redrawSnapshots(profileId, list));
       }, 'danger');
       const pack = s.profile.modpack ? `${s.profile.modpack.title} ${s.profile.modpack.versionNumber}` : t('Minecraft {0}', s.profile.versionId);
       return el('div', { className: 'version-row' },
@@ -95,7 +101,7 @@ export function createProfileFiles(deps: ProfileFilesDeps) {
     const made = await busy(button, () => guard(() => api.createSnapshot(profileId)), t('Zapisuję…'));
     if (!made) return;
     toast(t('Zapisano migawkę ({0}).', fmtSize((made as SnapshotInfo).sizeBytes)));
-    await renderSnapshots(profileId, list);
+    await redrawSnapshots(profileId, list);
   }
 
   // ---------- worlds: export, import, datapacks ----------

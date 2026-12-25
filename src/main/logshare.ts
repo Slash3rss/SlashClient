@@ -3,13 +3,27 @@ import { httpMessage, netFetch } from './download';
 import { t } from '../shared/i18n';
 
 /**
+ * The home folder however a log writes it: with either slash or an escaped "\\", in any case, and as an
+ * address (file:/C:/Users/Jan%20Kowalski). A folder whose name only starts the same is not it.
+ */
+function homePattern(home: string): RegExp | undefined {
+  const parts = home.split(/[\\/]+/).filter(Boolean);
+  if (!parts.length) return undefined;
+  const percent = (c: string) => [...Buffer.from(c)].map((b) => `%${b.toString(16).padStart(2, '0')}`).join('');
+  const letter = (c: string) => (/\w/.test(c) ? c : `(?:${c.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}|${percent(c)})`);
+  const slash = '(?:[\\\\/]|%5C|%2F)+';
+  // a folder right under the root (/root) also ends other paths (/data/root)
+  const start = /^[a-z]:/i.test(home) ? '' : (parts.length === 1 ? '(?<![\\p{L}\\p{N}_.-])' : '') + slash;
+  return new RegExp(`${start}${parts.map((p) => [...p].map(letter).join('')).join(slash)}(?!\\.?[\\p{L}\\p{N}_-])`, 'giu');
+}
+
+/**
  * Removes things a public log shouldn't show: the home folder (it contains the
  * system user name) and anything that looks like a session token.
  */
-export function redactLog(text: string): string {
-  const home = os.homedir();
-  return text
-    .split(home).join('~')
+export function redactLog(text: string, home = os.homedir()): string {
+  const pattern = homePattern(home);
+  return (pattern ? text.replace(pattern, '~') : text)
     .replace(/(--accessToken\s+)\S+/g, '$1[ukryte]')
     .replace(/\b(eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})\b/g, '[ukryty token]');
 }

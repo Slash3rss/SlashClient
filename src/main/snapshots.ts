@@ -187,6 +187,34 @@ export async function restoreSnapshot(dir: string, id: string, gameDir: string):
   return info;
 }
 
+/** The snapshot to put back when the launcher closed while the profile's files were being replaced; kept next to the snapshots. */
+const replacingMark = (dir: string) => path.join(dir, 'replacing');
+
+/** Noted just before the files are replaced, taken back once they are whole again (the new ones, or the old ones put back). */
+export async function markReplacing(dir: string, id: string): Promise<void> {
+  await fs.writeFile(replacingMark(dir), id);
+}
+export async function clearReplacing(dir: string): Promise<void> {
+  await fs.rm(replacingMark(dir), { force: true });
+}
+export const wasReplacing = (dir: string) => exists(replacingMark(dir));
+
+/**
+ * At the next start: the old files back from that snapshot (`restore`). Answers whether they came back; the
+ * mark goes either way, so a later start never undoes what the player has done to the profile since.
+ */
+export async function finishReplacing(dir: string, restore: (id: string) => Promise<void>): Promise<boolean> {
+  try {
+    await restore((await fs.readFile(replacingMark(dir), 'utf8')).trim());
+    return true;
+  } catch (err) {
+    console.error('przywracanie po przerwanej aktualizacji:', (err as Error).message);
+    return false;
+  } finally {
+    await clearReplacing(dir).catch(() => {});
+  }
+}
+
 /** Brings back the profile fields a modpack update changes (game version, loader, modpack version). */
 export function applySnapshot(profile: Profile, info: SnapshotInfo): void {
   const p = info.profile;

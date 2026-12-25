@@ -905,7 +905,6 @@ function renderProfiles() {
         editingId = p.id;
         if (profilePane === 'stats') showPane('settings');
         renderProfiles();
-        if (changed) refreshPane();
         return true;
       };
       li.addEventListener('click', () => {
@@ -920,6 +919,8 @@ function renderProfiles() {
   );
   const profile = store.profiles.find((p) => p.id === editingId);
   if (profile && !(profileUnsaved.isDirty() && profile.id === loadedProfileId)) loadProfileForm(profile);
+  // another profile now (picked, copied, made, imported, the last one deleted): its mods, worlds or configs in the open pane
+  if (editingId !== paneProfileId) refreshPane();
 }
 
 /** Right-click on a profile in the list: its quick actions. */
@@ -1003,6 +1004,8 @@ function renameInList(p: Profile, li: HTMLElement) {
 
 type ProfilePane = 'settings' | 'content' | 'worlds' | 'configs' | 'stats';
 let profilePane: ProfilePane = 'settings';
+/** The profile the open pane was last loaded for. */
+let paneProfileId: string | undefined;
 const configEditor = createConfigEditor($('#config-pane'), { api, toast, errorText });
 createDiskCleanup($('#disk-card'), { api, toast, errorText });
 const keyConflicts = createKeyConflicts($('#keys-card'), { api, toast, errorText });
@@ -1079,12 +1082,15 @@ function showPane(pane: ProfilePane) {
   $('#stats-entry').classList.toggle('selected', pane === 'stats');
   // mods, worlds and stats need the width: the profile list shrinks to icons
   $('.split.profiles').classList.toggle('compact', pane !== 'settings');
+  // loaded once, below
+  paneProfileId = editingId;
   renderProfiles();
   refreshPane();
 }
 
 /** Loads what the open pane shows, for the profile picked on the left. */
 function refreshPane() {
+  paneProfileId = editingId;
   if (profilePane === 'content') openContentPane();
   else if (profilePane === 'worlds') {
     renderContentProfiles();
@@ -1110,7 +1116,10 @@ async function openProfilePane(pane: ProfilePane, profileId?: string) {
 function renderVersionOptions(selected: string) {
   const snapshots = $<HTMLInputElement>('#show-snapshots').checked;
   const old = $<HTMLInputElement>('#show-old').checked;
-  const list = versions.filter((v) => v.type === 'release' || (snapshots && v.type === 'snapshot') || (old && v.type.startsWith('old_')) || v.id === selected);
+  // the profile's own version is always there, also when Mojang's list is late or missing: saving the form must not change it
+  const own = [selected, store.profiles.find((p) => p.id === loadedProfileId)?.versionId ?? ''];
+  const list = versions.filter((v) => v.type === 'release' || (snapshots && v.type === 'snapshot') || (old && v.type.startsWith('old_')) || own.includes(v.id));
+  for (const id of new Set(own)) if (id && !id.startsWith('latest-') && !list.some((v) => v.id === id)) list.unshift({ id, type: 'release' });
   fillSelect(
     $<HTMLSelectElement>('#version-select'),
     [
@@ -3460,7 +3469,6 @@ $('#import-go').addEventListener('click', async () => {
   if (created?.length && !profileUnsaved.isDirty()) {
     editingId = created[created.length - 1];
     renderProfiles();
-    refreshPane();
   }
 });
 $('#import-close').addEventListener('click', () => $('#import-modal').classList.add('hidden'));
@@ -4462,6 +4470,7 @@ function iconButton(icon: string, title: string, onClick: () => void, extra = ''
 
 const profileFiles = createProfileFiles({
   api, toast, guard, busy, fmtSize, fmtDate, projectIcon,
+  profileName: (id) => store.profiles.find((p) => p.id === id)?.name ?? '',
   worldIcon: (w) => {
     const img = el('img', { className: 'world-icon', alt: '' });
     img.src = w.icon ? media(w.icon) : 'logo.png';
@@ -4849,6 +4858,8 @@ async function renderSkin() {
   $('.skin-card').classList.toggle('hidden', !account);
   if (!account || account.id === skinAccountId) return;
   skinAccountId = account.id;
+  // the model goes back to the account's own skin: a picked file left without "Zapisz skin" must not be saved for this one later
+  forgetPendingSkin();
   $('#skin-name').textContent = account.name;
   $('#skin-note').textContent = 'Ładowanie skina…';
   $('#skin-stage').classList.add('loading');
@@ -4896,6 +4907,18 @@ async function renderSkin() {
       : 'Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.');
   note.dataset.cape = capeNote;
   note.textContent = note.dataset.base + capeNote;
+}
+
+/** The preview of a picked skin is over (cancelled, another account, a skin of the library): the file is forgotten, "Zapisz skin" goes. */
+function forgetPendingSkin() {
+  void api.dropPendingSkin().catch(() => undefined);
+  if (skinViewer) skinViewer.playerObject.userData.pending = undefined;
+  $('#skin-pending').classList.add('hidden');
+  $('#skin-actions').classList.remove('hidden');
+  if (!offlinePending) return;
+  offlinePending = undefined;
+  offlineVariant = offlineCurrent?.slim ? 'slim' : 'classic';
+  showOfflineSkinState();
 }
 
 // cape ⇄ elytra, both drawn from the same cape texture
@@ -5684,7 +5707,6 @@ document.querySelectorAll<HTMLButtonElement>('#offline-skin-variant button').for
   }));
 $('#offline-skin-save').addEventListener('click', () => void saveOfflineSkin($<HTMLButtonElement>('#offline-skin-save')));
 $('#offline-skin-cancel').addEventListener('click', () => {
-  void api.dropPendingSkin().catch(() => undefined);
   const accountId = skinAccountId;
   if (accountId) refreshSkinCaches(accountId);
   renderSkin();
@@ -5791,6 +5813,7 @@ function renderLibrary() {
 async function previewPreset(id: string) {
   const p = presets.find((x) => x.id === id);
   if (!p || !skinViewer) return;
+  forgetPendingSkin();
   chosenPreset = id;
   renderLibrary();
   await skinViewer.loadSkin(p.dataUrl, { model: p.variant === 'slim' ? 'slim' : 'default' });
@@ -5879,6 +5902,8 @@ $('#lib-apply').addEventListener('click', () => {
       renderSkin();
       renderLibrary();
     } catch (err) {
+      // the library's skin was handed over as a picked one: not saved, it must not wait for the next change
+      if (offline) forgetPendingSkin();
       toast(errorText(err), true);
     }
   });
@@ -6339,6 +6364,14 @@ function finishBoot() {
     void api.recoveredProfiles().then((n: number) => n && toast(n < 0
       ? t('Inny program (np. antywirus) blokuje listę profili, więc zmiany z tego uruchomienia nie zostaną zapisane. Zamknij launcher i uruchom go ponownie.')
       : t('Nie udało się odczytać listy profili, więc odzyskano je z dysku ({0}). Sprawdź w ich ustawieniach wersję gry i loader.', n), true));
+    // the launcher closed while it was replacing a profile's files: what became of them
+    void api.putBackProfiles().then((list: { name: string; ok: boolean }[]) => {
+      for (const { name, ok } of list ?? []) {
+        toast(ok
+          ? t('Launcher zamknął się w trakcie podmiany modów w profilu „{0}”. Poprzednie mody i konfiguracja wróciły z migawki.', name)
+          : t('Launcher zamknął się w trakcie podmiany modów w profilu „{0}”, a migawki nie udało się przywrócić. Sprawdź mody w tym profilu.', name), !ok);
+      }
+    });
     void refreshOrphans();
     applyLanguage(store.settings.language);
     loadNews();
@@ -6361,6 +6394,8 @@ function finishBoot() {
   // the launcher's releases; after an update "Co nowego w SlashClient X"
   void launcherNews?.init();
   versions =(await guard(() => api.listVersions())) ?? [];
+  // a form already being edited is not filled again: only its list of versions
+  renderVersionOptions($<HTMLSelectElement>('#version-select').value);
   loadBlockIcons();
   renderProfiles();
 })();

@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { createProfileFiles } from '../src/renderer/profileFiles';
+import { runSource } from './helpers';
+
+const APP = 'src/renderer/app.ts';
+
+/** Elements of a made-up page by their selector: classes, values and what was drawn into them. */
+function page() {
+  const nodes = new Map<string, any>();
+  const make = () => {
+    const classes = new Set<string>();
+    return {
+      dataset: {}, children: [] as unknown[], classes, checked: false, value: '', textContent: '',
+      classList: {
+        add: (c: string) => void classes.add(c), remove: (c: string) => void classes.delete(c), contains: (c: string) => classes.has(c),
+        toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)),
+      },
+      replaceChildren(...list: unknown[]) { this.children = list; }, append(...list: unknown[]) { this.children.push(...list); }, addEventListener() {},
+    };
+  };
+  const $ = (selector: string) => nodes.get(selector) ?? nodes.set(selector, make()).get(selector);
+  return { $, make };
+}
+
+describe('the version of a profile in its form', () => {
+  it('is an option before Mojang\'s list comes, and without it', () => {
+    const { $ } = page();
+    let options: { value: string }[] = [];
+    let picked: string | undefined;
+    const scope = {
+      $, t: (s: string) => s, versions: [] as { id: string; type: string }[], loadedProfileId: 'A',
+      store: { profiles: [{ id: 'A', versionId: '1.21.4' }] },
+      fillSelect: (_: unknown, list: { value: string }[], selected: string) => ((options = list), (picked = selected)),
+    };
+    const { renderVersionOptions } = runSource(APP, ['function renderVersionOptions('], scope, ['renderVersionOptions']);
+    renderVersionOptions('1.21.4');
+    assert.deepEqual(options.map((o) => o.value), ['latest-release', 'latest-snapshot', '1.21.4']);
+    assert.equal(picked, '1.21.4');
+    renderVersionOptions('latest-release');
+    assert.deepEqual(options.map((o) => o.value), ['latest-release', 'latest-snapshot', '1.21.4']);
+    // the list is here: each version once, a snapshot of the profile's own too
+    scope.versions = [{ id: '26.4', type: 'snapshot' }, { id: '26.3', type: 'release' }, { id: '1.21.4', type: 'snapshot' }];
+    renderVersionOptions('26.3');
+    assert.deepEqual(options.map((o) => o.value), ['latest-release', 'latest-snapshot', '26.3', '1.21.4']);
+    // a form filled before it came gets the list, without being filled again
+    const app = readFileSync(APP, 'utf8');
+    assert.match(app.slice(app.indexOf('versions =(await')), /^[^\n]*\r?\n[^\n]*\r?\n\s*renderVersionOptions\(/);
+  });
+});
+
+describe('the open Mods, Worlds or Configs pane', () => {
+  it('goes to the profile picked, copied, made or left after deleting, once, and not on other redraws', () => {
+    const { $, make } = page();
+    const opened: unknown[] = [];
+    const scope: Record<string, any> = {
+      $, el: make, t: (s: string) => s, document: { querySelectorAll: () => [] }, profileIconImg: make, profileLabel: () => '', fmtPlaytime: () => '',
+      store: { profiles: [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }], settings: { selectedProfileId: 'A' } },
+      editingId: 'A', paneProfileId: undefined, profilePane: 'settings', loadedProfileId: 'A', profileUnsaved: { isDirty: () => false }, loadProfileForm: () => {},
+      openContentPane: () => {}, renderContentProfiles: () => {}, renderWorlds: () => {}, renderStats: () => {},
+      configEditor: { open: (id: string) => opened.push(id) },
+    };
+    const { showPane, renderProfiles } = runSource(APP, ['function showPane(', 'function refreshPane(', 'function renderProfiles('], scope, ['showPane', 'renderProfiles']);
+    showPane('configs');
+    assert.deepEqual(opened, ['A']);
+    renderProfiles();
+    assert.deepEqual(opened, ['A']);
+    // what copying, importing a pack and the new profile window do
+    scope.store.profiles.push({ id: 'COPY', name: 'Kopia' });
+    scope.editingId = 'COPY';
+    renderProfiles();
+    assert.deepEqual(opened, ['A', 'COPY']);
+    // deleted: the store comes without it
+    scope.store.profiles.pop();
+    renderProfiles();
+    assert.deepEqual(opened, ['A', 'COPY', 'A']);
+    // changes not saved yet keep the form, and so the pane, on their profile
+    scope.profileUnsaved.isDirty = () => true;
+    scope.editingId = 'B';
+    renderProfiles();
+    assert.deepEqual(opened, ['A', 'COPY', 'A']);
+  });
+});
+
+describe('snapshots of a profile', () => {
+  it('made while the player went to another profile are not drawn over that one\'s', async () => {
+    const { make } = page();
+    (globalThis as Record<string, unknown>).document = { createElement: make };
+    let finish = (_: unknown) => {};
+    const asked: string[] = [];
+    const files = createProfileFiles({
+      api: { listSnapshots: async (id: string) => (asked.push(id), []), createSnapshot: () => new Promise((r) => (finish = r)) },
+      toast: () => {}, guard: (fn: () => Promise<unknown>) => fn(), busy: (_: unknown, work: () => Promise<unknown>) => work(), fmtSize: String, fmtDate: String,
+    } as never);
+    const list = make() as never;
+    await files.renderSnapshots('A', list);
+    const making = files.makeSnapshot('A', make() as never, list);
+    await files.renderSnapshots('B', list);
+    finish({ sizeBytes: 1 });
+    await making;
+    assert.deepEqual(asked, ['A', 'B']);
+    // still there: the new one shows
+    const again = files.makeSnapshot('B', make() as never, list);
+    finish({ sizeBytes: 1 });
+    await again;
+    assert.deepEqual(asked, ['A', 'B', 'B']);
+  });
+
+  it('says whose snapshot comes back', () => {
+    assert.match(readFileSync('src/renderer/profileFiles.ts', 'utf8'), /ask\(t\('Przywrócić migawkę profilu „\{0\}” z \{1\}\?[^']*', deps\.profileName\(profileId\)/);
+  });
+});
+
+describe('a picked skin waiting for "Zapisz skin"', () => {
+  function skins() {
+    const { $ } = page();
+    const calls: string[] = [];
+    const skinViewer = { playerObject: { userData: { pending: undefined as string | undefined } }, animation: {}, loadSkin: async () => {}, resetCape: () => {} };
+    const scope: Record<string, any> = {
+      $, skinViewer, t: (s: string) => s, guard: (fn: () => unknown) => fn(), el: () => ({}), document: { querySelectorAll: () => [] },
+      store: { accounts: [{ id: 'a', type: 'offline', name: 'Ala' }, { id: 'b', type: 'offline', name: 'Bartek' }], settings: { selectedAccountId: 'a' } },
+      skinAccountId: undefined, skinVariant: 'classic', offlineVariant: 'classic', offlinePending: undefined, offlineCurrent: undefined, chosenPreset: undefined,
+      presets: [{ id: 'p1', name: 'Niebieski', variant: 'classic', dataUrl: 'BLUE' }], capes: [], motionReduced: () => true,
+      api: { getSkin: async () => ({ dataUrl: 'OWN', model: 'default' }), dropPendingSkin: async () => void calls.push('drop') },
+      loadSkinEditor: () => {}, stopCapeAnimation: () => {}, renderSlashCapes: () => {}, renderLibrary: () => {},
+      renderOfflineSkin: () => {}, showOfflineSkinState: () => void calls.push('state'),
+    };
+    const run = runSource(APP, ['async function renderSkin(', 'function forgetPendingSkin(', 'async function showPendingSkin(', 'async function previewOfflineSkin(', 'async function previewPreset('],
+      scope, ['renderSkin', 'showPendingSkin', 'previewOfflineSkin', 'previewPreset']);
+    return { $, calls, scope, skinViewer, ...run } as { $: typeof $; calls: string[]; scope: typeof scope; skinViewer: typeof skinViewer } & typeof run;
+  }
+
+  it('is forgotten with another account, not by drawing the same one again', async () => {
+    const s = skins();
+    await s.renderSkin();
+    s.calls.length = 0;
+    await s.previewOfflineSkin('RED', 'slim');
+    await s.renderSkin();
+    assert.equal(s.calls.includes('drop'), false);
+    assert.equal(s.scope.offlinePending, 'RED');
+    s.scope.store.settings.selectedAccountId = 'b';
+    await s.renderSkin();
+    assert.equal(s.calls.includes('drop'), true);
+    assert.equal(s.scope.offlinePending, undefined);
+    assert.equal(s.scope.offlineVariant, 'classic');
+  });
+
+  it('is forgotten when a skin of the library is looked at, with its save row', async () => {
+    const s = skins();
+    await s.renderSkin();
+    await s.showPendingSkin('RED');
+    s.calls.length = 0;
+    assert.equal(s.$('#skin-pending').classes.has('hidden'), false);
+    await s.previewPreset('p1');
+    assert.deepEqual(s.calls, ['drop']);
+    assert.equal(s.$('#skin-pending').classes.has('hidden'), true);
+    assert.equal(s.$('#skin-actions').classes.has('hidden'), false);
+    assert.equal(s.skinViewer.playerObject.userData.pending, undefined);
+  });
+
+  it('is forgotten with "Anuluj": the account\'s own skin is drawn again', async () => {
+    const s = skins();
+    await s.renderSkin();
+    await s.showPendingSkin('RED');
+    s.calls.length = 0;
+    // what the button does (refreshSkinCaches, then renderSkin)
+    s.scope.skinAccountId = undefined;
+    await s.renderSkin();
+    assert.deepEqual(s.calls, ['drop']);
+    assert.equal(s.$('#skin-pending').classes.has('hidden'), true);
+  });
+});
+
+describe('the number of unread', () => {
+  it('goes up with the window hidden, when nothing is drawn', () => {
+    const calls: string[] = [];
+    const scope = {
+      due: undefined, updateBadge: () => calls.push('badge'), requestAnimationFrame: () => calls.push('frame'), root: {}, renderList: () => {}, renderChat: () => {},
+    };
+    const { redrawSoon } = runSource('src/renderer/friends.ts', ['function redrawSoon('], scope, ['redrawSoon']);
+    redrawSoon();
+    redrawSoon(true);
+    // drawn once when it can be seen, counted each time
+    assert.deepEqual(calls, ['badge', 'frame', 'badge']);
+  });
+});

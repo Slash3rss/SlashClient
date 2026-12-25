@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { fetchJson } from './download';
+import { cachedJson } from './jsonCache';
 import { paths } from './paths';
 import type { Rule } from './rules';
 import { t } from '../shared/i18n';
@@ -57,9 +58,24 @@ export interface VersionJson {
 }
 
 let manifestCache: VersionManifest | undefined;
+let manifestUntil = 0;
 
+/**
+ * Mojang's list of versions: asked once per start. Without a network the copy on disk, so a profile on
+ * "latest release" that is all installed starts offline; it is asked for again a minute later.
+ */
 export async function getManifest(force = false): Promise<VersionManifest> {
-  if (!manifestCache || force) manifestCache = await fetchJson<VersionManifest>(MANIFEST_URL);
+  if (!manifestCache || force || Date.now() > manifestUntil) {
+    let until = Date.now() + 60_000;
+    manifestCache = await cachedJson<VersionManifest>(MANIFEST_URL, 'version-manifest', 0, {
+      fetch: async (url) => {
+        const list = await fetchJson<VersionManifest>(url);
+        until = Infinity;
+        return list;
+      },
+    });
+    manifestUntil = until;
+  }
   return manifestCache;
 }
 
