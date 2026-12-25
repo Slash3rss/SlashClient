@@ -68,6 +68,28 @@ public class GameMcWiki implements FabricClientGameTest {
 			context.waitTicks(15);
 			state = context.computeOnClient(mc -> McWikiTestHooks.state());
 			if (!state.startsWith("#Read lately|Diament|" + LINKED_TITLE + "|")) throw new AssertionError("The articles read lately: " + state);
+			// an article that does not load: its error, and Back returns to the one read before
+			context.runOnClient(mc -> McWikiTestHooks.openArticle("pl:Nie ma"));
+			context.waitTicks(10);
+			state = context.computeOnClient(mc -> McWikiTestHooks.state());
+			if (!state.contains(" problem=Not found") || !state.contains("back=1")) throw new AssertionError("An article that is not there: " + state);
+			context.runOnClient(mc -> McWikiTestHooks.back());
+			context.waitTicks(5);
+			state = context.computeOnClient(mc -> McWikiTestHooks.state());
+			if (!state.contains("article=pl:Diament ") || !state.contains("back=0") || !state.contains(" problem=null")) throw new AssertionError("Back from an article that is not there: " + state);
+			// an article still loading when the player went back to another: its late answer does not take that one's place
+			context.runOnClient(mc -> { McWikiTestHooks.openArticle("en:Oak Planks"); McWikiTestHooks.openArticle("pl:Diament"); });
+			context.waitTicks(10);
+			state = context.computeOnClient(mc -> McWikiTestHooks.state());
+			if (!state.contains("article=pl:Diament ") || !state.contains("back=0")) throw new AssertionError("A late article took the place of the one opened after it: " + state);
+			// a search without an answer says so, not that nothing was found
+			context.runOnClient(mc -> McWikiTestHooks.search("bez odpowiedzi"));
+			context.waitTicks(15);
+			state = context.computeOnClient(mc -> McWikiTestHooks.state());
+			if (!state.contains("searchProblem=Not found")) throw new AssertionError("A failed search: " + state);
+			context.takeScreenshot("mcwiki-search-failed");
+			context.runOnClient(mc -> McWikiTestHooks.search(""));
+			context.waitTicks(15);
 			// the lookup: planks, here read from the English wiki ("Oak Planks" leads to "Planks")
 			context.setScreen(() -> null);
 			context.runOnClient(mc -> McWikiTestHooks.lookUp("minecraft:oak_planks", "Deski dębowe"));

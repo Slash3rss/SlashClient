@@ -46,9 +46,13 @@ public class WikiScreen extends Screen {
 	private EditBox search;
 	private List<WikiSource.Category> categories = List.of();
 	private List<WikiSource.Hit> found;
+	/** What went wrong with the last search, or null. */
+	private String searchProblem;
 	private String searched = "";
 	private long searchAt;
 	private WikiSource.Article article;
+	/** The article asked for last: a slower answer about another one is dropped. */
+	private String wanted;
 	/** Where to go once the article is laid out (a link to a place on it). */
 	private String pendingAnchor;
 	private final Deque<String> back = new ArrayDeque<>();
@@ -113,13 +117,19 @@ public class WikiScreen extends Screen {
 			if (anchor != null) jump(anchor);
 			return;
 		}
+		wanted = slug;
+		problem = null;
 		if (article != null && slug.equals(article.slug())) {
+			// also back to it from one that did not load
+			loadingArticle = false;
+			if (slug.equals(back.peek())) back.pop();
 			if (anchor != null) jump(anchor);
 			return;
 		}
-		if (remember && article != null) back.push(article.slug());
+		if (remember && article != null && !article.slug().equals(back.peek())) back.push(article.slug());
 		loadingArticle = true;
 		source.article(slug, a -> {
+			if (!slug.equals(wanted)) return;
 			loadingArticle = false;
 			if (a.value() == null) {
 				problem = a.error();
@@ -157,6 +167,9 @@ public class WikiScreen extends Screen {
 				source.search(q, a -> {
 					if (!q.equals(searched)) return;
 					found = a.value() != null ? a.value() : List.of();
+					searchProblem = a.error();
+					// the same words may be tried again
+					if (a.value() == null) searched = "";
 					listScroll = 0;
 				});
 			}
@@ -202,7 +215,7 @@ public class WikiScreen extends Screen {
 			int w = Ui.buttonWidth(label, "back", 15, 2);
 			bx -= w + 4;
 			Ui.button(g, "wiki:back", bx, y - 4, w, 15, "back", label, false, mx, my);
-			hits.add(new Hit(bx, y - 4, w, 15, () -> open(back.pop(), null, false, 0)));
+			hits.add(new Hit(bx, y - 4, w, 15, this::goBack));
 		}
 		Ui.icon(g, "search", x, py + 32, 10, Ui.MUTED);
 		super.extractRenderState(g, mx, my, delta);
@@ -232,6 +245,14 @@ public class WikiScreen extends Screen {
 		listMax = Math.max(0, total - (bottom - top));
 		listScroll = Math.max(0, Math.min(listMax, listScroll));
 		if (rows.isEmpty()) {
+			if (found != null && searchProblem != null) {
+				int ty = top + 2;
+				for (var line : font.split(why(searchProblem), w - 6)) {
+					g.text(font, line, x, ty, 0xFFF87171, false);
+					ty += LINE_H;
+				}
+				return;
+			}
 			String key = loadingIndex ? "loading" : found != null ? "noHits" : null;
 			if (key != null) Ui.draw(g, tr(key), x, top + 2, Ui.MUTED);
 			return;
@@ -264,6 +285,11 @@ public class WikiScreen extends Screen {
 		listBar.draw(g, x + w - 3, top, bottom - top, listScroll, listMax, mx, my);
 	}
 
+	/** What to tell the player about an error. */
+	private Component why(String problem) {
+		return "noLauncher".equals(problem) || "oldLauncher".equals(problem) ? tr(problem) : tr("error", problem);
+	}
+
 	private static int height(Row r) {
 		return r.note() != null ? HIT_H : ROW_H;
 	}
@@ -275,9 +301,7 @@ public class WikiScreen extends Screen {
 		ah = py + ph - 10 - ay;
 		g.fill(ax - 6, ay, ax - 5, ay + ah, LINE);
 		if (problem != null || article == null || loadingArticle) {
-			String key = loadingArticle ? "loading" : "noLauncher".equals(problem) ? "noLauncher" : "oldLauncher".equals(problem) ? "oldLauncher"
-				: problem != null ? null : "pick";
-			Component text = key != null ? tr(key) : tr("error", problem);
+			Component text = loadingArticle ? tr("loading") : problem != null ? why(problem) : tr("pick");
 			int ty = ay + 6;
 			for (var line : font.split(text, aw - 8)) {
 				g.text(font, line, ax + 4, ty, problem != null ? 0xFFF87171 : Ui.MUTED, false);
@@ -772,7 +796,7 @@ public class WikiScreen extends Screen {
 		StringBuilder s = new StringBuilder();
 		for (Row r : rows()) s.append(r.slug() == null && r.anchor() == null ? "#" : "").append(r.label()).append('|');
 		s.append(" article=").append(article == null ? "" : article.slug()).append(" height=").append(contentH).append(" back=").append(back.size());
-		s.append(" problem=").append(problem);
+		s.append(" problem=").append(problem).append(" searchProblem=").append(searchProblem);
 		return s.toString();
 	}
 

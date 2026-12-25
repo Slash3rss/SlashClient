@@ -128,7 +128,8 @@ public abstract class WikiSource {
 		Minecraft mc = Minecraft.getInstance();
 		if (fed != null) {
 			String json = fed.get(path);
-			mc.execute(() -> done.accept(json == null ? Answer.failed("Not found") : Answer.of(JsonParser.parseString(json))));
+			// from another thread, as the launcher's answers: a moment after the question
+			Thread.ofVirtual().start(() -> mc.execute(() -> done.accept(json == null ? Answer.failed("Not found") : Answer.of(JsonParser.parseString(json)))));
 			return;
 		}
 		if (!bridged()) {
