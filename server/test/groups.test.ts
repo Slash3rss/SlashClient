@@ -179,6 +179,23 @@ describe('group chats', () => {
     assert.equal((await call('GET', '/v1/groups', bob.token)).body.groups.length, 0);
   });
 
+  it('a chat read on one device is read on the others, told once', async () => {
+    const ala = await login('GrReadA');
+    const bob = await login('GrReadB');
+    await befriend(ala, bob);
+    const { group } = (await call('POST', '/v1/groups', ala.token, { name: 'Czytanie', members: [bob.user.id] })).body;
+    await call('POST', `/v1/groups/${group.id}/messages`, ala.token, { text: 'e2e1:QUJD' });
+    const phone = await connect(bob.token);
+    const read = () => call('POST', `/v1/groups/${group.id}/read`, bob.token);
+    await read();
+    await read();
+    const event = await phone.waitFor((e) => e.type === 'read');
+    assert.deepEqual(event, { type: 'read', by: bob.user.id, group: group.id });
+    assert.equal((await call('GET', '/v1/groups', bob.token)).body.groups.find((g: any) => g.id === group.id).unread, 0);
+    assert.equal(phone.events.filter((e) => e.type === 'read').length, 1, 'nothing new in it: nothing to tell');
+    phone.ws.close();
+  });
+
   it('holds at most GROUP_SIZE members', async () => {
     const owner = await login('BigOwner');
     const friends: Player[] = [];

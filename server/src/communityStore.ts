@@ -623,8 +623,10 @@ CREATE INDEX IF NOT EXISTS community_pins_channel ON community_pins(channel_id, 
   }
 
 
-  markRead(ch: string, uuid: string) {
-    this.sql.prepare(`UPDATE community_reads SET read_id = (SELECT COALESCE(MAX(id), 0) FROM community_messages WHERE channel_id = ?) WHERE channel_id = ? AND uuid = ?`).run(ch, ch, uuid);
+  /** Answers whether there was anything new in it. (A channel made after the reader joined has no row of theirs yet.) */
+  markRead(ch: string, uuid: string): boolean {
+    return Number(this.sql.prepare(`INSERT INTO community_reads (channel_id, uuid, read_id) SELECT channel_id, ?, id FROM community_messages WHERE channel_id = ? ORDER BY id DESC LIMIT 1
+      ON CONFLICT (channel_id, uuid) DO UPDATE SET read_id = excluded.read_id WHERE read_id < excluded.read_id`).run(uuid, ch).changes) > 0;
   }
 
   /** Unread messages of others in a channel (up to UNREAD_CAP), and how many of those mention the reader. */

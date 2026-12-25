@@ -188,8 +188,10 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(grou
     return (this.sql.prepare('SELECT uuid FROM chat_group_members WHERE group_id = ? AND since_id < ?').all(group, id) as { uuid: string }[]).map((r) => r.uuid);
   }
 
-  markRead(group: string, uuid: string) {
-    this.sql.prepare('UPDATE chat_group_members SET read_id = (SELECT COALESCE(MAX(id), 0) FROM chat_group_messages WHERE group_id = ?) WHERE group_id = ? AND uuid = ?').run(group, group, uuid);
+  /** Answers whether there was anything new in it. */
+  markRead(group: string, uuid: string): boolean {
+    return Number(this.sql.prepare(`UPDATE chat_group_members SET read_id = newest.id FROM (SELECT MAX(id) AS id FROM chat_group_messages WHERE group_id = ?) AS newest
+      WHERE group_id = ? AND uuid = ? AND read_id < newest.id`).run(group, group, uuid).changes) > 0;
   }
 
   unread(group: string, uuid: string): number {
@@ -459,7 +461,8 @@ export function createGroups(deps: Deps) {
     ['POST', /^\/v1\/groups\/([\w-]{1,32})\/read$/, (req, [id]) => {
       const me = authed(req);
       groupOf(me, id);
-      store.markRead(id, me);
+      // the reader's other launchers and phone: its unread count goes there too (older clients know `with` only, and ignore it)
+      if (store.markRead(id, me)) push(me, { type: 'read', by: me, group: id });
       return { ok: true };
     }],
     // the public keys of every member's most recent launchers, to encrypt a message for the group;

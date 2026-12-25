@@ -118,6 +118,25 @@ describe('a request whose body comes slowly is judged by how things are when it 
 });
 
 describe('community chat extras', () => {
+  it('a channel read on one device is read on the others, one made after joining too', async () => {
+    const c = await community('Rd');
+    const made = await call('POST', `/v1/communities/${c.id}/channels`, c.owner.token, { name: 'nowy' });
+    const later = made.body.channel.id as string;
+    const phone = await connect(c.member.token);
+    const unread = async (ch: string) => (await call('GET', '/v1/communities/mine', c.member.token)).body.communities.find((x: any) => x.id === c.id).channels.find((x: any) => x.id === ch).unread;
+    for (const ch of [c.general, later]) {
+      await post(c, c.owner, 'cześć', {}, ch);
+      assert.equal(await unread(ch), 1);
+      const read = () => call('POST', `/v1/communities/${c.id}/channels/${ch}/read`, c.member.token);
+      await read();
+      await read();
+      assert.equal(await unread(ch), 0);
+      assert.deepEqual(await phone.waitFor((e) => e.type === 'read' && e.channel === ch), { type: 'read', by: c.member.user.id, community: c.id, channel: ch });
+      assert.equal(phone.events.filter((e) => e.type === 'read' && e.channel === ch).length, 1);
+    }
+    phone.ws.close();
+  });
+
   it('knows its emoji: a fixed set, the quick ones first', () => {
     assert.deepEqual(REACTIONS.slice(0, QUICK_REACTIONS.length), QUICK_REACTIONS);
     assert.equal(new Set(REACTIONS).size, REACTIONS.length);

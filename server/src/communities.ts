@@ -1033,7 +1033,7 @@ export function createCommunities(deps: Deps) {
       const me = authed(req);
       const { m } = membership(id, me);
       readable(id, ch, actorOf(id, m));
-      store.markRead(ch, me);
+      if (store.markRead(ch, me)) push(me, { type: 'read', by: me, community: id, channel: ch });
       return { ok: true };
     }],
     ['GET', route(`/${ID}/reports`), (req, [id]) => {
