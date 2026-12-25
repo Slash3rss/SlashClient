@@ -21,6 +21,18 @@ package dev.slash3rss.slashclient.hud;
 //$ 		}
 //$ 	}
 //$
-//$ 	public record KeyEvent(int key, int scancode, int modifiers) {}
+//$ 	public record KeyEvent(int key, int scancode, int modifiers) {
+//$ 		public boolean hasShiftDown() {
+//$ 			return (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT) != 0;
+//$ 		}
+//$
+//$ 		public boolean hasControlDown() {
+//$ 			return (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL) != 0;
+//$ 		}
+//$
+//$ 		public boolean hasAltDown() {
+//$ 			return (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_ALT) != 0;
+//$ 		}
+//$ 	}
 //$ }
 //#endif

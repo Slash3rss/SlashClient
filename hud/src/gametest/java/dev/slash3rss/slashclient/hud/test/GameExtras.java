@@ -98,14 +98,47 @@ public class GameExtras implements FabricClientGameTest {
 			context.waitTicks(20);
 			context.takeScreenshot("extras-screenshot-preview");
 
+			// a pattern from someone's share code that would take forever: stopped, not used again, and other tabs still work
+			String slow = context.computeOnClient(mc -> {
+				var bad = new dev.slash3rss.slashclient.hud.config.HudConfig.ChatTab("Bad", true);
+				bad.patterns.add(".*.*.*.*.*.*.*.*.*.*.*.*.*.*.*#");
+				var good = new dev.slash3rss.slashclient.hud.config.HudConfig.ChatTab("Good", true);
+				good.patterns.add("^a+b?$");
+				String line = "a".repeat(256);
+				long at = System.nanoTime();
+				boolean caught = dev.slash3rss.slashclient.hud.chat.ChatTabs.matches(bad, line);
+				if (System.nanoTime() - at > 2_000_000_000L) return "it took " + (System.nanoTime() - at) / 1_000_000 + " ms";
+				return caught + " " + dev.slash3rss.slashclient.hud.chat.ChatTabs.matches(bad, "#") + " " + dev.slash3rss.slashclient.hud.chat.ChatTabs.matches(good, line);
+			});
+			if (!slow.equals("false false true")) throw new AssertionError("A chat tab's endless pattern: " + slow);
+
+			// F1: nothing of ours is drawn, on any loader (the CPS module counts a click only while the HUD draws)
+			context.runOnClient(mc -> TestHooks.hideGui(true));
+			if (clicksCounted(context)) throw new AssertionError("The HUD still draws with F1");
+			context.takeScreenshot("extras-f1");
+			context.runOnClient(mc -> TestHooks.hideGui(false));
+			if (!clicksCounted(context)) throw new AssertionError("The HUD does not draw after F1");
+
+			// waypoints stand by the world's field of view, not by the hand's (always 70 before 26.1)
+			int fov = context.computeOnClient(mc -> mc.options.fov().get());
+			context.runOnClient(mc -> mc.options.fov().set(110));
+			context.waitTicks(3);
+			float used = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Extras.lastFov);
+			context.runOnClient(mc -> mc.options.fov().set(fov));
+			if (used < 100) throw new AssertionError("Waypoints use the field of view " + used + ", the world has 110");
+
 			// freelook: the camera turns, the player does not
 			context.getInput().holdKey(o -> dev.slash3rss.slashclient.hud.camera.Freelook.key);
 			context.waitTicks(3);
+			float yaw = context.computeOnClient(mc -> TestHooks.cameraYaw());
 			boolean ok = context.computeOnClient(mc -> TestHooks.freelookTurn());
 			context.waitTicks(3);
+			// 600 of the mouse's units are 90 degrees
+			float turned = context.computeOnClient(mc -> TestHooks.cameraYaw()) - yaw;
 			context.takeScreenshot("extras-freelook");
 			context.getInput().releaseKey(o -> dev.slash3rss.slashclient.hud.camera.Freelook.key);
 			if (!ok) throw new AssertionError("Freelook turned the player");
+			if (Math.abs(turned - 90) > 1) throw new AssertionError("Freelook turned the camera by " + turned + " degrees, expected 90");
 
 			// crosshair presets, the pixel editor, and the × that hides a module in the layout editor
 			context.runOnClient(mc -> {
@@ -179,6 +212,17 @@ public class GameExtras implements FabricClientGameTest {
 		context.takeScreenshot("extras-switched-account");
 		modsButton(context, "main");
 		context.runOnClient(mc -> TestHooks.vanillaMenu());
+	}
+
+	/** Whether the HUD noticed the use key going down. */
+	private static boolean clicksCounted(ClientGameTestContext context) {
+		context.waitTicks(2);
+		int before = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.modules.Modules.CLICKS.right());
+		context.runOnClient(mc -> mc.options.keyUse.setDown(true));
+		context.waitTicks(2);
+		int after = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.modules.Modules.CLICKS.right());
+		context.runOnClient(mc -> mc.options.keyUse.setDown(false));
+		return after > before;
 	}
 
 	/** Stands in for Mod Menu (called by name, as the real one). */

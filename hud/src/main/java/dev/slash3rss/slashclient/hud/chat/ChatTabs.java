@@ -18,6 +18,7 @@ import java.util.regex.PatternSyntaxException;
 import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.config.HudConfig;
+import dev.slash3rss.slashclient.hud.players.TabStatus;
 import dev.slash3rss.slashclient.hud.ui.HudEditScreen;
 
 /**
@@ -318,14 +319,32 @@ public final class ChatTabs {
 			// "{nick}": named by someone else, not in the player's own line
 			String in = raw.contains("{nick}") ? withoutOwnName(text, nick) : text;
 			if (regex) {
-				Pattern p = pattern(raw.replace("{nick}", Pattern.quote(nick)));
-				if (p != null && p.matcher(in).find()) return true;
+				if (finds(raw.replace("{nick}", Pattern.quote(nick)), in)) return true;
 			} else {
 				String needle = raw.replace("{nick}", nick).toLowerCase(Locale.ROOT);
 				if (!needle.isEmpty() && in.toLowerCase(Locale.ROOT).contains(needle)) return true;
 			}
 		}
 		return false;
+	}
+
+	/** Reads one pattern may take on one line: a few milliseconds, and far more than a sensible one needs. */
+	private static final int STEP_BUDGET = 1_000_000;
+
+	/**
+	 * Whether the pattern is in the text. One that would take forever (a tab can come from someone else's share code)
+	 * is stopped and counts as broken from then on: it would freeze the game on every chat line.
+	 */
+	private static boolean finds(String regex, String text) {
+		Pattern p = pattern(regex);
+		if (p == null) return false;
+		try {
+			return p.matcher(new TabStatus.Budget(text, new int[] { STEP_BUDGET })).find();
+		} catch (TabStatus.TooSlow | StackOverflowError e) {
+			compiled.put(regex, BROKEN);
+			SlashHud.LOG.warn("SlashClient: a chat tab's pattern is too slow and is not used: {}", regex);
+			return false;
+		}
 	}
 
 	/** Compiled once per pattern; a broken pattern simply catches nothing. */

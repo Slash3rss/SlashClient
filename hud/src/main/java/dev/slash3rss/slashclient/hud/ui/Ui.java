@@ -261,7 +261,11 @@ public final class Ui {
 		}, c.getStyle());
 		int total = 0;
 		for (var p : parts) total += p.getValue().length();
-		for (int keep = total - 1; keep > 1; keep--) {
+		// halved, not one character less at a time: a server can send a text of 32 thousand characters
+		Component best = Component.literal("…").withStyle(c.getStyle());
+		int fits = 1, over = total;
+		while (over - fits > 1) {
+			int keep = (fits + over) / 2;
 			MutableComponent out = Component.empty();
 			int left = keep;
 			Style lastStyle = c.getStyle();
@@ -273,9 +277,12 @@ public final class Ui {
 				lastStyle = p.getKey();
 			}
 			out.append(Component.literal("…").withStyle(lastStyle));
-			if (width(out) <= max) return out;
+			if (width(out) <= max) {
+				best = out;
+				fits = keep;
+			} else over = keep;
 		}
-		return Component.literal("…").withStyle(c.getStyle());
+		return best;
 	}
 
 	// ---------- shapes ----------

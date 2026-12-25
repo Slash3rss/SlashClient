@@ -15,11 +15,12 @@ public final class CrashSave {
 	private CrashSave() {}
 
 	private static volatile boolean stopped;
-	/** The game's own thread (mods start on it), for the saves when the game is stopped from outside. */
-	private static Thread game;
+	/** The game's own thread, for the saves when the game is stopped from outside. */
+	private static volatile Thread game;
 
 	public static void register() {
-		game = Thread.currentThread();
+		// not here: NeoForge and Forge load mods on a thread of their own
+		ClientLifecycleEvents.CLIENT_STARTED.register(mc -> game = Thread.currentThread());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> stopped = true);
 		Runtime.getRuntime().addShutdownHook(new Thread(CrashSave::onExit, "SlashClient crash save"));
 	}

@@ -653,12 +653,18 @@ public final class TestHooks {
 
 	/** A key with Ctrl (Cmd on a Mac), and Shift when asked, pressed on the open screen. */
 	public static void commandKey(char letter, boolean shift) {
+		commandKey(letter, shift, false);
+	}
+
+	/** The same, and with Alt when asked: Windows gives AltGr as Ctrl+Alt. */
+	public static void commandKey(char letter, boolean shift, boolean alt) {
 		int key = letter == 'z' ? com.mojang.blaze3d.platform.InputConstants.KEY_Z : com.mojang.blaze3d.platform.InputConstants.KEY_Y;
 		//#if MC >= 1.21.9
-		int mods = net.minecraft.client.input.InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER | (shift ? com.mojang.blaze3d.platform.InputConstants.MOD_SHIFT : 0);
+		int mods = net.minecraft.client.input.InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER | (shift ? com.mojang.blaze3d.platform.InputConstants.MOD_SHIFT : 0)
+			| (alt ? com.mojang.blaze3d.platform.InputConstants.MOD_ALT : 0);
 		//#else
 		//$ int mods = (net.minecraft.client.Minecraft.ON_OSX ? org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER : org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL)
-		//$ 	| (shift ? org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT : 0);
+		//$ 	| (shift ? org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT : 0) | (alt ? org.lwjgl.glfw.GLFW.GLFW_MOD_ALT : 0);
 		//#endif
 		//#if MC >= 1.21.9
 		// the key's place, then from 26.3 the letter it types with the keyboard's layout (before it a scan code, not read)
@@ -1150,6 +1156,12 @@ public final class TestHooks {
 		float yaw = mc.player.getYRot();
 		mc.player.turn(600, -100);
 		return mc.player.getYRot() == yaw;
+	}
+
+	/** The way the camera looks (degrees round), which freelook turns without the player. */
+	public static float cameraYaw() {
+		var camera = Compat.camera(net.minecraft.client.Minecraft.getInstance());
+		return camera.yRot();
 	}
 
 	/** Plays as an offline account of this name from now on; returns the game's user name after. */

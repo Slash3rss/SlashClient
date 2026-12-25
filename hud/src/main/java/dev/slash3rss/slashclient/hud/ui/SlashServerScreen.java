@@ -52,8 +52,6 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 	private static final int CARD_H = 36, CARD_GAP = 3, HEADER_H = 14;
 	/** A friend's face next to a server (ServerFriends). */
 	private static final int FACE = 11;
-	/** The keyboard's modifier bits (as GLFW gives them). */
-	private static final int MOD_SHIFT = 1, MOD_CONTROL = 2;
 
 	/** For the test: servers that were never pinged get a made-up answer instead (no network). */
 	public static boolean sampleStatusForTest;
@@ -194,7 +192,8 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		if (status(d) != Status.INCOMPATIBLE || d.version == null) return false;
 		String v = d.version.getString().trim();
 		// a version: "1.21.4", "Paper 1.21.4", "1.8.x-1.21.x"; anything else is the server's own words
-		return !v.matches("^[A-Za-z]{0,12}\\s?\\d+\\.\\d+[\\d.xX\\s\\-–]*$");
+		// (nor is a very long text one, and the pattern would take seconds on 32 thousand digits)
+		return v.length() > 100 || !v.matches("^[A-Za-z]{0,12}\\s?\\d+\\.\\d+[\\d.xX\\s\\-–]*$");
 	}
 
 	private List<ServerData> servers() {
@@ -900,7 +899,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 			else if (k == InputConstants.KEY_ESCAPE) confirm = null;
 			return true;
 		}
-		boolean shift = (e.modifiers() & MOD_SHIFT) != 0;
+		boolean shift = e.hasShiftDown();
 		boolean typing = search != null && search.isFocused();
 		if (k == InputConstants.KEY_UP || k == InputConstants.KEY_DOWN) {
 			int dir = k == InputConstants.KEY_UP ? -1 : 1;
@@ -921,7 +920,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 			refresh();
 			return true;
 		}
-		if (k == InputConstants.KEY_F && (e.modifiers() & MOD_CONTROL) != 0 && search != null) {
+		if (k == InputConstants.KEY_F && e.hasControlDown() && search != null) {
 			setFocused(search);
 			return true;
 		}
@@ -933,6 +932,8 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		//#if MC >= 1.21.9
 		return super.keyPressed(e);
 		//#else
+		//$ // the game's list joins on Space too: while searching it is only a letter (charTyped types it)
+		//$ if (typing && k == InputConstants.KEY_SPACE) return true;
 		//$ return super.keyPressed(keyCode, scanCode, modifiers);
 		//#endif
 	}

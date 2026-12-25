@@ -198,12 +198,20 @@ public final class TabStatus {
 		return line <= lines.length ? trim(lines[line - 1], strip) : null;
 	}
 
+	/** A pattern used up its Budget. */
+	public static final class TooSlow extends RuntimeException {
+		TooSlow() {
+			super("too slow", null, false, false);
+		}
+	}
+
 	/** Text that counts the pattern's reads and stops a pattern that takes too long. */
-	private static final class Budget implements CharSequence {
+	public static final class Budget implements CharSequence {
 		private final String s;
 		private final int[] left;
 
-		Budget(String s, int[] left) {
+		/** `left`: how many reads it may take, counted down in place. */
+		public Budget(String s, int[] left) {
 			this.s = s;
 			this.left = left;
 		}
@@ -215,7 +223,7 @@ public final class TabStatus {
 
 		@Override
 		public char charAt(int i) {
-			if (--left[0] < 0) throw new IllegalStateException("too slow");
+			if (--left[0] < 0) throw new TooSlow();
 			return s.charAt(i);
 		}
 

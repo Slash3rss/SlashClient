@@ -64,6 +64,17 @@ public class GameServerList implements FabricClientGameTest {
 		//#endif
 	}
 
+	/** A key on the screen, with the left Ctrl when asked (26.3 has a bit for each Ctrl). */
+	private static void key(int key, boolean control) {
+		//#if MC >= 26.3
+		screen().keyPressed(new net.minecraft.client.input.KeyEvent(key, 0, control ? 64 : 0));
+		//#elif MC >= 1.21.9
+		//$ screen().keyPressed(new net.minecraft.client.input.KeyEvent(key, 0, control ? 2 : 0));
+		//#else
+		//$ screen().keyPressed(key, 0, control ? 2 : 0);
+		//#endif
+	}
+
 	/** Holds a server's card with the mouse and moves it by `by` GUI pixels in small steps (GUI scale 2), a screenshot halfway. */
 	private static void drag(ClientGameTestContext context, String name, int by, String shot) {
 		// at the list's top, so the drag does not reach the bottom edge (where the list scrolls by itself)
@@ -174,6 +185,25 @@ public class GameServerList implements FabricClientGameTest {
 			return SlashServerScreen.softIncompatible(words) + " " + SlashServerScreen.softIncompatible(old);
 		});
 		if (!soft.equals("true false")) throw new AssertionError("Text versions: " + soft);
+		// the longest texts a server can send do not stop the list: its version, and a text cut to fit
+		String longest = context.computeOnClient(mc -> {
+			ServerData d = server("l", "long.test");
+			d.version = net.minecraft.network.chat.Component.literal("1." + "1".repeat(32_000) + "!");
+			//#if MC >= 1.20.5
+			d.setState(ServerData.State.INCOMPATIBLE);
+			//#else
+			//$ d.pinged = true;
+			//$ d.protocol = 47;
+			//#endif
+			long at = System.nanoTime();
+			boolean words = SlashServerScreen.softIncompatible(d);
+			String cut = Ui.fit(net.minecraft.network.chat.Component.literal("W".repeat(32_000)), 100).getString();
+			long ms = (System.nanoTime() - at) / 1_000_000;
+			if (ms > 1000) return "it took " + ms + " ms";
+			int one = Ui.width(net.minecraft.network.chat.Component.literal("W".repeat(cut.length()) + "…"));
+			return words + " " + cut.endsWith("W…") + " " + (Ui.width(net.minecraft.network.chat.Component.literal(cut)) <= 100) + " " + (one > 100);
+		});
+		if (!longest.equals("true true true true")) throw new AssertionError("Very long texts: " + longest);
 		// a partner added by hand under another of its addresses is still the partner (badge, frame, icon)
 		String partners = context.computeOnClient(mc -> PartnerServers.isPartner(server("a", "play.skyup.pl")) + " " + PartnerServers.isPartner(server("b", "MC.SkyUp.pl:25565"))
 			+ " " + PartnerServers.isPartner(server("c", "notskyup.pl")) + " " + PartnerServers.isPartner(server("d", "skyup.pl.evil.com"))
@@ -285,6 +315,17 @@ public class GameServerList implements FabricClientGameTest {
 		if (context.computeOnClient(mc -> screen().draggingForTest())) throw new AssertionError("Back on the list, " + grabbed + " hangs on the mouse");
 		if (!context.computeOnClient(mc -> saved()).equals(kept)) throw new AssertionError("The order changed after coming back: " + kept + " → " + context.computeOnClient(mc -> saved()));
 		context.getInput().setCursorPos(10, 10);
+
+		// Ctrl+F goes to the search; Space there is a letter and does not join the chosen server
+		context.runOnClient(mc -> {
+			screen().selectForTest("Delta");
+			screen().setFocused(null);
+			key(InputConstants.KEY_F, true);
+			if (!(screen().getFocused() instanceof net.minecraft.client.gui.components.EditBox)) throw new AssertionError("Ctrl+F did not go to the search");
+			key(InputConstants.KEY_SPACE, false);
+		});
+		// (another screen here throws)
+		if (!context.computeOnClient(mc -> screen().selectedForTest()).equals("Delta")) throw new AssertionError("Space in the search changed the choice");
 
 		// deleting asks first: Esc keeps it, Enter deletes it
 		context.runOnClient(mc -> screen().selectForTest("Delta"));

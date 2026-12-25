@@ -141,6 +141,11 @@ public class GameHudUndo implements FabricClientGameTest {
 			steps(context, "3 1", "Ctrl+Z");
 			same(probe(context), changed, "Ctrl+Z did not switch the background back");
 
+			// AltGr (Ctrl+Alt on Windows) types "ż" and takes nothing back
+			context.runOnClient(mc -> TestHooks.commandKey('z', false, true));
+			context.waitTicks(2);
+			steps(context, "3 1", "AltGr+Z");
+
 			// three more times: the HUD as the editor found it, and undo greyed out
 			for (int i = 0; i < 3; i++) key(context, 'z', false);
 			steps(context, "0 4", "undoing everything");

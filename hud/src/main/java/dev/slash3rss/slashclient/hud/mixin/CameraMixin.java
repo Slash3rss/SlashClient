@@ -18,14 +18,18 @@ abstract class CameraMixin {
 	//#else
 	//$ @ModifyReturnValue(method = "getFov", at = @At("RETURN"))
 	//#endif
-	//#if MC >= 1.21.2
+	//#if MC >= 26.1
 	private float slashclient$zoom(float fov) {
-		return Extras.zoomFov(fov);
+		return Extras.zoomFov(fov, true);
 	}
+	//#elif MC >= 1.21.2
+	//$ private float slashclient$zoom(float fov, Camera camera, float partialTick, boolean world) {
+	//$ 	return Extras.zoomFov(fov, world);
+	//$ }
 	//#else
 	//$ // the field of view was a double before 1.21.2
-	//$ private double slashclient$zoom(double fov) {
-	//$ 	return Extras.zoomFov((float) fov);
+	//$ private double slashclient$zoom(double fov, Camera camera, float partialTick, boolean world) {
+	//$ 	return Extras.zoomFov((float) fov, world);
 	//$ }
 	//#endif
 }

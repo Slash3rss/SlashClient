@@ -54,7 +54,8 @@ public final class Extras {
 		return Math.floorDiv(ticks, 24000L) * 24000L + cfg().fixedTime;
 	}
 
-	public static float zoomFov(float fov) {
+	/** `world`: the world's view; before 26.1 the hand's own goes through here too, and must not move the waypoints. */
+	public static float zoomFov(float fov, boolean world) {
 		boolean on = zooming();
 		if (on && held < 0) held = cfg().zoomFactor;
 		if (!on && held >= 0) {
@@ -71,8 +72,9 @@ public final class Extras {
 		lastFrame = now;
 		current = cfg().zoomSmooth ? current + (target - current) * Math.min(1f, dt * 14f) : target;
 		if (Math.abs(current - target) < 0.001f) current = target;
-		lastFov = fov / current;
-		return lastFov;
+		float zoomed = fov / current;
+		if (world) lastFov = zoomed;
+		return zoomed;
 	}
 
 	/** The mouse wheel while zooming: true when it was used here (and should not change the hotbar slot). */

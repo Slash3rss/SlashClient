@@ -783,12 +783,12 @@ public class HudEditScreen extends Screen {
 		return redo ? "Ctrl+Y" : "Ctrl+Z";
 	}
 
-	/** Ctrl held, or Cmd on a Mac: as the game's own text fields take their shortcuts. */
+	/** Ctrl held, or Cmd on a Mac, without Alt: as the game's own text fields take their shortcuts (AltGr is Ctrl+Alt on Windows, and types "ż"). */
 	private static boolean command(KeyEvent e) {
 		//#if MC >= 1.21.9
-		return (e.modifiers() & net.minecraft.client.input.InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0;
+		return (e.modifiers() & net.minecraft.client.input.InputQuirks.EDIT_SHORTCUT_KEY_MODIFIER) != 0 && !e.hasAltDown();
 		//#else
-		//$ return (e.modifiers() & (net.minecraft.client.Minecraft.ON_OSX ? org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER : org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL)) != 0;
+		//$ return (e.modifiers() & (net.minecraft.client.Minecraft.ON_OSX ? org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER : org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL)) != 0 && !e.hasAltDown();
 		//#endif
 	}
 
