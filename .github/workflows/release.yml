@@ -61,8 +61,9 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          # NeoForge for 1.20.4 needs Java 21 to prepare the game; the last one listed is the one that runs Gradle
+          # NeoForge needs the Java of each game version to prepare it (17, 21 or 25); the last one listed runs Gradle
           java-version: |
+            17
             21
             25
       - name: Mod SlashClient (every game version and loader)
