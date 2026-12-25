@@ -81,6 +81,11 @@ public final class SlashLoading {
 	private static FaviconTexture icon;
 	private static boolean iconReady;
 
+	/** How far the bar was drawn last (0–1). */
+	public static float shownForTest() {
+		return shown;
+	}
+
 	public static boolean on() {
 		return SlashHud.config != null && SlashHud.config.customLoading;
 	}

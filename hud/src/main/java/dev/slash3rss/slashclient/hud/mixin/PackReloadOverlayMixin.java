@@ -5,6 +5,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -22,6 +23,9 @@ abstract class PackReloadOverlayMixin {
 	/** Only a reload while playing fades in; the game's start (fonts not loaded yet) does not. */
 	@Shadow
 	private boolean fadeIn;
+	/** The furthest this reload got: the game keeps finding more to load, so its own progress also falls back. */
+	@Unique
+	private float slashclient$furthest;
 
 	//#if MC >= 26.1
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
@@ -29,6 +33,7 @@ abstract class PackReloadOverlayMixin {
 	//$ @Inject(method = "render", at = @At("TAIL"))
 	//#endif
 	private void slashclient$packLook(GuiGraphicsExtractor g, int mx, int my, float delta, CallbackInfo ci) {
-		if (fadeIn) SlashLoading.overPackReload(g, mx, my, currentProgress);
+		slashclient$furthest = Math.max(slashclient$furthest, currentProgress);
+		if (fadeIn) SlashLoading.overPackReload(g, mx, my, slashclient$furthest);
 	}
 }

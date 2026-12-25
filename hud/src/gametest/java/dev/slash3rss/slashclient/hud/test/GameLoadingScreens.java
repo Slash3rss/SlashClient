@@ -151,6 +151,7 @@ public class GameLoadingScreens implements FabricClientGameTest {
 		context.waitTicks(4);
 		context.takeScreenshot("loading-saving");
 		// a server's pack being applied: the game's reload screen over a loading screen shows ours, with its progress
+		float[] reload = { 0.6f };
 		context.runOnClient(mc -> {
 			SlashLoading.drawnForTest.clear();
 			overlay(mc, new net.minecraft.client.gui.screens.LoadingOverlay(mc, new net.minecraft.server.packs.resources.ReloadInstance() {
@@ -161,14 +162,22 @@ public class GameLoadingScreens implements FabricClientGameTest {
 
 				@Override
 				public float getActualProgress() {
-					return 0.6f;
+					return reload[0];
 				}
 			}, e -> {}, true));
 		});
 		context.waitTicks(20);
 		context.takeScreenshot("loading-pack-apply");
+		// the game finds more to load and its progress falls: the bar waits instead of going back
+		float before = context.computeOnClient(mc -> {
+			reload[0] = 0;
+			return SlashLoading.shownForTest();
+		});
+		context.waitTicks(20);
+		float later = context.computeOnClient(mc -> SlashLoading.shownForTest());
 		boolean applied = context.computeOnClient(mc -> SlashLoading.drawnForTest.stream().anyMatch(d -> d.startsWith("apply:")));
 		context.runOnClient(mc -> overlay(mc, null));
+		if (before <= 0 || later < before) throw new AssertionError("The bar of the pack reload went back: " + before + " -> " + later);
 		if (!applied) throw new AssertionError("The pack reload was not drawn in our look: " + context.computeOnClient(mc -> new ArrayList<>(SlashLoading.drawnForTest)));
 		context.setScreen(() -> {
 			ProgressScreen p = new ProgressScreen(false);
