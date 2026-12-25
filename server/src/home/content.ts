@@ -281,13 +281,14 @@ export const DEFAULTS: Record<Lang, Content> = {
     faq: {
       eyebrow: 'FAQ', title: 'Częste pytania', openFirst: true,
       items: faq([
+        ['Czym jest SlashClient?', 'SlashClient to darmowy launcher Minecrafta na Windows, macOS i Linux. Instaluje grę i mody, a do tego ma własny mod z HUD-em, znajomych z czatem i kosmetyki, które widzą inni gracze SlashClient. Nie jest powiązany z Mojang ani Microsoft.'],
         ['Ile kosztuje SlashClient?', 'Nic. Launcher, HUD, znajomi i peleryny są darmowe.'],
         ['Czy dostanę bana za SlashClient?', 'HUD pokazuje tylko to, co gra i tak wie, i nie daje przewagi jak cheaty. Serwery mają jednak własne zasady: jeśli serwer zabrania np. freelooka, wyłącz go w ustawieniach HUD.'],
-        ['Na jakich wersjach działa HUD?', 'Minecraft 1.21.11 oraz 26.1–26.3, z Fabricem albo bez. Starsze wersje launcher też uruchomi, ale bez HUD-u.'],
+        ['Na jakich wersjach działa HUD?', 'Minecraft 1.20.1, 1.20.3–1.21.1, 1.21.4–1.21.11 oraz 26.1–26.4, z Fabricem albo bez. Inne wersje launcher też uruchomi, ale bez HUD-u.'],
         ['Czy działa z Sodium i innymi modami?', 'Tak. HUD to zwykły mod Fabric i działa razem z modami wydajności.'],
         ['Czy moje konto jest bezpieczne?', 'Do Microsoftu logujesz się na jego stronie, launcher nie widzi hasła. Konto SlashClient potwierdza Mojang, tak jak serwery Minecrafta, więc Twój token Minecrafta nie trafia na serwer SlashClient. Wiadomości do znajomych są szyfrowane i serwer nie może ich przeczytać.'],
         ['macOS mówi, że nie może sprawdzić aplikacji. Co zrobić?', 'SlashClient nie jest jeszcze podpisany przez Apple. Kliknij aplikację prawym przyciskiem, wybierz Otwórz i potwierdź. Wystarczy raz.'],
-        ['Jak zaktualizować launcher?', 'Na Windowsie i Linuksie nowa wersja pobiera się sama i instaluje przy ponownym uruchomieniu. Na Macu launcher pokaże przycisk Pobierz.'],
+        ['Jak zaktualizować launcher?', 'Nowa wersja pobiera się sama i instaluje przy ponownym uruchomieniu. Na Macu trzymaj SlashClient w folderze Aplikacje, bo uruchomiony z Pobranych albo z obrazu .dmg nie zaktualizuje się sam.'],
         ['Kto widzi moją pelerynę?', 'Gracze z SlashClient, na każdym serwerze. Pozostali widzą Twój zwykły wygląd.'],
       ]),
     },
@@ -377,13 +378,14 @@ export const DEFAULTS: Record<Lang, Content> = {
     faq: {
       eyebrow: 'FAQ', title: 'Frequently asked questions', openFirst: true,
       items: faq([
+        ['What is SlashClient?', 'SlashClient is a free Minecraft launcher for Windows, macOS and Linux. It installs the game and mods, and comes with its own HUD mod, friends with chat, and cosmetics that other SlashClient players see. It is not affiliated with Mojang or Microsoft.'],
         ['How much does SlashClient cost?', 'Nothing. The launcher, the HUD, friends and capes are free.'],
         ['Will I get banned for SlashClient?', 'The HUD only shows what the game already knows and gives no advantage like cheats do. Servers have their own rules though: if a server forbids e.g. freelook, turn it off in the HUD settings.'],
-        ['Which versions does the HUD work on?', 'Minecraft 1.21.11 and 26.1–26.3, with or without Fabric. The launcher also runs older versions, but without the HUD.'],
+        ['Which versions does the HUD work on?', 'Minecraft 1.20.1, 1.20.3–1.21.1, 1.21.4–1.21.11 and 26.1–26.4, with or without Fabric. The launcher also runs other versions, but without the HUD.'],
         ['Does it work with Sodium and other mods?', 'Yes. The HUD is a regular Fabric mod and works together with performance mods.'],
         ['Is my account safe?', 'You sign in to Microsoft on its own page, the launcher never sees your password. Your SlashClient account is confirmed by Mojang, just like Minecraft servers do, so your Minecraft token never reaches the SlashClient server. Messages to friends are encrypted and the server cannot read them.'],
         ['macOS says it cannot check the app. What do I do?', 'SlashClient is not signed by Apple yet. Right-click the app, choose Open and confirm. You only need to do it once.'],
-        ['How do I update the launcher?', 'On Windows and Linux the new version downloads itself and installs on the next start. On a Mac the launcher shows a Download button.'],
+        ['How do I update the launcher?', 'The new version downloads itself and installs on the next start. On a Mac keep SlashClient in the Applications folder, because it cannot update itself when run from Downloads or from the .dmg.'],
         ['Who can see my cape?', 'SlashClient players, on every server. Everyone else sees your usual look.'],
       ]),
     },

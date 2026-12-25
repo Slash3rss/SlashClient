@@ -13,7 +13,8 @@ import { MAX_BODY, WikiStore, hashOf } from './store.ts';
 /**
  * The SlashClient wiki: its pages on the site (/wiki, /wiki/<slug>, English under /en/wiki), its
  * pictures (/wiki/img/<name>), the API the launcher's Wiki view and the site's search read
- * (/v1/wiki, /v1/wiki/<slug>), the sitemap of its pages and the admin panel's "Wiki" editor.
+ * (/v1/wiki, /v1/wiki/<slug>), the sitemap of its pages, their list for AI assistants (/llms.txt)
+ * and the admin panel's "Wiki" editor.
  * The feature switch "Wiki" (features.ts) turns all but the editor off.
  */
 
@@ -29,6 +30,8 @@ export interface WikiContext {
   maxImage: () => number;
   /** Whether a page is hidden in the home page's editor (its link leaves the wiki's menu too). */
   hidden?: (path: string) => boolean;
+  /** One sentence on what SlashClient is (the English home page's description), for /llms.txt. */
+  about: () => string;
   seedDir?: string;
   now?: () => number;
   fail: (status: number, code: string) => never;
@@ -417,10 +420,28 @@ export function wikiRoutes(ctx: WikiContext) {
       return true;
     }
     if (url.pathname === '/sitemap-wiki.xml') {
-      const urls = LANGS.flatMap((l) => [pagePath(l), ...live(l).filter((p) => p.lang === l).map((p) => pagePath(l, p.slug))])
-        .map((p) => `  <url><loc>${base}${p}</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>`);
+      const day = (at: number) => new Date(at).toISOString().slice(0, 10);
+      const urls = LANGS.flatMap((l) => {
+        const own = live(l).filter((p) => p.lang === l);
+        return [[pagePath(l), Math.max(0, ...own.map((p) => p.publishedAt))] as const, ...own.map((p) => [pagePath(l, p.slug), p.publishedAt] as const)];
+      }).map(([p, at]) => `  <url><loc>${base}${p}</loc>${at ? `<lastmod>${day(at)}</lastmod>` : ''}<changefreq>weekly</changefreq><priority>0.5</priority></url>`);
       res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
       res.end(req.method === 'HEAD' ? undefined : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
+      return true;
+    }
+    // what the site has, as plain text for AI assistants (llmstxt.org)
+    if (url.pathname === '/llms.txt') {
+      const links = [['/en', 'Home page', 'features, FAQ and downloads'], ['/changelog', 'Changelog', 'every release with its date'],
+        ['/bugs', 'Bug reports', 'how to report a problem in the launcher or the game'], ['/support', 'Support the project', 'voluntary payments']]
+        .filter(([p]) => !ctx.hidden?.(p)).map(([p, name, what]) => `- [${name}](${base}${p}): ${what}`);
+      const parts = sectionsOf('en').map((s) => ({ title: s.title, pages: s.pages.filter((p) => p.lang === 'en') })).filter((s) => s.pages.length)
+        .map((s) => `## ${s.title}\n\n${s.pages.map((p) => `- [${p.title}](${base}${pagePath('en', p.slug)})${p.meta.description ? `: ${p.meta.description}` : ''}`).join('\n')}`);
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+      res.end(req.method === 'HEAD' ? undefined : [
+        '# SlashClient', `> ${ctx.about()}`,
+        `SlashClient is not affiliated with Mojang or Microsoft. The site is in Polish and English; the Polish wiki is at ${base}${pagePath('pl')} (the same addresses without /en).`,
+        `## Site\n\n${links.join('\n')}`, ...parts,
+      ].join('\n\n') + '\n');
       return true;
     }
     const m = PAGE.exec(url.pathname);

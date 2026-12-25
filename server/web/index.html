@@ -9,6 +9,7 @@
   <link rel="canonical" href="https://slashclient.pl/">
   <link rel="alternate" hreflang="pl" href="https://slashclient.pl/">
   <link rel="alternate" hreflang="en" href="https://slashclient.pl/en">
+  <link rel="alternate" hreflang="x-default" href="https://slashclient.pl/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SlashClient">
   <meta property="og:locale" content="pl_PL">
@@ -41,6 +42,20 @@
         "inLanguage": [
           "pl",
           "en"
+        ],
+        "publisher": {
+          "@id": "https://slashclient.pl/#organization"
+        }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://slashclient.pl/#organization",
+        "name": "SlashClient",
+        "url": "https://slashclient.pl/",
+        "logo": "https://slashclient.pl/vendor/logo.png",
+        "sameAs": [
+          "https://github.com/Slash3rss/SlashClient",
+          "https://dc.slashclient.pl"
         ]
       },
       {
@@ -57,6 +72,9 @@
           "@type": "Person",
           "name": "Slash3rss"
         },
+        "publisher": {
+          "@id": "https://slashclient.pl/#organization"
+        },
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -65,6 +83,88 @@
         "isPartOf": {
           "@id": "https://slashclient.pl/#website"
         }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://slashclient.pl/#faq",
+        "inLanguage": "pl",
+        "isPartOf": {
+          "@id": "https://slashclient.pl/#website"
+        },
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Czym jest SlashClient?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SlashClient to darmowy launcher Minecrafta na Windows, macOS i Linux. Instaluje grę i mody, a do tego ma własny mod z HUD-em, znajomych z czatem i kosmetyki, które widzą inni gracze SlashClient. Nie jest powiązany z Mojang ani Microsoft."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Ile kosztuje SlashClient?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nic. Launcher, HUD, znajomi i peleryny są darmowe."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Czy dostanę bana za SlashClient?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "HUD pokazuje tylko to, co gra i tak wie, i nie daje przewagi jak cheaty. Serwery mają jednak własne zasady: jeśli serwer zabrania np. freelooka, wyłącz go w ustawieniach HUD."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Na jakich wersjach działa HUD?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Minecraft 1.20.1, 1.20.3–1.21.1, 1.21.4–1.21.11 oraz 26.1–26.4, z Fabricem albo bez. Inne wersje launcher też uruchomi, ale bez HUD-u."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Czy działa z Sodium i innymi modami?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Tak. HUD to zwykły mod Fabric i działa razem z modami wydajności."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Czy moje konto jest bezpieczne?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Do Microsoftu logujesz się na jego stronie, launcher nie widzi hasła. Konto SlashClient potwierdza Mojang, tak jak serwery Minecrafta, więc Twój token Minecrafta nie trafia na serwer SlashClient. Wiadomości do znajomych są szyfrowane i serwer nie może ich przeczytać."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "macOS mówi, że nie może sprawdzić aplikacji. Co zrobić?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SlashClient nie jest jeszcze podpisany przez Apple. Kliknij aplikację prawym przyciskiem, wybierz Otwórz i potwierdź. Wystarczy raz."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Jak zaktualizować launcher?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nowa wersja pobiera się sama i instaluje przy ponownym uruchomieniu. Na Macu trzymaj SlashClient w folderze Aplikacje, bo uruchomiony z Pobranych albo z obrazu .dmg nie zaktualizuje się sam."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Kto widzi moją pelerynę?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Gracze z SlashClient, na każdym serwerze. Pozostali widzą Twój zwykły wygląd."
+            }
+          }
+        ]
       }
     ]
   }
@@ -263,13 +363,14 @@
           <h2>Częste pytania</h2>
         </div>
         <div class="faq reveal" id="faq-list">
-          <details open><summary>Ile kosztuje SlashClient?</summary><p>Nic. Launcher, HUD, znajomi i peleryny są darmowe.</p></details>
+          <details open><summary>Czym jest SlashClient?</summary><p>SlashClient to darmowy launcher Minecrafta na Windows, macOS i Linux. Instaluje grę i mody, a do tego ma własny mod z HUD-em, znajomych z czatem i kosmetyki, które widzą inni gracze SlashClient. Nie jest powiązany z Mojang ani Microsoft.</p></details>
+          <details><summary>Ile kosztuje SlashClient?</summary><p>Nic. Launcher, HUD, znajomi i peleryny są darmowe.</p></details>
           <details><summary>Czy dostanę bana za SlashClient?</summary><p>HUD pokazuje tylko to, co gra i tak wie, i nie daje przewagi jak cheaty. Serwery mają jednak własne zasady: jeśli serwer zabrania np. freelooka, wyłącz go w ustawieniach HUD.</p></details>
-          <details><summary>Na jakich wersjach działa HUD?</summary><p>Minecraft 1.21.11 oraz 26.1–26.3, z Fabricem albo bez. Starsze wersje launcher też uruchomi, ale bez HUD-u.</p></details>
+          <details><summary>Na jakich wersjach działa HUD?</summary><p>Minecraft 1.20.1, 1.20.3–1.21.1, 1.21.4–1.21.11 oraz 26.1–26.4, z Fabricem albo bez. Inne wersje launcher też uruchomi, ale bez HUD-u.</p></details>
           <details><summary>Czy działa z Sodium i innymi modami?</summary><p>Tak. HUD to zwykły mod Fabric i działa razem z modami wydajności.</p></details>
           <details><summary>Czy moje konto jest bezpieczne?</summary><p>Do Microsoftu logujesz się na jego stronie, launcher nie widzi hasła. Konto SlashClient potwierdza Mojang, tak jak serwery Minecrafta, więc Twój token Minecrafta nie trafia na serwer SlashClient. Wiadomości do znajomych są szyfrowane i serwer nie może ich przeczytać.</p></details>
           <details><summary>macOS mówi, że nie może sprawdzić aplikacji. Co zrobić?</summary><p>SlashClient nie jest jeszcze podpisany przez Apple. Kliknij aplikację prawym przyciskiem, wybierz Otwórz i potwierdź. Wystarczy raz.</p></details>
-          <details><summary>Jak zaktualizować launcher?</summary><p>Na Windowsie i Linuksie nowa wersja pobiera się sama i instaluje przy ponownym uruchomieniu. Na Macu launcher pokaże przycisk Pobierz.</p></details>
+          <details><summary>Jak zaktualizować launcher?</summary><p>Nowa wersja pobiera się sama i instaluje przy ponownym uruchomieniu. Na Macu trzymaj SlashClient w folderze Aplikacje, bo uruchomiony z Pobranych albo z obrazu .dmg nie zaktualizuje się sam.</p></details>
           <details><summary>Kto widzi moją pelerynę?</summary><p>Gracze z SlashClient, na każdym serwerze. Pozostali widzą Twój zwykły wygląd.</p></details>
         </div>
       </div>

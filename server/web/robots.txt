@@ -1,4 +1,4 @@
-# SlashClient: the site is open to search engines; accounts, logs, the admin panel and the API are not
+# SlashClient: the site is open to search engines and AI assistants; accounts, logs, the admin panel and the API are not
 User-agent: *
 Allow: /
 Disallow: /admin
@@ -10,8 +10,12 @@ Disallow: /rozmowa/
 Disallow: /v1/
 # the face on a public profile (its preview picture); profiles say themselves whether they may be listed (meta robots)
 Allow: /v1/profiles/*/head
+# pictures of the home page added in the admin panel
+Allow: /v1/home/images/
 Disallow: /aktualizacje/
+Disallow: /updates/
 Disallow: /pobierz/
+Disallow: /download/
 
 Sitemap: https://slashclient.pl/sitemap.xml
 Sitemap: https://slashclient.pl/sitemap-profiles.xml

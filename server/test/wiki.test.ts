@@ -178,7 +178,16 @@ describe('wiki on the site and for the launcher', () => {
     assert.match(q.text, /Wyniki wyszukiwania/);
     assert.match(q.text, /noindex/);
     const sitemap = await call('GET', '/sitemap-wiki.xml');
-    assert.match(sitemap.text, /<loc>https:\/\/slashclient.example\/en\/wiki\/start-witaj<\/loc>/);
+    assert.match(sitemap.text, /<loc>https:\/\/slashclient.example\/en\/wiki\/start-witaj<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
+    const llms = await call('GET', '/llms.txt');
+    assert.match(llms.headers.get('content-type') ?? '', /text\/plain/);
+    assert.match(llms.text, /^# SlashClient\n\n> A free Minecraft launcher/);
+    assert.match(llms.text, /- \[[^\]]+\]\(https:\/\/slashclient.example\/en\/wiki\/start-witaj\): /);
+    // the breadcrumbs of a page for search engines, as shown on it
+    const article = (await call('GET', '/en/wiki/start-witaj')).text;
+    const crumbs = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(article)![1]).itemListElement;
+    assert.deepEqual(crumbs.map((c: any) => c.position), [1, 2, 3]);
+    assert.equal(crumbs[2].item, 'https://slashclient.example/en/wiki/start-witaj');
   });
 
   it('serves pictures with caching and nothing outside its folders', async () => {

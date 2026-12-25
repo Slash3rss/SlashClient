@@ -1448,6 +1448,7 @@ export function createApp(cfg: Config) {
     audit: (who, action, target, detail) => db.log(who, action, target, detail),
     versioned: (html) => versioned(html, 'text/html'),
     maxImage: () => settings.num('wiki.maxImageBytes'),
+    about: () => String(home.store.live('en').meta.description),
     hidden: (p) => home.isHidden(p),
     fail: (status, code) => {
       throw new HttpError(status, code);

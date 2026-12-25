@@ -56,7 +56,8 @@ export function changelogPage(o: { lang: Lang; releases: ChangelogEntry[]; more:
   const u = UI[o.lang];
   const other: Lang = o.lang === 'pl' ? 'en' : 'pl';
   const base = o.publicUrl.replace(/\/+$/, '');
-  const self = `${u.path}${o.before ? `?${u.param}=${encodeURIComponent(o.before)}` : ''}`;
+  const address = (l: Lang) => `${UI[l].path}${o.before ? `?${UI[l].param}=${encodeURIComponent(o.before)}` : ''}`;
+  const self = address(o.lang);
   const last = o.releases[o.releases.length - 1];
   const body = o.failed
     ? `<p class="cl-empty muted">${escapeHtml(u.unavailable)}</p>`
@@ -74,8 +75,8 @@ export function changelogPage(o: { lang: Lang; releases: ChangelogEntry[]; more:
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(u.description)}">
   <link rel="canonical" href="${base}${escapeHtml(self)}">
-  <link rel="alternate" hreflang="${o.lang}" href="${base}${u.path}">
-  <link rel="alternate" hreflang="${other}" href="${base}${UI[other].path}">
+  <link rel="alternate" hreflang="${o.lang}" href="${base}${escapeHtml(self)}">
+  <link rel="alternate" hreflang="${other}" href="${base}${escapeHtml(address(other))}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SlashClient">
   <meta property="og:title" content="${escapeHtml(title)}">

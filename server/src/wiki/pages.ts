@@ -39,6 +39,8 @@ const icon = (cls: string) => `<i class="fa-solid ${escapeHtml(cls)}" aria-hidde
 function shell(o: {
   lang: Lang; title: string; description: string; path: string; otherPath: string; publicUrl: string; noindex?: boolean;
   hidden?: (path: string) => boolean; body: string;
+  /** The page's place in the wiki, as its breadcrumbs show it: [name, address]. */
+  crumbs?: [string, string][];
 }): string {
   const u = UI[o.lang];
   const other: Lang = o.lang === 'pl' ? 'en' : 'pl';
@@ -61,6 +63,10 @@ function shell(o: {
   <meta property="og:image" content="${base}/vendor/logo.png">
   <meta name="theme-color" content="#3b82f6" media="not all"><meta name="theme-color" content="#07090f">
   ${o.noindex ? '<meta name="robots" content="noindex">' : ''}
+  ${o.crumbs ? `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+    itemListElement: o.crumbs.map(([name, at], i) => ({ '@type': 'ListItem', position: i + 1, name, item: base + at })),
+  }).replace(/</g, '\\u003c')}</script>` : ''}
   <link rel="icon" href="/vendor/logo.png">
   ${CSS.map((h) => `<link rel="stylesheet" href="${h}">`).join('\n  ')}
   <script type="module" src="/router.js"></script>
@@ -219,5 +225,6 @@ ${o.html}
   return shell({
     lang: o.lang, title: `${p.title} – ${u.title}`, description: p.meta.description || u.description, path: pagePath(o.lang, p.slug),
     otherPath: pagePath(other, p.slug), publicUrl: o.publicUrl, hidden: o.hidden, noindex: fallback, body,
+    crumbs: [['Wiki', pagePath(o.lang)], [sec.title, `${pagePath(o.lang)}#${sec.id}`], [p.title, pagePath(o.lang, p.slug)]],
   });
 }

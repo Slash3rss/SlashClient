@@ -100,7 +100,7 @@ export function featuresFor(method: string, path: string, groupClan: (id: string
   // a new offline skin (the list, deleting and the pictures already handed out keep working)
   if (method === 'PUT' && /^\/v1\/me\/offline-skins\/[^/]+$/.test(path)) out.push('offlineSkins');
   // the wiki's pages, pictures, sitemap and the launcher's API (its editor is in the admin panel, never switched off)
-  if (/^\/(en\/)?wiki(\/|$)/.test(path) || /^\/v1\/wiki(\/|$)/.test(path) || path === '/sitemap-wiki.xml') out.push('wiki');
+  if (/^\/(en\/)?wiki(\/|$)/.test(path) || /^\/v1\/wiki(\/|$)/.test(path) || path === '/sitemap-wiki.xml' || path === '/llms.txt') out.push('wiki');
   // linking a Twitch or Kick channel (the platforms' webhooks and the admin panel are never switched off)
   if (/^\/v1\/me\/streams(\/|$)/.test(path) || /^\/v1\/streams\/(twitch|kick)\/callback$/.test(path)) out.push('streams');
   // a picture to a friend or to a group

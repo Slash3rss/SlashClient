@@ -68,6 +68,12 @@ describe('home page defaults', () => {
     assert.match(pl.text, /<h3>Mody z Modrinth<\/h3>/);
     assert.match(pl.text, /<link rel="canonical" href="http:\/\/localhost\/">/);
     assert.doesNotMatch(pl.text, /<!--home:/);
+    // what search engines and AI assistants are told matches the questions on the page
+    const graph = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(pl.text)![1])['@graph'];
+    assert.deepEqual(graph.map((n: any) => n['@type']), ['WebSite', 'Organization', 'SoftwareApplication', 'FAQPage']);
+    const asked = graph[3].mainEntity.map((q: any) => q.name);
+    assert.equal(asked[0], 'Czym jest SlashClient?');
+    assert.deepEqual(asked, [...pl.text.matchAll(/<summary>([^<]*)<\/summary>/g)].map((m) => m[1]));
     const en = await call('GET', '/en');
     assert.equal(en.status, 200);
     assert.match(en.text, /<html lang="en">/);
@@ -75,6 +81,20 @@ describe('home page defaults', () => {
     assert.match(en.text, /<link rel="canonical" href="http:\/\/localhost\/en">/);
     assert.match(en.text, /href="\/terms"/);
     assert.match(en.text, /<div class="push row">\s*<a class="btn nav-lang" href="\/" hreflang="pl" lang="pl" title="Polski">PL<\/a>/);
+    // the English pages of the support and the bug reports are English without scripts too
+    for (const [polish, english, heading] of [['/wsparcie', '/support', 'Support SlashClient'], ['/zgloszenia', '/bugs', 'Bugs and problems']]) {
+      const e = (await call('GET', english)).text;
+      assert.match(e, /<html lang="en">/);
+      assert.match(e, new RegExp(`<h1[^>]*>${heading}</h1>`));
+      assert.match(e, new RegExp(`<link rel="canonical" href="https://slashclient.pl${english}">`));
+      assert.match(e, /<i class="fa-solid fa-heart"><\/i> Support<\/a>/);
+      assert.match(e, /<a href="\/en#funkcje"[^>]*>Features<\/a>/);
+      // nothing Polish left but the language names of the EN/PL button
+      assert.doesNotMatch(e.replace(/<!--[\s\S]*?-->/g, ''), /[ąęłńśźż]/i);
+      const p = (await call('GET', polish)).text;
+      assert.match(p, /<html lang="pl">/);
+      assert.match(p, new RegExp(`<link rel="canonical" href="https://slashclient.pl${polish}">`));
+    }
     // a browser that has it gets a 304
     const again = await call('GET', '/', undefined, undefined, { 'If-None-Match': pl.headers.get('etag')! });
     assert.equal(again.status, 304);
@@ -210,7 +230,7 @@ describe('home page drafts and publishing', () => {
     assert.equal(r.status, 200);
     assert.equal(r.body.draft.id > first.id, true);
     assert.equal(r.body.content.hero.titleHighlight, 'szybciej');
-    assert.equal(r.body.content.faq.items[0].q, 'Ile kosztuje SlashClient?');
+    assert.equal(r.body.content.faq.items[0].q, 'Czym jest SlashClient?');
 
     // "Przywróć domyślne" for a section: the editor sends the defaults; the log says so
     const back = clone(r.body.content);

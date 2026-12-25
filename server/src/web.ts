@@ -4,7 +4,7 @@ import path from 'node:path';
 
 /**
  * The website from web/: the page for players at /, the admin panel at /admin. Plain files,
- * nothing rendered on the server; the pages talk to the same /v1 API the launcher uses.
+ * nothing rendered on the server but the English of /support and /bugs; the pages talk to the same /v1 API the launcher uses.
  */
 
 const TYPES: Record<string, string> = {
@@ -33,6 +33,28 @@ export const versioned = (text: string, type: string): string =>
   type.startsWith('text/html')
     ? text.replace(/((?:href|src)=")((?!\w+:|\/\/)[^"?#]+\.(?:css|js))"/g, `$1$2?v=${VERSION}"`)
     : text.replace(/((?:\bfrom\s*|\bimport\s*\(\s*)')(\.{0,2}\/[^'?#]+\.js)'/g, `$1$2?v=${VERSION}'`);
+
+/** The English addresses of the files that have both languages in them (/support/terms is a legal document, legal/routes). */
+const ENGLISH = /^\/(?:support(?:\/(?:thanks|cancelled))?|bugs(?:\/\d+)?)\/?$/;
+
+/**
+ * A page's own texts put into English from its data-en… attributes, as common.js localizePage does in
+ * the browser: search engines and AI assistants often read the HTML without running scripts.
+ */
+export function inEnglish(html: string): string {
+  const address = /<link rel="alternate" hreflang="en" href="([^"]+)"/.exec(html)?.[1];
+  let out = html
+    .replace('<html lang="pl">', '<html lang="en">')
+    .replace('property="og:locale" content="pl_PL"', 'property="og:locale" content="en_GB"')
+    .replace(/<[a-z][^<>]*\sdata-en-[^<>]*>/g, (tag) => [...tag.matchAll(/\sdata-en-(content|title|href|placeholder)="([^"]*)"/g)]
+      .reduce((t, [, name, value]) => t.replace(new RegExp(`(\\s${name}=")[^"]*`), (_, start: string) => start + value), tag))
+    // the text, after an icon if there is one
+    .replace(/(<[a-z][^<>]*\sdata-en="([^"]*)"[^<>]*>(?:<i\b[^<>]*><\/i>\s*)?)[^<]*/g, (_, start: string, value: string) => start + value);
+  const title = /<meta property="og:title" content="([^"]*)"/.exec(out)?.[1];
+  if (title) out = out.replace(/<title>[^<]*/, () => `<title>${title}`);
+  if (address) out = out.replace(/(<link rel="canonical" href="|<meta property="og:url" content=")[^"]*/g, (_, start: string) => start + address);
+  return out;
+}
 
 /** Pages with an id in the address: a shared log, one bug report. */
 function pageOf(pathname: string): string | undefined {
@@ -67,17 +89,18 @@ let keptBytes = 0;
 const KEEP_BYTES = 64 * 1024 * 1024;
 const KEEP_FILE_BYTES = 2 * 1024 * 1024;
 
-async function contentOf(file: string, info: { mtimeMs: number; size: number }, rewritten: boolean, type: string): Promise<Buffer | string> {
-  const hit = kept.get(file);
+async function contentOf(file: string, info: { mtimeMs: number; size: number }, rewritten: boolean, type: string, english: boolean): Promise<Buffer | string> {
+  const key = english ? `${file}#en` : file;
+  const hit = kept.get(key);
   if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size) return hit.data;
   let data: Buffer | string = await readFile(file);
-  if (rewritten) data = versioned(data.toString('utf8'), type);
+  if (rewritten) data = versioned(english ? inEnglish(data.toString('utf8')) : data.toString('utf8'), type);
   if (hit) {
-    kept.delete(file);
+    kept.delete(key);
     keptBytes -= hit.size;
   }
   if (info.size <= KEEP_FILE_BYTES && keptBytes + info.size <= KEEP_BYTES) {
-    kept.set(file, { mtimeMs: info.mtimeMs, size: info.size, data });
+    kept.set(key, { mtimeMs: info.mtimeMs, size: info.size, data });
     keptBytes += info.size;
   }
   return data;
@@ -112,7 +135,7 @@ export async function serveWeb(webDir: string, pathname: string, res: http.Serve
       res.end();
       return true;
     }
-    const data = await contentOf(file, info, rewritten, type);
+    const data = await contentOf(file, info, rewritten, type, ENGLISH.test(pathname));
     const headers: Record<string, string> = {
       'Content-Type': type,
       'X-Content-Type-Options': 'nosniff',

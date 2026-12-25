@@ -37,12 +37,17 @@ function head(c: Content, lang: Lang, base: string): string {
   const title = esc(str(m.title));
   const desc = esc(str(m.description));
   const image = esc(absolute(str(m.image) || '/img/og.jpg', base));
-  // the site (its name in search results is the home page's) and the launcher on it;
+  // the site (its name in search results is the home page's), who makes it, the launcher and the page's questions;
   // the JSON's "<" written out, so no text in it can end the script
+  const questions = items(c.faq.items).map((q) => ({ '@type': 'Question', name: str(q.q), acceptedAnswer: { '@type': 'Answer', text: inline(str(q.a)) } }));
   const ld = JSON.stringify({
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'WebSite', '@id': `${base}/#website`, name: 'SlashClient', url: `${base}/`, inLanguage: ['pl', 'en'] },
+      { '@type': 'WebSite', '@id': `${base}/#website`, name: 'SlashClient', url: `${base}/`, inLanguage: ['pl', 'en'], publisher: { '@id': `${base}/#organization` } },
+      {
+        '@type': 'Organization', '@id': `${base}/#organization`, name: 'SlashClient', url: `${base}/`, logo: `${base}/vendor/logo.png`,
+        sameAs: ['https://github.com/Slash3rss/SlashClient', ...(!c.discord.hidden && /^https:/.test(str(c.discord.href)) ? [str(c.discord.href)] : [])],
+      },
       {
         '@type': 'SoftwareApplication',
         name: 'SlashClient',
@@ -54,9 +59,11 @@ function head(c: Content, lang: Lang, base: string): string {
         operatingSystem: 'Windows, macOS, Linux',
         inLanguage: lang,
         author: { '@type': 'Person', name: 'Slash3rss' },
+        publisher: { '@id': `${base}/#organization` },
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'PLN' },
         isPartOf: { '@id': `${base}/#website` },
       },
+      ...(questions.length ? [{ '@type': 'FAQPage', '@id': `${url}#faq`, inLanguage: lang, isPartOf: { '@id': `${base}/#website` }, mainEntity: questions }] : []),
     ],
   }, null, 2).replace(/</g, '\\u003c').replace(/\n/g, '\n  ');
   return `
@@ -65,6 +72,7 @@ function head(c: Content, lang: Lang, base: string): string {
   <link rel="canonical" href="${esc(url)}">
   <link rel="alternate" hreflang="pl" href="${esc(base + UI.pl.path)}">
   <link rel="alternate" hreflang="en" href="${esc(base + UI.en.path)}">
+  <link rel="alternate" hreflang="x-default" href="${esc(base + UI.pl.path)}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SlashClient">
   <meta property="og:locale" content="${UI[lang].locale}">
