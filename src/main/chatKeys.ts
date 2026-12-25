@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { backupDevice, openBackup, passwordProblem, PasswordTries, sealBackup, SCRYPT, type ScryptParams } from './chatBackup.ts';
 import { envelopeDevices, fingerprint, messageKey, newDeviceKey, openWithKey, rewrap, senderKey, type DeviceKey, type ExtraWrap } from './chatCrypto.ts';
 
@@ -68,6 +69,8 @@ export interface ChatKeysDeps {
   emit: (event: Record<string, unknown>) => void;
   /** the KDF's cost for a new backup (tests use a cheap one) */
   scrypt?: ScryptParams;
+  /** waits out the server's limit per minute (tests do not) */
+  pause?: (ms: number) => Promise<unknown>;
 }
 
 const status = (err: unknown) => (err as { httpStatus?: number }).httpStatus;
@@ -103,6 +106,12 @@ export class ChatKeys {
     this.asked.clear();
     this.supported = false;
     this.revoked = false;
+  }
+
+  /** Whether wraps just handed over to `device` are to be fetched: for this launcher's key or the opened backup's, and not the ones it makes itself. */
+  wants(device: unknown): boolean {
+    const me = this.deps.me();
+    return (device === this.deps.own().device || device === this.backupKey?.device) && !this.deps.shares().some((s) => s.account === me && s.device === device);
   }
 
   /** The keys that may open a message here: this launcher's, its older ones, and the backup's once opened. */
@@ -275,6 +284,11 @@ export class ChatKeys {
         try {
           await this.shareTo(next);
         } catch (err) {
+          // a long history asks more than the server takes in a minute: it goes on from the same page after a while
+          if (status(err) === 429) {
+            await (this.deps.pause ?? sleep)(20_000);
+            continue;
+          }
           // offline or the server said no for now: tried again on the next refresh
           if (status(err) !== 404) {
             console.error('Historia czatu:', code(err));
@@ -297,6 +311,9 @@ export class ChatKeys {
     const own = this.deps.own();
     let t = { ...target };
     for (let cursor: string | null = t.cursor; cursor;) {
+      // opened with the chat password, and the launcher was started again since: nothing opens the rest until it is typed
+      // again, so it is not "done" either (the other launchers would stop offering the history)
+      if (t.own && !this.backupKey) return this.saveShare(t, true);
       const page: { items: HistoryItem[]; next: string | null } = await this.deps.call('GET', `/v1/chat-keys/history?after=${cursor}&limit=${limits.historyPerRequest}&for=${t.device}`);
       const wraps: (WrapRef & ExtraWrap)[] = [];
       for (const item of page.items) {

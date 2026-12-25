@@ -104,6 +104,62 @@ describe('chat key backup with a password', () => {
   });
 });
 
+describe('a long hand-over, or one that broke off', () => {
+  const [ala, phone] = [newDeviceKey(), newDeviceKey()];
+  const page = (id: number, next: string | null) => ({ items: [{ kind: 'm', id, from: 'ala', to: 'bob', text: encrypt('hej', ala, [{ device: ala.device, pub: ala.publicKey }], 'ala|bob') }], next });
+
+  /** A launcher whose server says "too many requests" `refusals` times while the history goes over. */
+  function launcher(share: object, refusals = 0) {
+    let shares: any[] = [{ account: 'ala', cursor: 'm0', done: 0, ...share }];
+    const seen = { wrapped: [] as number[], pages: [] as string[], done: 0, pauses: 0 };
+    const keys = new ChatKeys({
+      call: async (method, url, body) => {
+        if (url === '/v1/chat-keys') return { devices: [], backup: null, limits: { wrapsPerRequest: 60, historyPerRequest: 200, handoverDays: 30 } } as any;
+        if (url.startsWith('/v1/chat-keys/history')) {
+          const after = /after=(\w+)/.exec(url)![1];
+          seen.pages.push(after);
+          return page(after === 'm0' ? 1 : 2, after === 'm0' ? 'm1' : null) as any;
+        }
+        if (method === 'POST' && url === '/v1/chat-keys/wraps') {
+          const id = (body as any).wraps[0].id;
+          if (id === 2 && refusals-- > 0) throw Object.assign(new Error('rate_limited'), { httpStatus: 429 });
+          seen.wrapped.push(id);
+        }
+        if (method === 'POST' && (body as any).handover === 'done') seen.done++;
+        return { wraps: [], next: null } as any;
+      },
+      own: () => ala, me: () => 'ala', shares: () => shares, saveShares: (list) => { shares = list; }, emit: () => {},
+      senders: async () => new Set([ala.publicKey]), pause: async () => void seen.pauses++,
+    });
+    return { keys, seen, shares: () => shares };
+  }
+
+  it('waits when the server has had enough for this minute, and goes on from the same page', async () => {
+    const { keys, seen, shares } = launcher({ device: phone.device, pub: phone.publicKey }, 2);
+    await keys.refresh();
+    await keys.idle();
+    assert.deepEqual(seen, { wrapped: [1, 2], pages: ['m0', 'm1', 'm1', 'm1'], done: 1, pauses: 2 });
+    assert.deepEqual(shares(), []);
+  });
+
+  it('does not call the history read when the launcher was started again before the chat password opened it all', async () => {
+    const { keys, seen, shares } = launcher({ device: ala.device, pub: ala.publicKey, own: true, cursor: 'm1' });
+    await keys.refresh();
+    await keys.idle();
+    assert.deepEqual(seen, { wrapped: [], pages: [], done: 0, pauses: 0 });
+    assert.deepEqual(shares(), []);
+  });
+
+  it('fetches only the wraps made elsewhere for a key it has', async () => {
+    const { keys, shares } = launcher({ device: phone.device, pub: phone.publicKey });
+    assert.equal(keys.wants(ala.device), true);
+    // the phone's, which this launcher is making itself just now
+    assert.equal(keys.wants(phone.device), false);
+    shares().push({ account: 'ala', device: ala.device });
+    assert.equal(keys.wants(ala.device), false);
+  });
+});
+
 describe('who sent an encrypted message', () => {
   it('shows a message as the friend\'s only when it was sealed by a key of one of their devices', () => {
     const ala = newDeviceKey();

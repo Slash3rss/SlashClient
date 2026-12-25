@@ -2870,7 +2870,7 @@ function socialEvent(raw: Record<string, unknown>) {
   if ((event.type === 'message' || event.type === 'message-edit' || event.type === 'message-delete') && event.message) event = { ...event, message: openMessage(event.message as ChatMessage) };
   if (event.type === 'keys' && typeof event.user === 'string') chatKeys.delete(event.user);
   // a new device of the account, a device removed, history handed over to this launcher (chatKeys.ts)
-  if (event.type === 'chat-keys' || event.type === 'chat-wraps' || (event.type === 'keys' && event.user === social.state().user?.id)) refreshChatKeys();
+  if (event.type === 'chat-keys' || (event.type === 'chat-wraps' && historyKeys.wants(event.device)) || (event.type === 'keys' && event.user === social.state().user?.id)) refreshChatKeys();
   // group chats: the same, with the group's members' keys (who is in it may have changed)
   if ((event.type === 'group-message' || event.type === 'group-message-edit' || event.type === 'group-message-delete') && event.message) event = { ...event, message: openGroup(event.message as GroupChatMessage) };
   if (event.type === 'groups' || event.type === 'keys') groupKeys.clear();
