@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   vapid TEXT NOT NULL, prefs TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'pl', label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, used_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions(uuid);
 CREATE TABLE IF NOT EXISTS push_vapid (id INTEGER PRIMARY KEY CHECK (id = 1), public_key TEXT NOT NULL, private_key TEXT NOT NULL);`);
+    // the sign-in the phone was subscribed under: however that ends (signed out on the website too, which shares it with the
+    // app; by an admin; unused for long), the notifications end with it. Those from before have none until the app next starts
+    if (!(sql.prepare('PRAGMA table_info(push_subscriptions)').all() as { name: string }[]).some((c) => c.name === 'session')) {
+      sql.exec('ALTER TABLE push_subscriptions ADD COLUMN session TEXT REFERENCES sessions(token_hash) ON DELETE CASCADE');
+    }
+    sql.exec('CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions(session)');
   }
 
   private static readonly COLUMNS = 'id, uuid, endpoint, p256dh, auth, vapid, prefs, lang, label, created_at AS createdAt, used_at AS usedAt';
@@ -81,13 +87,13 @@ CREATE TABLE IF NOT EXISTS push_vapid (id INTEGER PRIMARY KEY CHECK (id = 1), pu
   }
 
   /** The browser's subscription for this account (the same phone signed in to another account moves to it); the oldest beyond `max` go. */
-  save(uuid: string, s: { endpoint: string; p256dh: string; auth: string; vapid: string; prefs: PushPrefs; lang: string; label: string }, max: number, now = Date.now()): Row {
+  save(uuid: string, s: { endpoint: string; p256dh: string; auth: string; vapid: string; prefs: PushPrefs; lang: string; label: string; session: string }, max: number, now = Date.now()): Row {
     const old = this.byEndpoint(s.endpoint);
     const id = old?.id ?? randomBytes(9).toString('base64url');
-    this.sql.prepare(`INSERT INTO push_subscriptions (id, uuid, endpoint, p256dh, auth, vapid, prefs, lang, label, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.sql.prepare(`INSERT INTO push_subscriptions (id, uuid, endpoint, p256dh, auth, vapid, prefs, lang, label, created_at, used_at, session) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (endpoint) DO UPDATE SET uuid = excluded.uuid, p256dh = excluded.p256dh, auth = excluded.auth, vapid = excluded.vapid, prefs = excluded.prefs,
-      lang = excluded.lang, label = excluded.label, used_at = excluded.used_at`)
-      .run(id, uuid, s.endpoint, s.p256dh, s.auth, s.vapid, JSON.stringify(s.prefs), s.lang, s.label, old?.createdAt ?? now, now);
+      lang = excluded.lang, label = excluded.label, used_at = excluded.used_at, session = excluded.session`)
+      .run(id, uuid, s.endpoint, s.p256dh, s.auth, s.vapid, JSON.stringify(s.prefs), s.lang, s.label, old?.createdAt ?? now, now, s.session);
     for (const extra of this.of(uuid).slice(max)) this.remove(extra.id);
     return this.byEndpoint(s.endpoint)!;
   }
@@ -219,6 +225,8 @@ export interface PushContext {
   box?: SecretBox;
   publicUrl: string;
   authed: (req: http.IncomingMessage) => string;
+  /** The hash the request's sign-in is kept under (401 when it ended while the request came in). */
+  session: (req: http.IncomingMessage) => string;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   limitSubscribe: (key: string) => void;
   lookups: NoticeLookups;
@@ -341,7 +349,7 @@ export function createPush(ctx: PushContext) {
       // the key it was made with: after the keys change the phone subscribes again
       const vapid = typeof raw.vapid === 'string' ? raw.vapid : keys().publicKey;
       const label = typeof raw.label === 'string' ? raw.label.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60) : '';
-      const s = store.save(me, { endpoint: endpoint as string, p256dh: p256dh as string, auth: auth as string, vapid, prefs, lang: raw.lang === 'en' ? 'en' : 'pl', label }, settings.num('push.maxDevices'));
+      const s = store.save(me, { endpoint: endpoint as string, p256dh: p256dh as string, auth: auth as string, vapid, prefs, lang: raw.lang === 'en' ? 'en' : 'pl', label, session: ctx.session(req) }, settings.num('push.maxDevices'));
       return { subscription: view(s), current: vapid === keys().publicKey };
     }],
     // turning notifications off on this phone (or signing out of it): by its address, only one's own

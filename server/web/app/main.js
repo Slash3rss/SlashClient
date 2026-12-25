@@ -143,7 +143,7 @@ function signedOut() {
 }
 
 async function signOut() {
-  await push.forget();
+  // this phone's notifications end with it (push.ts on the server)
   await api('POST', '/v1/auth/logout').catch(() => {});
   token.set('');
   signedOut();

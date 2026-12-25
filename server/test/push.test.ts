@@ -4,9 +4,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
-import { allowedEndpoint, PUSH_HOSTS } from '../src/push.ts';
+import { allowedEndpoint, PUSH_HOSTS, PushStore } from '../src/push.ts';
 import { encryptPayload, newVapidKeys, validVapidKeys, vapidHeader } from '../src/webPush.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-push-'));
@@ -311,6 +312,43 @@ describe('notifications', () => {
     app.db.setBanned(z.user.id, true);
     app.db.setBanned(z.user.id, false);
     assert.equal(await count(), 0);
+  });
+
+  it('signing out, on the website too, ends the notifications of that sign-in only', async () => {
+    const first = await login('TwoPhones');
+    const second = await login('TwoPhones');
+    await subscribe(first, phone('one'));
+    const kept = phone('two');
+    await subscribe(second, kept);
+    assert.equal((await call('POST', '/v1/auth/logout', first.token)).status, 200);
+    const left = app.phones!.store.of(second.user.id);
+    assert.deepEqual(left.map((s) => s.endpoint), [kept.endpoint]);
+    // the same phone signed in again: told to the server under the new sign-in
+    const third = await login('TwoPhones');
+    await subscribe(third, kept);
+    await call('POST', '/v1/auth/logout', second.token);
+    assert.equal(app.phones!.store.of(third.user.id).length, 1);
+    await call('POST', '/v1/auth/logout', third.token);
+    assert.equal(app.phones!.store.of(third.user.id).length, 0);
+  });
+
+  it('phones from before keep their notifications when the server is updated', () => {
+    const sql = new DatabaseSync(':memory:');
+    sql.exec(`CREATE TABLE users (uuid TEXT PRIMARY KEY); CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, uuid TEXT);
+      CREATE TABLE push_subscriptions (id TEXT PRIMARY KEY, uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+        vapid TEXT NOT NULL, prefs TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'pl', label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, used_at INTEGER NOT NULL);
+      INSERT INTO users VALUES ('u'); INSERT INTO sessions VALUES ('h', 'u');
+      INSERT INTO push_subscriptions VALUES ('old', 'u', 'https://a', 'p', 'a', 'v', '{}', 'pl', 'Pixel', 1, 1);`);
+    new PushStore(sql);
+    // (and once more: the next start)
+    const store = new PushStore(sql);
+    sql.exec('PRAGMA foreign_keys = ON');
+    assert.deepEqual(store.of('u').map((s) => s.label), ['Pixel']);
+    // told again by the app when it next starts: from then on it ends with that sign-in
+    store.save('u', { endpoint: 'https://a', p256dh: 'p', auth: 'a', vapid: 'v', prefs: { dm: true, group: true, clan: true, mention: true, invite: true }, lang: 'pl', label: 'Pixel', session: 'h' }, 5);
+    sql.exec("DELETE FROM sessions WHERE token_hash = 'h'");
+    assert.equal(store.of('u').length, 0);
+    sql.close();
   });
 
   it('a server key that no longer opens (another STORAGE_SECRET_KEY) costs the notification, not the server', async () => {

@@ -113,9 +113,3 @@ export async function refresh() {
   }
   await save(sub, info.publicKey);
 }
-
-/** Signing out: this phone stops getting the account's notifications. */
-export async function forget() {
-  const sub = await current().catch(() => null);
-  if (sub) await api('POST', '/v1/push/subscriptions/remove', { endpoint: sub.endpoint }).catch(() => {});
-}

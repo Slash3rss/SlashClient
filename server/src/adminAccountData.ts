@@ -23,7 +23,7 @@ const EXTRA: Record<string, string[]> = {
 const NOT_EXPORTED = new Set(['chat_wraps', 'chat_backups', 'deleted_accounts']);
 /** Columns left out of the export: secrets, encrypted blobs, and what messages say (their metadata stays). */
 const HIDDEN: Record<string, string[]> = {
-  sessions: ['token_hash'], device_keys: ['pub'], push_subscriptions: ['endpoint', 'p256dh', 'auth', 'vapid'],
+  sessions: ['token_hash'], device_keys: ['pub'], push_subscriptions: ['endpoint', 'p256dh', 'auth', 'vapid', 'session'],
   messages: ['text', 'invite', 'waypoint'], chat_group_messages: ['text'], community_messages: ['text', 'mentions'], community_reports: ['text'],
   stream_accounts: ['subs'],
 };

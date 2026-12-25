@@ -131,7 +131,8 @@ describe('admin: account details', () => {
     const statuses = [(await call('GET', '/v1/me', ewa.token)).status, (await call('GET', '/v1/me', ewa2.token)).status].sort();
     assert.deepEqual(statuses, [200, 401]);
     // a phone's notifications
-    app.phones!.store.save(ewa.user.id, { endpoint: 'https://fcm.googleapis.com/x', p256dh: 'p', auth: 'a', vapid: 'v', prefs: { dm: true, group: true, clan: true, mention: true, invite: true }, lang: 'pl', label: 'Pixel' }, 5);
+    app.phones!.store.save(ewa.user.id, { endpoint: 'https://fcm.googleapis.com/x', p256dh: 'p', auth: 'a', vapid: 'v', prefs: { dm: true, group: true, clan: true, mention: true, invite: true }, lang: 'pl', label: 'Pixel',
+      session: (app.db.sql.prepare('SELECT token_hash AS hash FROM sessions WHERE uuid = ?').get(ewa.user.id) as { hash: string }).hash }, 5);
     d = (await call('GET', `${path}/account`, boss.token)).body;
     assert.equal(d.phones.length, 1);
     assert.equal(d.phones[0].label, 'Pixel');

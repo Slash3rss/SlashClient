@@ -823,8 +823,9 @@ export function createApp(cfg: Config) {
     }
   }
 
+  const bearer = (req: http.IncomingMessage) => /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
   function authed(req: http.IncomingMessage): string {
-    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const token = bearer(req);
     const userId = token && db.sessionUser(hashToken(token), sessionIdleMs());
     if (!userId) throw new HttpError(401, 'unauthorized');
     if (db.user(userId)?.banned) throw bannedError(userId);
@@ -1446,7 +1447,7 @@ export function createApp(cfg: Config) {
 
   // notifications on the phone app (push.ts): the live events above, for the player's phones
   phones = createPush({
-    sql: db.sql, settings, box: storage.box, publicUrl: cfg.publicUrl, authed, body, limitSubscribe: limiter('push.subscribesPerMinute'), fetchImpl: cfg.fetchImpl,
+    sql: db.sql, settings, box: storage.box, publicUrl: cfg.publicUrl, authed, session: (req) => (authed(req), hashToken(bearer(req)!)), body, limitSubscribe: limiter('push.subscribesPerMinute'), fetchImpl: cfg.fetchImpl,
     lookups: {
       nameOf: (uuid) => db.user(uuid)?.name || '?',
       muted: (uuid) => mutes.store.muted(uuid),
@@ -1659,7 +1660,7 @@ export function createApp(cfg: Config) {
       return login.result;
     }],
     ['POST', /^\/v1\/auth\/logout$/, (req) => {
-      const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+      const token = bearer(req);
       if (token) {
         db.removeSession(hashToken(token));
         closeSession(hashToken(token));
