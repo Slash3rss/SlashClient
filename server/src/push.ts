@@ -48,7 +48,8 @@ export const PUSH_SETTING_DEFS: SettingDef[] = ([
 
 /** What a notification says, in both languages; `key` groups notifications of one conversation. */
 export interface Notice {
-  kind: PushKind;
+  /** Which switch on the phone turns it off; none for the test, which reaches every phone. */
+  kind?: PushKind;
   key: string;
   url: string;
   pl: { title: string; body: string };
@@ -276,7 +277,7 @@ export function createPush(ctx: PushContext) {
   async function deliver(uuid: string, notice: Notice): Promise<number> {
     if (!settings.bool('push.enabled')) return 0;
     const k = keys();
-    const subs = store.of(uuid).filter((s) => s.vapid === k.publicKey && prefsOf(s.prefs)[notice.kind]);
+    const subs = store.of(uuid).filter((s) => s.vapid === k.publicKey && (!notice.kind || prefsOf(s.prefs)[notice.kind]));
     if (!subs.length || !allow(uuid)) return 0;
     const hosts = settings.list('push.hosts');
     // the Topic header: up to 32 base64url characters, the same for one conversation
@@ -376,7 +377,7 @@ export function createPush(ctx: PushContext) {
       const subs = store.of(me).filter((s) => s.vapid === k.publicKey);
       if (!subs.length) fail(404, 'no_devices');
       const sent = await deliver(me, {
-        kind: 'dm', key: 'test', url: '/app/#/me',
+        key: 'test', url: '/app/#/me',
         pl: { title: 'SlashClient', body: 'Powiadomienia działają.' }, en: { title: 'SlashClient', body: 'Notifications work.' },
       });
       return { sent };

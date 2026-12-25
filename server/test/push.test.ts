@@ -294,7 +294,8 @@ describe('notifications', () => {
     assert.equal(sent.filter((s) => s.url === q.endpoint).length, 0);
     app.settings.set({ 'push.enabled': null }, 'test');
 
-    // the test button reaches every phone of mine
+    // the test button reaches every phone of mine, whatever kinds it chose
+    await subscribe(y, q, { prefs: { dm: false } });
     const t = await call('POST', '/v1/push/test', y.token);
     assert.equal(t.body.sent, 1);
     const [test] = await received(q);

@@ -741,8 +741,8 @@ async function renderNotifications(box) {
       el('input', { type: 'checkbox', role: 'switch', checked: prefs[k], onchange: (e) => void guard(() => push.setPref(k, e.target.checked)) }))),
     el('div', { class: 'row' },
       el('button', { class: 'btn small', onclick: () => void guard(async () => {
-        await api('POST', '/v1/push/test');
-        toast(t('Wysłano powiadomienie testowe.'));
+        const { sent } = await api('POST', '/v1/push/test');
+        toast(sent ? t('Wysłano powiadomienie testowe.') : t('Coś poszło nie tak.'), !sent);
       }) }, icon('fa-solid fa-paper-plane'), t('Wyślij testowe')),
       el('button', { class: 'btn small ghost', onclick: async () => {
         await guard(() => push.disable());

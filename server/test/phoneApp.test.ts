@@ -68,17 +68,19 @@ describe('the phone app', () => {
       registration: { showNotification: async (title: string) => shown.push(title) },
     };
     vm.runInNewContext(readFileSync(new URL('sw.js', appDir), 'utf8'), { self, URL, Date, location: { origin: 'https://slashclient.pl' }, navigator: { userAgent: 'Android' } });
-    const push = async (at: typeof page, url: string) => {
+    const push = async (at: typeof page, url: string, tag?: string) => {
       page = at;
       shown.length = 0;
       let done: Promise<void> | undefined;
-      on.push({ data: { json: () => ({ title: 'Ala', url }) }, waitUntil: (p: Promise<void>) => (done = p) });
+      on.push({ data: { json: () => ({ title: 'Ala', url, tag }) }, waitUntil: (p: Promise<void>) => (done = p) });
       await done;
       return shown.length === 1;
     };
     assert.equal(await push(undefined, '/app/#/chat/ala'), true);
     assert.equal(await push({ url: '/app/#/friends' }, '/app/#/chat/ala'), false);
     assert.equal(await push({ url: '/app/#/friends', focused: false }, '/app/#/chat/ala'), true);
+    // the test notification shows always: its button is in the app
+    assert.equal(await push({ url: '/app/#/me' }, '/app/#/me', 'test'), true);
     // another page of the site in front says nothing about a message
     assert.equal(await push({ url: '/statystyki' }, '/app/#/chat/ala'), true);
     // a report's own page shows its new reply by itself

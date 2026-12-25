@@ -46,7 +46,8 @@ self.addEventListener('push', (e) => {
       const at = new URL(w.url).pathname;
       return at.startsWith('/app') || at === new URL(data.url || '/app/', location.origin).pathname;
     };
-    if (!apple && windows.some((w) => w.visibilityState === 'visible' && w.focused && shows(w))) return;
+    // the test notification shows always: its button is in the app
+    if (!apple && data.tag !== 'test' && windows.some((w) => w.visibilityState === 'visible' && w.focused && shows(w))) return;
     await self.registration.showNotification(data.title || 'SlashClient', {
       body: data.body || '',
       tag: data.tag || undefined,
