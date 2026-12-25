@@ -2823,7 +2823,7 @@ export function createApp(cfg: Config) {
   }
 
   const curseforge = createCurseForge({ apiKey: cfg.curseforgeKey, fetchImpl: cfg.fetchImpl ?? fetch });
-  const downloads = createDownloads({ repo: cfg.releasesRepo ?? 'Slash3rss/SlashClient', token: cfg.releasesToken, fetchImpl: cfg.fetchImpl ?? fetch });
+  const downloads = createDownloads({ repo: cfg.releasesRepo ?? 'Slash3rss/SlashClient', androidRepo: () => settings.str('downloads.androidRepo'), token: cfg.releasesToken, fetchImpl: cfg.fetchImpl ?? fetch });
 
   // every API request (not the site's files) goes into the request log for the admin panel
   const server = http.createServer((req, res) => {

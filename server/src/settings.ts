@@ -20,7 +20,7 @@ export type SettingType = 'int' | 'float' | 'bool' | 'string' | 'enum' | 'durati
 export type SettingValue = number | boolean | string | string[];
 export type SettingCategory =
   | 'features' | 'banner' | 'chat' | 'chatKeys' | 'media' | 'chatMedia' | 'cloud' | 'clans' | 'groups' | 'communities' | 'sparks' | 'support' | 'profiles' | 'security' | 'storage' | 'moderation' | 'streams' | 'servers'
-  | 'suggestions' | 'push' | 'gifs' | 'friendsPopular' | 'fishAtlas' | 'invites' | 'wiki' | 'skins' | 'discord' | 'bugs';
+  | 'suggestions' | 'push' | 'gifs' | 'friendsPopular' | 'fishAtlas' | 'invites' | 'wiki' | 'skins' | 'discord' | 'bugs' | 'downloads';
 
 export interface SettingDef {
   key: string;
@@ -42,6 +42,8 @@ export interface SettingDef {
   /** Longest text, or longest entry of a list. */
   maxLength?: number;
   maxItems?: number;
+  /** What a text has to look like (a whole regular expression); an empty one is always allowed. */
+  pattern?: string;
   /** A text of several lines. */
   multiline?: boolean;
   /** A list kept in lower case (word lists). */
@@ -106,6 +108,7 @@ export function validateSetting(def: SettingDef, raw: unknown): SettingValue {
       if (typeof raw !== 'string') bad();
       const s = (raw as string).replace(/\r\n/g, '\n').replace(/[\u0000-\u001f\u007f]/g, (c) => (c === '\n' && def.multiline ? c : ' ')).trim();
       if (s.length > (def.maxLength ?? 500)) bad('setting_too_long');
+      if (def.pattern && s && !new RegExp(def.pattern).test(s)) bad();
       // a link: only http(s), or a path on this site
       if (def.type === 'url' && s && !/^(https?:\/\/[^\s<>"']+|\/(?!\/)[^\s<>"']*)$/i.test(s)) bad('setting_bad_url');
       return s;

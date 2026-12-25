@@ -6,6 +6,8 @@
  * /aktualizacje/beta/<file>: the beta update channel: the newest release, a beta (a GitHub pre-release,
  * v0.9.57-beta.1) or not, by its version. The installers, the stable feed and the changelog never
  * see a beta.
+ * The launcher for Android (its APK and latest-android.yml) has a repository of its own: its files come
+ * from there, and from the launcher's releases while they are not there.
  * /v1/changelog: the releases' notes, for the site's /zmiany and the launcher.
  * The release list comes from GitHub (kept for a few minutes). With RELEASES_TOKEN set, a
  * private repository works too: GitHub hands out a short-lived signed link to the file,
@@ -24,9 +26,12 @@ const FILES: Record<DownloadOs, RegExp> = {
   'mac-intel': /^SlashClient-[\d.]+\.dmg$/,
   linux: /^SlashClient-[\d.]+\.AppImage$/,
   'linux-arm': /^SlashClient-[\d.]+-arm64\.AppImage$/,
-  // the phone launcher has its own version numbers and comes with only some releases (tools/wydanie.mjs in its project)
+  // the phone launcher has its own version numbers and repository; older ones came with some of the launcher's releases
   android: /^SlashClient-[\d.]+-arm64\.apk$/,
 };
+
+/** The phone launcher's files: the APK and what its updates read. */
+const isAndroidFile = (name: string) => name === 'latest-android.yml' || FILES.android.test(name);
 
 export function isDownloadOs(os: string): os is DownloadOs {
   return Object.hasOwn(FILES, os);
@@ -156,7 +161,8 @@ function keep<K, V>(map: Map<K, V>, key: K, value: V, max = MAX_KEPT) {
   while (map.size > max) map.delete(map.keys().next().value as K);
 }
 
-export function createDownloads(opts: { repo: string; token?: string; fetchImpl: typeof fetch }) {
+/** `androidRepo`: the phone launcher's repository, read when used (the admin panel changes it); empty: none of its own. */
+export function createDownloads(opts: { repo: string; androidRepo?: () => string; token?: string; fetchImpl: typeof fetch }) {
   let cached: { at: number; assets: Asset[]; news: ReleaseNews } | undefined;
   /** The badge text of the newest release that has one (kept until a newer one says otherwise). */
   let lastNews: ReleaseNews = {};
@@ -189,6 +195,8 @@ export function createDownloads(opts: { repo: string; token?: string; fetchImpl:
    * or of the newest release that has it while the latest is still being built.
    */
   async function fileLink(name: string): Promise<string | undefined> {
+    const own = isAndroidFile(name) && await androidAsset((n) => n === name);
+    if (own) return signed(own);
     let asset = (await assets()).find((a) => a.name === name);
     if (!asset) for (const release of await recentReleases()) if ((asset = release.find((a) => a.name === name))) break;
     return asset && signed(asset);
@@ -208,13 +216,35 @@ export function createDownloads(opts: { repo: string; token?: string; fetchImpl:
   }
 
   /** The assets of the last hundred published releases, newest first (the one for Android may be many releases back). */
-  const recentReleases = async () => (await page(1)).filter((r) => !r.draft && !r.prerelease).map((r) => r.assets ?? []);
+  const recentReleases = async (repo = opts.repo) => (await page(1, repo)).filter((r) => !r.draft && !r.prerelease).map((r) => r.assets ?? []);
+
+  /** A file of the newest release in the phone launcher's own repository that has it (undefined: look in the launcher's releases). */
+  async function androidAsset(match: (name: string) => boolean): Promise<Asset | undefined> {
+    const repo = opts.androidRepo?.();
+    if (!repo) return undefined;
+    try {
+      for (const release of await recentReleases(repo)) {
+        const asset = release.find((a) => match(a.name));
+        if (asset) return asset;
+      }
+    } catch (err) {
+      const message = (err as Error).message;
+      console.error(`wydania na Androida (${repo}):`, message);
+      // asked again in a minute; until then what it had, unless the repository is gone or private (404)
+      const had = message === 'GitHub 404' ? [] : pages.get(`${repo}/1`)?.list ?? [];
+      pages.set(`${repo}/1`, { at: Date.now() - CACHE_MS + MISSING_MS, list: had });
+      if (had.length) return androidAsset(match);
+    }
+    return undefined;
+  }
 
   /**
    * Where to send the visitor for this system's installer: from the latest release, or, while that
    * one is still being built (its files go up one system at a time), from the newest that has it.
    */
   async function link(os: DownloadOs): Promise<string | undefined> {
+    const own = os === 'android' && await androidAsset((n) => FILES.android.test(n));
+    if (own) return signed(own);
     let asset = (await assets()).find((a) => FILES[os].test(a.name));
     if (!asset) for (const release of await recentReleases()) if ((asset = release.find((a) => FILES[os].test(a.name)))) break;
     return asset && signed(asset);
@@ -234,19 +264,21 @@ export function createDownloads(opts: { repo: string; token?: string; fetchImpl:
     return text;
   }
   /** A small text file of the latest release (latest.yml…). */
-  const fileText = (name: string) => cachedText(name, () => fileLink(name));
+  const fileText = (name: string) => cachedText(isAndroidFile(name) ? `${opts.androidRepo?.()}/${name}` : name, () => fileLink(name));
 
   // ---- the whole list of releases, for the changelog ----
 
-  const pages = new Map<number, { at: number; list: GhRelease[] }>();
-  async function page(n: number): Promise<GhRelease[]> {
-    const hit = pages.get(n);
+  /** Pages of a repository's releases ("owner/name/1"). */
+  const pages = new Map<string, { at: number; list: GhRelease[] }>();
+  async function page(n: number, repo = opts.repo): Promise<GhRelease[]> {
+    const key = `${repo}/${n}`;
+    const hit = pages.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.list;
-    const res = await opts.fetchImpl(`https://api.github.com/repos/${opts.repo}/releases?per_page=${PER_PAGE}&page=${n}`, { headers: headers('application/vnd.github+json') });
+    const res = await opts.fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=${PER_PAGE}&page=${n}`, { headers: headers('application/vnd.github+json') });
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const list = (await res.json()) as GhRelease[];
-    pages.set(n, { at: Date.now(), list: Array.isArray(list) ? list : [] });
-    return pages.get(n)!.list;
+    pages.set(key, { at: Date.now(), list: Array.isArray(list) ? list : [] });
+    return pages.get(key)!.list;
   }
 
   /**

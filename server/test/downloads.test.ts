@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
-import { compareBeta, releaseNews } from '../src/downloads.ts';
+import { compareBeta, createDownloads, releaseNews } from '../src/downloads.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-downloads-'));
 let base = '';
@@ -153,6 +153,87 @@ describe('downloads', () => {
     const en = await (await fetch(`${base}/en`)).text();
     // without a link of its own: to the release's notes in the site's changelog (GitHub's page is a 404 for a private repository)
     assert.match(en, /<a class="pill" href="\/changelog#0.5.0"[^>]*><span class="dot"><\/span> New: autumn leaves /);
+  });
+});
+
+describe('the launcher for Android from its own repository', () => {
+  const yml = (v: string) => `version: ${v}\nversionCode: ${v.split('.')[1]}\npath: SlashClient-${v}-arm64.apk\nsize: 1\nsha256: ab\n`;
+  /** A release with the phone launcher `v` in `repo`, its files at plain links (a public repository). */
+  const release = (repo: string, v: string, extra = {}) => ({ tag_name: `v${v}`, ...extra, assets: [`SlashClient-${v}-arm64.apk`, 'latest-android.yml'].map((name) => ({ name, url: '', browser_download_url: `https://github.com/${repo}/${v}/${name}` })) });
+  const old = release('x/y', '0.3');
+  /** The server's downloads with these answers of the phone launcher's repository (a number: that error). */
+  function make(answer: { now: unknown[] | number }, repo = { now: 'x/droid' }) {
+    const asked: string[] = [];
+    const downloads = createDownloads({ repo: 'x/y', androidRepo: () => repo.now, fetchImpl: (async (input: string) => {
+      asked.push(input);
+      if (input.startsWith('https://github.com/')) return new Response(yml(input.split('/')[5]));
+      if (input.includes('/repos/x/droid/')) return typeof answer.now === 'number' ? new Response('{}', { status: answer.now }) : Response.json(answer.now);
+      if (input.includes('/repos/x/y/')) return Response.json(input.endsWith('/latest') ? { tag_name: 'v0.9.0', assets: [] } : [old]);
+      return new Response('[]');
+    }) as typeof fetch });
+    return { downloads, asked };
+  }
+  const apk = (repo: string, v: string) => `https://github.com/${repo}/${v}/SlashClient-${v}-arm64.apk`;
+
+  it('takes the APK and latest-android.yml from its newest release, not from a draft or a beta', async () => {
+    const { downloads, asked } = make({ now: [release('x/droid', '0.7', { draft: true }), release('x/droid', '0.6', { prerelease: true }), release('x/droid', '0.5'), release('x/droid', '0.4')] });
+    assert.equal(await downloads.link('android'), apk('x/droid', '0.5'));
+    assert.equal(await downloads.fileText('latest-android.yml'), yml('0.5'));
+    assert.equal(await downloads.fileLink('SlashClient-0.5-arm64.apk'), apk('x/droid', '0.5'));
+    // a phone that read the feed just before a release still gets its file, also from the old place
+    assert.equal(await downloads.fileLink('SlashClient-0.4-arm64.apk'), apk('x/droid', '0.4'));
+    assert.equal(await downloads.fileLink('SlashClient-0.3-arm64.apk'), apk('x/y', '0.3'));
+    assert.equal(asked.filter((u) => u.includes('/repos/x/droid/')).length, 1);
+  });
+
+  it('looks in the launcher\'s releases when it has no release, or no repository is set', async () => {
+    for (const { downloads } of [make({ now: [] }), make({ now: [{ tag_name: 'v0.5', assets: [] }] }), make({ now: [release('x/droid', '0.5')] }, { now: '' })]) {
+      assert.equal(await downloads.link('android'), apk('x/y', '0.3'));
+      assert.equal(await downloads.fileText('latest-android.yml'), yml('0.3'));
+    }
+  });
+
+  it('follows the repository set in the admin panel at once', async () => {
+    const repo = { now: '' };
+    const { downloads } = make({ now: [release('x/droid', '0.5')] }, repo);
+    assert.equal(await downloads.fileText('latest-android.yml'), yml('0.3'));
+    repo.now = 'x/droid';
+    assert.equal(await downloads.fileText('latest-android.yml'), yml('0.5'));
+  });
+
+  it('never asks it for the computer\'s files', async () => {
+    const { downloads, asked } = make({ now: [release('x/droid', '0.5')] });
+    await downloads.link('windows');
+    await downloads.fileText('latest.yml');
+    assert.ok(!asked.some((u) => u.includes('/repos/x/droid/')));
+  });
+
+  it('outlives GitHub\'s errors: the old place at first, what it had later, and asks again after a minute', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+    const answer: { now: unknown[] | number } = { now: 500 };
+    const { downloads, asked } = make(answer);
+    assert.equal(await downloads.link('android'), apk('x/y', '0.3'));
+    assert.equal(await downloads.link('android'), apk('x/y', '0.3'));
+    assert.equal(asked.filter((u) => u.includes('/repos/x/droid/')).length, 1);
+    answer.now = [release('x/droid', '0.5')];
+    t.mock.timers.tick(61_000);
+    assert.equal(await downloads.link('android'), apk('x/droid', '0.5'));
+    answer.now = 500;
+    t.mock.timers.tick(6 * 60_000);
+    assert.equal(await downloads.link('android'), apk('x/droid', '0.5'));
+    // made private or deleted: its links would not work any more
+    answer.now = 404;
+    t.mock.timers.tick(61_000);
+    assert.equal(await downloads.link('android'), apk('x/y', '0.3'));
+  });
+
+  it('has its name in the admin panel, only as owner/name', () => {
+    assert.equal(app.settings.str('downloads.androidRepo'), 'Slash3rss/SlashClient-android');
+    for (const bad of ['SlashClient-android', 'https://github.com/x/y', 'x/y/z', '../x']) assert.throws(() => app.settings.set({ 'downloads.androidRepo': bad }, 'test'), /setting_invalid/, bad);
+    app.settings.set({ 'downloads.androidRepo': '' }, 'test');
+    assert.equal(app.settings.str('downloads.androidRepo'), '');
+    app.settings.set({ 'downloads.androidRepo': null }, 'test');
   });
 });
 

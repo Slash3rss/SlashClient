@@ -70,6 +70,7 @@ export const CATEGORIES: { id: SettingCategory; label: string; labelEn: string }
   { id: 'skins', label: 'Skiny kont offline', labelEn: 'Offline account skins' },
   { id: 'discord', label: 'Discord', labelEn: 'Discord' },
   { id: 'bugs', label: 'Zgłoszenia', labelEn: 'Bug reports' },
+  { id: 'downloads', label: 'Pobieranie i aktualizacje', labelEn: 'Downloads and updates' },
 ];
 
 const MB = 1024 * 1024;
@@ -285,6 +286,11 @@ export const SETTING_DEFS: SettingDef[] = [
   ]),
   // notifications on the phone app (push.ts)
   ...PUSH_SETTING_DEFS,
+
+  // the phone launcher's releases are in a repository of their own (downloads.ts)
+  ...group('downloads', [
+    { key: 'downloads.androidRepo', label: 'Repozytorium launchera na Androida', labelEn: 'Android launcher repository', description: 'Repozytorium na GitHubie (właściciel/nazwa), z którego wydań serwer bierze plik APK i latest-android.yml: dla „Pobierz na Androida” i dla aktualizacji na telefonach. Gdy nie ma tam tych plików albo pole jest puste, serwer szuka ich w wydaniach zwykłego launchera. Prywatne repozytorium działa tylko wtedy, gdy RELEASES_TOKEN serwera ma do niego dostęp.', descriptionEn: 'The GitHub repository (owner/name) whose releases the server takes the APK and latest-android.yml from, for the Android download and for updates on phones. When the files are not there or the field is empty, the server looks in the regular launcher\'s releases. A private repository works only when the server\'s RELEASES_TOKEN can read it.', type: 'string', default: 'Slash3rss/SlashClient-android', maxLength: 140, pattern: '^[\\w-]+/[\\w.-]+$' },
+  ]),
 
   // voting from the launcher's "Serwery" (serverVotes.ts): the list's API trusts this server's key
   ...group('servers', [
