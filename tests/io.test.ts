@@ -228,6 +228,31 @@ describe('server list ping', () => {
       server.close();
     }
   });
+  it('gives up on an answer that never ends, sent slowly or as fast as it goes', { timeout: 10_000 }, async () => {
+    // a packet said to be 256 MB long
+    const start = Buffer.from([0x80, 0x80, 0x80, 0x80, 0x01]);
+    let sent = 0;
+    const answers: [RegExp, (c: net.Socket) => void][] = [
+      [/Serwer nie odpowiada/, (c) => { const drip = setInterval(() => c.write('x'), 20); c.on('close', () => clearInterval(drip)); }],
+      [/Nieprawidłowa odpowiedź serwera/, (c) => {
+        const more = () => { while (!c.destroyed && c.write(Buffer.alloc(64 * 1024))) sent += 64 * 1024; };
+        c.on('drain', more);
+        more();
+      }],
+    ];
+    for (const [error, answer] of answers) {
+      const server = net.createServer((c) => {
+        c.on('error', () => {});
+        c.once('data', () => { c.write(start); answer(c); });
+      });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      const at = Date.now();
+      await assert.rejects(pingServer(`127.0.0.1:${(server.address() as net.AddressInfo).port}`, 400), error);
+      assert.ok(Date.now() - at < 2000);
+      server.close();
+    }
+    assert.ok(sent < 32 * 1024 * 1024, `${sent}`);
+  });
 });
 
 describe('Discord presence', () => {

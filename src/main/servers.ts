@@ -231,6 +231,9 @@ export async function resolveAddress(address: string): Promise<{ host: string; p
   return { host, port: 25565 };
 }
 
+/** More than any real answer (the icon and a modded server's list of mods included). */
+const MAX_ANSWER = 1024 * 1024;
+
 export async function pingServer(address: string, timeoutMs = 6000): Promise<PingResult> {
   const { host, port } = await resolveAddress(address);
   return new Promise((resolve, reject) => {
@@ -242,7 +245,8 @@ export async function pingServer(address: string, timeoutMs = 6000): Promise<Pin
       socket.destroy();
       reject(err);
     };
-    socket.setTimeout(timeoutMs, () => fail(new Error(t('Serwer nie odpowiada'))));
+    // for the whole exchange: a server sending a byte now and then is never silent for long
+    const limit = setTimeout(() => fail(new Error(t('Serwer nie odpowiada'))), timeoutMs);
     socket.on('error', (err) => fail(new Error(t('Brak połączenia: {0}', err.message))));
     socket.on('connect', () => {
       const portBuf = Buffer.alloc(2);
@@ -252,6 +256,7 @@ export async function pingServer(address: string, timeoutMs = 6000): Promise<Pin
     });
     const read = (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
+      if (buf.length > MAX_ANSWER) throw new Error('too long');
       for (;;) {
         const len = readVarint(buf, 0);
         if (!len || buf.length < len[1] + len[0]) return;
@@ -285,11 +290,12 @@ export async function pingServer(address: string, timeoutMs = 6000): Promise<Pin
       try {
         read(chunk);
       } catch {
-        // not a Minecraft server's answer (a web server, broken JSON)
+        // not a Minecraft server's answer (a web server, broken JSON, no end to it)
         fail(new Error(t('Nieprawidłowa odpowiedź serwera')));
       }
     });
     socket.on('close', () => {
+      clearTimeout(limit);
       // some servers close without answering the ping packet; status alone is still useful
       if (status) resolve({ ...status, latency: Math.round(performance.now() - pingSentAt) });
       // a proxy in front of a stopped server just hangs up: the timeout does not fire on a closed socket
