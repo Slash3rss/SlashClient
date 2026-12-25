@@ -256,6 +256,20 @@ describe('a report\'s ticket on Discord', () => {
     assert.deepEqual((await bot('GET', '')).body, { work: [], open: [] });
   });
 
+  it('a deleted account leaves no nick from Discord under its replies', async () => {
+    const [me, boss] = [await login('Znikajacy'), await login('Szef')];
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', '666666666666666666', ?)").run(me.user.id);
+    const { bug } = (await call('POST', '/v1/bugs', me.token, report)).body;
+    await done((await bot('GET', '')).body.work[0].id, { channel: next() });
+    await bot('POST', `/${bug.id}/comments`, { message: next(), discordId: '666666666666666666', name: 'nick z dc', staff: false, body: 'Dzięki' });
+    await bot('POST', `/${bug.id}/comments`, { message: next(), discordId: '777777777777777777', name: 'Pomocnik', staff: true, body: 'Sprawdzamy' });
+    assert.equal((await call('DELETE', `/v1/admin/users/${me.user.id}`, boss.token)).status, 200);
+    const { comments } = (await call('GET', `/v1/bugs/${bug.id}`, boss.token)).body;
+    assert.deepEqual(comments.map((c: any) => [c.body, c.authorHandle, c.name]), [['Dzięki', null, ''], ['Sprawdzamy', null, 'Pomocnik']]);
+    await call('DELETE', `/v1/bugs/${bug.id}`, boss.token);
+    app.db.sql.exec('DELETE FROM bug_outbox');
+  });
+
   it('wakes the waiting bot, forgets a closed report\'s ticket and one deleted on Discord', async () => {
     app.db.sql.exec('DELETE FROM bug_outbox');
     const me = await login('Czekacz');

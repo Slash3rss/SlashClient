@@ -291,6 +291,7 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
   async function removeOwner(uuid: string) {
     // the reports stay for the team, without the player's name on Discord and what they said about the computer
     db.sql.prepare("UPDATE bugs SET details = '', author_name = '' WHERE author = ?").run(uuid);
+    db.sql.prepare("UPDATE bug_comments SET name = '' WHERE author = ?").run(uuid);
     for (const id of db.ownedLogs(uuid)) {
       await rm(fileOf(id), { force: true });
       db.removeLog(id);
