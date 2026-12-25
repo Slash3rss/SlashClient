@@ -287,7 +287,7 @@ describe('Windows update swap script', { skip: !WINDOWS }, () => {
     await fs.writeFile(path.join(next, 'SlashClient.exe'), 'exe 2');
     const log = path.join(root, 'update.log');
     // a file of the new version held open without sharing (as a scanner might): the folder cannot be renamed
-    const lock = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${path.join(next, 'SlashClient.exe').replace(/'/g, "''")}', 'Open', 'Read', 'None'); Write-Output locked; Start-Sleep 30`]);
+    const lock = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${path.join(next, 'SlashClient.exe').replace(/'/g, "''")}', 'Open', 'Read', 'None'); Write-Output locked; Start-Sleep 300`]);
     await new Promise<void>((r) => lock.stdout.once('data', () => r()));
     try {
       await run(swapScript({ pid: 999_999, install, next, version: '0.9.91', log, relaunch: null, retries: 2, waitSeconds: 1 }), root);
@@ -311,7 +311,7 @@ describe('Windows update swap script', { skip: !WINDOWS }, () => {
     await fs.mkdir(next, { recursive: true });
     await fs.writeFile(path.join(next, 'SlashClient.exe'), 'exe 2');
     const log = path.join(root, 'update.log');
-    const lock = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${path.join(install.dir, 'ffmpeg.dll').replace(/'/g, "''")}', 'Open', 'Read', 'None'); Write-Output locked; Start-Sleep 30`]);
+    const lock = spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${path.join(install.dir, 'ffmpeg.dll').replace(/'/g, "''")}', 'Open', 'Read', 'None'); Write-Output locked; Start-Sleep 300`]);
     await new Promise<void>((r) => lock.stdout.once('data', () => r()));
     try {
       await run(swapScript({ pid: 999_999, install, next, version: '0.9.91', log, relaunch: null, retries: 2, waitSeconds: 1 }), root);
