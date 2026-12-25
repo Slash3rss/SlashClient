@@ -1,7 +1,7 @@
 import { locale, t } from '../shared/i18n';
 import { logoFromFile, logoUrl, stageLogo } from './clanLogo';
 import { confirmDialog, control, el, icon, modalWindow } from './dialog';
-import { editHint, editedLabel, fitChatHead, foldedItems, mergeNewest, openMenu, redrawInPlace, replaceMessage, tombstone, withMenu, type MenuItem } from './chatEdits';
+import { addLive, atNewest, drawLive, editHint, editedLabel, fitChatHead, foldedItems, isLoaded, mergeNewest, openMenu, redrawInPlace, replaceMessage, tombstone, withMenu, type MenuItem } from './chatEdits';
 import { disabledText, featureMissing, featureOn } from './features';
 import { channelClosed, channelsWindow, communityCan, customRolePick, logWindow as moderationLog, roleChip, rolesWindow, type ChannelAccess, type CustomRole, type ManageDeps, type RoleTag } from './communityRoles';
 import { createCommunityLinks, linkLogName, type CommunityServer } from './communityLinks';
@@ -193,6 +193,8 @@ interface Deps {
   avatar: (p: Person, presence?: { status: string }) => HTMLElement;
   /** The friends list and the chat panel should be drawn again. */
   changed: () => void;
+  /** The same after what the server sent (once for many at a time); the chat panel only when it has something new. */
+  changedSoon: (chat?: boolean) => void;
   /** A community was opened: the friends list and the groups let go of theirs. */
   opened: () => void;
   visible: () => boolean;
@@ -389,12 +391,16 @@ export function createCommunities(deps: Deps) {
     if (!c) return;
     // a reply waits in its own channel only
     if (replying && replying.community !== id) replying = undefined;
-    open = { community: id, channel: channel ?? c.channels.find((ch) => ch.kind === 'general')?.id ?? c.channels[0]?.id ?? '' };
-    editingId = undefined;
-    deps.opened();
-    deps.changed();
-    if (!chats.has(open.channel)) await loadOlder();
-    markRead();
+    const to = channel ?? c.channels.find((ch) => ch.kind === 'general')?.id ?? c.channels[0]?.id ?? '';
+    // the channel that is open already, clicked again: what is being typed stays
+    if (open?.channel !== to) {
+      open = { community: id, channel: to };
+      editingId = undefined;
+      deps.opened();
+      deps.changed();
+    }
+    if (!chats.has(to)) await loadOlder();
+    if (open?.channel === to) markRead();
   }
 
   async function loadOlder() {
@@ -461,16 +467,19 @@ export function createCommunities(deps: Deps) {
     await reloadNewest();
   }
 
+  function noLongerUnread(c: Community, ch: Channel) {
+    if (!ch.unread && !ch.mentions) return;
+    const unread = Math.max(0, c.unread - ch.unread);
+    list = list.map((x) => (x.id === c.id ? { ...x, unread, mentions: Math.max(0, x.mentions - ch.mentions), channels: x.channels.map((y) => (y.id === ch.id ? { ...y, unread: 0, mentions: 0 } : y)) } : x));
+    deps.changedSoon();
+  }
+
   /** `fresh`: a message just came into the open channel; it never counted as unread here, but the server has it so. */
   function markRead(fresh = false) {
     const c = community(open?.community);
     const ch = c?.channels.find((x) => x.id === open?.channel);
-    if (!c || !ch || (!ch.unread && !ch.mentions && !fresh)) return;
-    if (ch.unread || ch.mentions) {
-      const unread = Math.max(0, c.unread - ch.unread);
-      list = list.map((x) => (x.id === c.id ? { ...x, unread, mentions: Math.max(0, x.mentions - ch.mentions), channels: x.channels.map((y) => (y.id === ch.id ? { ...y, unread: 0, mentions: 0 } : y)) } : x));
-      deps.changed();
-    }
+    if (!c || !ch || (!ch.unread && !ch.mentions && !fresh) || !isLoaded(chats.get(ch.id))) return;
+    noLongerUnread(c, ch);
     void api.socialApi('POST', `/v1/communities/${c.id}/channels/${ch.id}/read`).catch(() => {});
   }
 
@@ -796,16 +805,14 @@ export function createCommunities(deps: Deps) {
   }
 
   function addMessage(m: CommunityMessage) {
-    const chat = chats.get(m.channel);
-    if (chat && !chat.messages.some((x) => x.id === m.id)) chat.messages.push(m);
-    list = applyCommunityMessage(list, m, me(), deps.visible() ? open : undefined);
-    if (m.channel === open?.channel && parts) {
-      const box = parts.messages;
-      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-      renderMessages();
-      if (atBottom || m.from === me()) box.scrollTop = box.scrollHeight;
-    }
+    const shown = m.channel === open?.channel && parts;
+    addLive(chats.get(m.channel), m, !shown || atNewest(shown.messages));
+    list = applyCommunityMessage(list, m, me(), watched());
+    if (shown) drawLive(shown.messages, m.from === me(), renderMessages);
   }
+
+  /** The channel whose new messages the player sees as they come. */
+  const watched = () => (deps.visible() && isLoaded(chats.get(open?.channel ?? '')) ? open : undefined);
 
   function replaced(m: CommunityMessage) {
     const chat = chats.get(m.channel);
@@ -1512,8 +1519,7 @@ export function createCommunities(deps: Deps) {
         const c = community(m.community);
         if (!c) return true;
         addMessage(m);
-        const seen = open?.channel === m.channel && deps.visible();
-        if (seen) markRead(m.from !== me());
+        if (watched()?.channel === m.channel) markRead(m.from !== me());
         else if (shouldNotify(c, m, me())) {
           const title = `${c.name} · ${m.author.name}`;
           const plain = m.image ? t('wysyła zdjęcie') : m.poll ? t('Ankieta: {0}', m.poll.question) : gifFallback(m.text);
@@ -1521,13 +1527,21 @@ export function createCommunities(deps: Deps) {
           if (!document.hasFocus()) void api.notify?.(title, text, { view: 'friends' }).catch(() => undefined);
           else deps.toast(t('{0}: {1}', title, text));
         }
-        deps.changed();
+        // in another channel of the open community: its tab shows there is something new
+        deps.changedSoon(open?.community === m.community && open.channel !== m.channel);
         return true;
       }
       case 'community-message-edit':
       case 'community-message-delete':
         if (e.message) replaced(e.message as CommunityMessage);
         return true;
+      // read on another device of ours (the phone, the game)
+      case 'read': {
+        const c = e.by === me() ? community(e.community) : undefined;
+        const ch = c?.channels.find((x) => x.id === e.channel);
+        if (c && ch) noLongerUnread(c, ch);
+        return !!ch;
+      }
       case 'community-channel-delete':
         // an own channel deleted (0.9.30): its messages go; the list comes again without it
         chats.delete(e.channel);

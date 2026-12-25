@@ -1,4 +1,5 @@
 import { locale, t } from '../shared/i18n';
+import { loadPicture } from './chatPictures';
 import { control, el, icon, modalWindow } from './dialog';
 
 /**
@@ -75,21 +76,6 @@ interface Api {
 
 export function createCommunityMedia(deps: { api: Api; toast: (message: string, isError?: boolean) => void; errorText: (err: unknown) => string }) {
   const { api } = deps;
-  /** Pictures already here, as data: addresses. */
-  const pictures = new Map<string, Promise<string>>();
-
-  /** The picture over the whole window; a click or Esc closes it. */
-  function showPicture(src: string) {
-    const close = () => {
-      box.remove();
-      removeEventListener('keydown', onKey);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    const box = el('div', { className: 'fr-lightbox' }, el('img', { src, alt: '' }));
-    box.addEventListener('click', close);
-    addEventListener('keydown', onKey);
-    document.body.append(box);
-  }
 
   /** A picture in a community's chat: fetched on first sight (the box keeps its shape meanwhile), bigger on click. */
   function pictureCard(community: string, image: CommunityImage, mine: boolean): HTMLElement {
@@ -103,19 +89,7 @@ export function createCommunityMedia(deps: { api: Api; toast: (message: string, 
     const h = image.w && image.h ? Math.round((w * image.h) / image.w) : 146;
     const img = el('img', { alt: t('Zdjęcie'), width: w, height: h });
     card.append(img);
-    let url = pictures.get(image.id);
-    if (!url) {
-      url = api.socialCommunityImage(community, image.id);
-      pictures.set(image.id, url);
-      url.catch(() => pictures.delete(image.id));
-    }
-    url.then((src) => {
-      img.src = src;
-      img.addEventListener('click', () => showPicture(src));
-    }, () => {
-      card.replaceChildren(icon('fa-image'), el('span', { textContent: t('Zdjęcia nie ma już na serwerze.') }));
-      card.classList.add('unreadable');
-    });
+    loadPicture(card, img, { id: image.id, load: () => api.socialCommunityImage!(community, image.id), gone: t('Zdjęcia nie ma już na serwerze.') });
     return card;
   }
 
@@ -220,5 +194,5 @@ export function createCommunityMedia(deps: { api: Api; toast: (message: string, 
     question.focus();
   }
 
-  return { pictureCard, pollCard, pollWindow, showPicture };
+  return { pictureCard, pollCard, pollWindow };
 }

@@ -1,4 +1,5 @@
 import { locale, t } from '../shared/i18n';
+import { pictureGone } from './chatPictures';
 import { confirmDialog, control, el, icon, modalWindow } from './dialog';
 
 /**
@@ -198,6 +199,8 @@ export function openMediaPanel(src: MediaSource, deps: { api?: Api; toast: (mess
     }
   }, { root: grid, rootMargin: '200px' });
 
+  const failed = (err: unknown) => (pictureGone(err) ? t('Zdjęcia nie ma już na serwerze.') : t('Nie udało się pobrać obrazu.'));
+
   function loadThumb(tile: HTMLElement) {
     const item = items.find((i) => i.id === Number(tile.dataset.mid));
     if (!item || item.image.unreadable) return;
@@ -210,10 +213,10 @@ export function openMediaPanel(src: MediaSource, deps: { api?: Api; toast: (mess
     url.then((u) => {
       const img = el('img', { src: u, alt: '', loading: 'lazy' });
       tile.querySelector('.fr-media-ph')?.replaceWith(img);
-    }, () => {
+    }, (err) => {
       const ph = tile.querySelector('.fr-media-ph');
       if (ph) ph.replaceChildren(icon('fa-image'));
-      tile.title = t('Zdjęcia nie ma już na serwerze.');
+      tile.title = failed(err);
     });
   }
 
@@ -442,7 +445,11 @@ export function openMediaPanel(src: MediaSource, deps: { api?: Api; toast: (mess
     src.full(item).then((u) => {
       img.src = u;
       stage.replaceChildren(img);
-    }, () => stage.replaceChildren(el('p', { className: 'muted', textContent: t('Zdjęcia nie ma już na serwerze.') })));
+    }, (err) => {
+      const again = el('button', { type: 'button' }, icon('fa-rotate-right'), t(' Spróbuj ponownie'));
+      again.addEventListener('click', () => view(item));
+      stage.replaceChildren(el('p', { className: 'muted' }, failed(err), ...(pictureGone(err) ? [] : [' ', again])));
+    });
   }
 
   // ---------- the chat's own limits ----------

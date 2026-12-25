@@ -1393,7 +1393,9 @@ button.fr-row:hover:not(:disabled) { background: var(--glass-bg-hover); border-c
 .fr-msg.mine .fr-bubble.fr-image { background: rgba(var(--accent-rgb), .35); }
 .fr-bubble.fr-image img { display: block; max-width: 100%; height: auto; border-radius: 10px; cursor: zoom-in; background: rgba(var(--shade-rgb),  .25); }
 .fr-bubble.fr-image .fr-lock { position: absolute; right: 10px; bottom: 9px; margin: 0; color: #fff; opacity: .8; text-shadow: 0 1px 2px #000; }
-.fr-bubble.fr-image.unreadable { padding: 8px 12px; line-height: 1.45; display: flex; gap: 8px; align-items: center; }
+.fr-bubble.fr-image.unreadable { padding: 8px 12px; line-height: 1.45; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fr-bubble.fr-image.unreadable:has(button) { opacity: 1; }
+.fr-bubble.fr-image.unreadable button { font-style: normal; white-space: nowrap; }
 .fr-composer > .icon-btn { width: 40px; }
 .fr-lightbox { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 32px; background: rgba(var(--shade-rgb),  .82); cursor: zoom-out; }
 .fr-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 10px 40px rgba(var(--shade-rgb),  .6); }

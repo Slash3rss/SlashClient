@@ -1,7 +1,7 @@
 import { locale, t } from '../shared/i18n';
 import { logoFromFile, logoUrl, stageLogo } from './clanLogo';
 import { confirmDialog, control, el, icon, modalWindow } from './dialog';
-import { canDelete, canEdit, editHint, editedLabel, fitChatHead, foldedItems, mergeNewest, openMenu, redrawInPlace, replaceMessage, tombstone, withMenu, type MenuItem, type Moderator } from './chatEdits';
+import { addLive, atNewest, canDelete, canEdit, drawLive, editHint, editedLabel, fitChatHead, foldedItems, isLoaded, mergeNewest, openMenu, redrawInPlace, replaceMessage, tombstone, withMenu, type MenuItem, type Moderator } from './chatEdits';
 import { disabledText, featureMissing, featureOn } from './features';
 import { openMediaPanel, removedCard, revealMessage } from './chatMediaPanel';
 import { groupSource } from './chatMediaSources';
@@ -102,6 +102,8 @@ interface Deps {
   avatar: (p: Person, presence?: { status: string }) => HTMLElement;
   /** The friends list and the chat panel should be drawn again. */
   changed: () => void;
+  /** The list only, after what the server sent (once for many at a time). */
+  changedSoon: () => void;
   /** A group was opened: the friends list lets go of its conversation. */
   opened: () => void;
   /** Whether the Friends view is in front (new messages are read at once). */
@@ -287,11 +289,14 @@ export function createGroups(deps: Deps) {
   // ---------- the conversation ----------
 
   async function select(id: string) {
-    open = id;
-    deps.opened();
-    deps.changed();
+    // the group that is open already, clicked again: what is being typed stays
+    if (open !== id) {
+      open = id;
+      deps.opened();
+      deps.changed();
+    }
     if (!chats.has(id)) await loadOlder();
-    markRead();
+    if (open === id) markRead();
   }
 
   async function loadOlder() {
@@ -352,14 +357,17 @@ export function createGroups(deps: Deps) {
     await reloadNewest();
   }
 
+  function noLongerUnread(g: Group) {
+    if (!g.unread) return;
+    g.unread = 0;
+    deps.changedSoon();
+  }
+
   /** `fresh`: a message just came into the open chat; it never counted as unread here, but the server has it so. */
   function markRead(fresh = false) {
     const g = group(open);
-    if (!g || (!g.unread && !fresh)) return;
-    if (g.unread) {
-      g.unread = 0;
-      deps.changed();
-    }
+    if (!g || (!g.unread && !fresh) || !isLoaded(chats.get(g.id))) return;
+    noLongerUnread(g);
     void api.socialApi('POST', `/v1/groups/${g.id}/read`).catch(() => {});
   }
 
@@ -381,16 +389,14 @@ export function createGroups(deps: Deps) {
   }
 
   function addMessage(m: GroupMessage) {
-    const chat = chats.get(m.group);
-    if (chat && !chat.messages.some((x) => x.id === m.id)) chat.messages.push(m);
-    groups = applyGroupMessage(groups, m, deps.me(), deps.visible() ? open : undefined);
-    if (m.group === open && parts) {
-      const box = parts.messages;
-      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-      renderMessages();
-      if (atBottom || m.from === deps.me()) box.scrollTop = box.scrollHeight;
-    }
+    const shown = m.group === open && parts;
+    addLive(chats.get(m.group), m, !shown || atNewest(shown.messages));
+    groups = applyGroupMessage(groups, m, deps.me(), watched());
+    if (shown) drawLive(shown.messages, m.from === deps.me(), renderMessages);
   }
+
+  /** The group whose new messages the player sees as they come. */
+  const watched = () => (deps.visible() && isLoaded(chats.get(open ?? '')) ? open : undefined);
 
   // ---------- editing and deleting (server 0.9.23+, chatEdits.ts) ----------
 
@@ -822,7 +828,7 @@ export function createGroups(deps: Deps) {
         }
         addMessage(m);
         if (m.from !== deps.me()) {
-          if (m.group === open && deps.visible()) markRead(true);
+          if (m.group === watched()) markRead(true);
           else if (!m.event) {
             const g = group(m.group)!;
             const who = g.members.find((x) => x.id === m.from)?.name ?? '?';
@@ -832,7 +838,7 @@ export function createGroups(deps: Deps) {
             else deps.toast(t('{0} · {1}: {2}', title, who, text.length > 100 ? `${text.slice(0, 97)}…` : text));
           }
         }
-        deps.changed();
+        deps.changedSoon();
         return true;
       }
       // edited or deleted: only the new version, no toast
@@ -840,6 +846,12 @@ export function createGroups(deps: Deps) {
       case 'group-message-delete':
         if (e.message) replaced(e.message as GroupMessage);
         return true;
+      // read on another device of ours (the phone, the game)
+      case 'read': {
+        const g = e.by === deps.me() ? group(e.group) : undefined;
+        if (g) noLongerUnread(g);
+        return !!g;
+      }
       case 'clan':
         if (e.invite) deps.toast(t('{0} zaprasza Cię do klanu [{1}] {2}.', e.invite.by?.name ?? '?', e.invite.tag, e.invite.name));
         if (e.kicked) deps.toast(t('Usunięto Cię z klanu [{0}].', e.kicked.tag), true);

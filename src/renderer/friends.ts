@@ -6,6 +6,7 @@ import { PlayingWatch, type PlayingNews } from './friendActivity';
 import { createParty, type Party } from './party';
 import { waypointCard, type SharedWaypoint } from './sharedWaypoint';
 import { openProfilePrivacy, profileLink } from './profilePrivacy';
+import { loadPicture } from './chatPictures';
 import { ask, confirmDialog, modalWindow } from './dialog';
 import { createSuggestions } from './friendSuggestions';
 import { connectedFlip } from './connectedFlip';
@@ -17,7 +18,7 @@ import { createChatKeys } from './chatKeys';
 import { createPopularSharing } from './friendsPopular';
 import { cleanStream, createStreamsSection, liveBadge, noticeText, streamLine, type FriendStream } from './streams';
 import { showContextMenu, type MenuItem as ContextItem } from './contextMenu';
-import { canDelete, canEdit, editHint, editedLabel, fitChatHead, mergeNewest, openMenu, redrawInPlace, refitChatHead, replaceMessage, slowDownSeconds, slowDownText, tombstone, withMenu, type MenuItem } from './chatEdits';
+import { addLive, atNewest, canDelete, canEdit, drawLive, editHint, editedLabel, fitChatHead, isLoaded, mergeNewest, openMenu, redrawInPlace, refitChatHead, replaceMessage, slowDownSeconds, slowDownText, tombstone, withMenu, type MenuItem } from './chatEdits';
 import { openMediaPanel, removedCard, revealMessage } from './chatMediaPanel';
 import { directSource } from './chatMediaSources';
 import { gifCard, gifConfig, toggleGifPicker } from './gifs';
@@ -233,8 +234,8 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
   const watch = new PlayingWatch();
   /** Launcher setting: a toast when a friend comes online or starts playing. */
   let notifyPlaying = true;
-  /** Pictures already decrypted, as data: addresses. */
-  const pictures = new Map<string, Promise<string>>();
+  /** What was typed and not sent, by chat: it waits there while another chat is open or a message is being edited. */
+  const drafts = new Map<string, string>();
   /** The code of a "type this code" sign-in (Microsoft) while it waits. */
   let loginCode: { code: string; url: string } | undefined;
   /** The window with the code while an account is being linked (signed in already: no sign-in page to show it). */
@@ -313,11 +314,12 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
       renderList();
       renderChat();
     },
+    changedSoon: redrawSoon,
     opened: () => {
       selected = undefined;
       communities.deselect();
       stopEditing();
-      if (input) input.value = '';
+      showDraft();
     },
     // editing a group message happens in the same composer
     edit: (m) => startEditing({ id: m.id, group: m.group }, m.text),
@@ -331,11 +333,12 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
       renderList();
       renderChat();
     },
+    changedSoon: redrawSoon,
     opened: () => {
       selected = undefined;
       groups.deselect();
       stopEditing();
-      if (input) input.value = '';
+      showDraft();
     },
     edit: (m) => startEditing({ id: m.id, community: m.community, channel: m.channel }, m.text),
     editGone: () => stopEditing(),
@@ -757,7 +760,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     counter = el('small', { className: 'fr-counter' });
     sendBtn = el('button', { type: 'submit', className: 'primary', title: t('Wyślij') }, icon('fa-paper-plane'));
     pictureBtn = el('button', { type: 'button', className: 'icon-btn feature-chatImages', title: t('Wyślij obraz (zaszyfrowany)') }, icon('fa-image'));
-    pictureBtn.addEventListener('click', () => sendPicture(pictureBtn));
+    pictureBtn.addEventListener('click', () => void sendPicture());
     // a picture pasted from the clipboard (Ctrl+V): shown first, sent on "Wyślij"
     input.addEventListener('paste', (e) => {
       const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
@@ -784,12 +787,18 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
       }
 
     });
-    input.addEventListener('input', () => {
+    input.addEventListener('input', (e) => {
       input.style.height = 'auto';
       input.style.height = `${Math.min(140, input.scrollHeight)}px`;
       const left = MAX_MESSAGE - input.value.length;
       counter.textContent = left < 200 ? String(left) : '';
-      if (selected && !groups.active() && input.value && Date.now() - lastTypingSent > 3000) {
+      const chat = composerChat();
+      if (chat && !editing) {
+        if (input.value) drafts.set(chat, input.value);
+        else drafts.delete(chat);
+      }
+      // (not for a text only put back into the composer)
+      if (e.isTrusted && selected && !groups.active() && input.value && Date.now() - lastTypingSent > 3000) {
         lastTypingSent = Date.now();
         api.socialTyping(selected);
       }
@@ -807,6 +816,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     root.replaceChildren(el('div', { className: 'fr-layout' },
       el('div', { className: 'fr-side glass-panel' }, meBox, addForm, party.element, listBox),
       chatBox));
+    showDraft();
   }
 
   function renderMe() {
@@ -826,6 +836,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
       await api.socialLogout();
       selected = undefined;
       chats.clear();
+      drafts.clear();
       root.replaceChildren();
       await refreshState();
       deps.accountChanged?.();
@@ -1087,20 +1098,24 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
   }
 
   /**
-   * Friends' statuses change all the time: with the window hidden (in the tray, minimised) the list is not
-   * built again for each one, only once when the window can be seen again.
+   * Statuses and messages come all the time: the list (and the chat panel, when it has something new) is drawn once
+   * per frame however many came, with the window hidden (in the tray, minimised) only when it can be seen again, and
+   * not under a pressed mouse button (the click would miss a row made anew).
    */
-  let listStale = false;
-  function renderListWhenSeen() {
-    if (document.hidden) listStale = true;
-    else renderList();
+  let due: { chat: boolean } | undefined;
+  function redrawSoon(chat = false) {
+    if (due) return void (due.chat ||= chat);
+    due = { chat };
+    requestAnimationFrame(function draw() {
+      if (root.matches(':active')) return void requestAnimationFrame(draw);
+      const { chat } = due!;
+      due = undefined;
+      renderList();
+      if (chat) renderChat();
+    });
   }
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && listStale) renderList();
-  });
 
   function renderList() {
-    listStale = false;
     if (!listBox) return;
     const sections: Node[] = [];
     if (list.incoming.length) {
@@ -1248,16 +1263,28 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
   // ---------- conversation ----------
 
   async function select(id: string) {
-    groups.deselect();
-    communities.deselect();
-    selected = id;
-    stopEditing();
-    input.value = '';
-    renderList();
-    renderChat();
+    // the chat that is open already (clicked again, or from a notification): what is being typed or edited stays
+    if (composerChat() !== id) {
+      groups.deselect();
+      communities.deselect();
+      selected = id;
+      stopEditing();
+      showDraft();
+      renderList();
+      renderChat();
+    }
     if (!chats.has(id)) await loadOlder(id);
-    markRead(id);
+    // another chat was opened while this one loaded
+    if (composerChat() !== id) return;
+    seen();
     input.focus();
+  }
+
+  /** The open chat is in front of the player: read, unless its messages are not here yet (or did not load). */
+  function seen() {
+    if (communities.active()) communities.markRead();
+    else if (groups.active()) groups.markRead();
+    else if (selected && isLoaded(chats.get(selected))) void markRead(selected);
   }
 
   async function loadOlder(id: string) {
@@ -1342,8 +1369,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     else if (wasCommunity) communities.stopEditing();
     else if (selected) renderMessages();
     if (!input) return;
-    input.value = '';
-    input.dispatchEvent(new Event('input'));
+    showDraft();
     editBar.classList.add('hidden');
     composer.classList.remove('editing');
     sendBtn.replaceChildren(icon('fa-paper-plane'));
@@ -1438,6 +1464,13 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
   /** The chat the composer writes to now. */
   const composerChat = () => communities.active()?.channel ?? groups.active() ?? selected;
 
+  /** The composer with what was typed in the open chat and not sent. */
+  function showDraft() {
+    if (!input) return;
+    input.value = drafts.get(composerChat() ?? '') ?? '';
+    input.dispatchEvent(new Event('input'));
+  }
+
   async function send() {
     if (sending) return;
     if (editing) return saveEdit();
@@ -1445,12 +1478,9 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     const typed = input.value;
     const text = typed.trim();
     if (!chat || !text) return;
-    const fill = (value: string) => {
-      input.value = value;
-      input.dispatchEvent(new Event('input'));
-    };
     sending = sendBtn.disabled = true;
-    fill('');
+    drafts.delete(chat);
+    showDraft();
     input.focus();
     let sent = false;
     try {
@@ -1458,8 +1488,11 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     } finally {
       sending = false;
       sendBtn.disabled = input.disabled;
-      // not sent: the text comes back, unless the player is in another chat or has typed something else
-      if (!sent && composerChat() === chat && !editing && !input.value) fill(typed);
+      // not sent: the text comes back to its chat, unless the player has typed something else there
+      if (!sent && !drafts.has(chat)) {
+        drafts.set(chat, typed);
+        if (composerChat() === chat && !editing) showDraft();
+      }
     }
   }
 
@@ -1479,31 +1512,20 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     }
   }
 
-  /** A picture file to the open chat: the launcher scales it, encrypts it and sends it. */
-  async function sendPicture(btn: HTMLButtonElement) {
-    // a community's channel: not encrypted, kept on the server for its members (communities.ts)
-    if (communities.active()) {
-      btn.disabled = true;
-      await communities.sendPicture();
-      btn.disabled = false;
-      return;
-    }
-    if (groups.active()) {
-      btn.disabled = true;
-      await groups.sendPicture();
-      btn.disabled = false;
-      return;
-    }
-    const id = selected;
-    if (!id) return;
-    btn.disabled = true;
+  /** A picture to the open chat (pasted, or a file the player picks): the launcher scales it, encrypts it and sends it. */
+  async function sendPicture(pasted?: Uint8Array) {
+    pictureBtn.disabled = true;
     try {
-      const res: { message: Message } | undefined = await api.socialSendImage(id);
+      // a community's channel: not encrypted, kept on the server for its members (communities.ts)
+      if (communities.active()) return await communities.sendPicture(pasted);
+      if (groups.active()) return await groups.sendPicture(pasted);
+      if (!selected) return;
+      const res: { message: Message } | undefined = await api.socialSendImage(selected, pasted);
       if (res) addMessage(res.message);
     } catch (err) {
       deps.toast(deps.errorText(err), true);
     } finally {
-      btn.disabled = false;
+      pictureBtn.disabled = false;
     }
   }
 
@@ -1525,6 +1547,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
   async function pastePicture(file: File) {
     const url = URL.createObjectURL(file);
     const community = !!communities.active();
+    const chat = composerChat();
     const ok = await confirmDialog({
       title: t('Wysłać obraz?'),
       body: [el('img', { className: 'fr-paste-preview', src: url, alt: '' }), el('p', { className: 'muted', textContent: community ? t('Obraz zobaczą wszyscy członkowie społeczności (czat społeczności nie jest szyfrowany).') : t('Obraz zostanie zaszyfrowany i wysłany do tej rozmowy.') })],
@@ -1534,43 +1557,18 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     if (!ok) return input.focus();
     const bytes = await pastedBytes(file);
     if (!bytes) return deps.toast(t('Nie udało się odczytać obrazka.'), true);
-    if (community && communities.active()) {
-      pictureBtn.disabled = true;
-      await communities.sendPicture(bytes);
-      pictureBtn.disabled = false;
-      return input.focus();
-    }
-    if (groups.active()) {
-      pictureBtn.disabled = true;
-      await groups.sendPicture(bytes);
-      pictureBtn.disabled = false;
-      return input.focus();
-    }
-    const id = selected;
-    if (!id) return;
-    pictureBtn.disabled = true;
-    try {
-      const res: { message: Message } | undefined = await api.socialSendImage(id, bytes);
-      if (res) addMessage(res.message);
-    } catch (err) {
-      deps.toast(deps.errorText(err), true);
-    } finally {
-      pictureBtn.disabled = false;
-      input.focus();
-    }
+    // a notification clicked meanwhile opened another chat: the picture was not meant for them
+    if (composerChat() !== chat) return deps.toast(t('Otwarto inną rozmowę, więc obraz nie został wysłany.'), true);
+    await sendPicture(bytes);
+    input.focus();
   }
 
   function addMessage(m: Message) {
     const other = m.from === state?.user?.id ? m.to : m.from;
-    const chat = chats.get(other);
-    if (chat && !chat.messages.some((x) => x.id === m.id)) chat.messages.push(m);
+    addLive(chats.get(other), m, other !== selected || atNewest(messagesBox));
     const f = friend(other);
     if (f) f.lastMessageAt = m.at;
-    if (other === selected) {
-      const atBottom = messagesBox.scrollHeight - messagesBox.scrollTop - messagesBox.clientHeight < 80;
-      renderMessages();
-      if (atBottom || m.from === state?.user?.id) messagesBox.scrollTop = messagesBox.scrollHeight;
-    }
+    if (other === selected) drawLive(messagesBox, m.from === state?.user?.id, renderMessages);
   }
 
   function renderChat() {
@@ -1707,34 +1705,8 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     const h = image.w && image.h ? Math.round((w * image.h) / image.w) : 146;
     const img = el('img', { alt: t('Zrzut ekranu'), width: w, height: h });
     card.append(img, el('i', { className: 'fa-solid fa-lock fr-lock', title: t('Zaszyfrowana od nadawcy do odbiorcy') }));
-    let url = pictures.get(image.id);
-    if (!url) {
-      url = api.socialImage(image.id) as Promise<string>;
-      pictures.set(image.id, url);
-      // a failed one is asked for again next time
-      url.catch(() => pictures.delete(image.id));
-    }
-    url.then((src) => {
-      img.src = src;
-      img.addEventListener('click', () => showPicture(src));
-    }, () => {
-      card.replaceChildren(icon('fa-image'), el('span', { textContent: t('Obrazu już nie ma na serwerze.') }));
-      card.classList.add('unreadable');
-    });
+    loadPicture(card, img, { id: image.id, load: () => api.socialImage(image.id), gone: t('Obrazu już nie ma na serwerze.') });
     return card;
-  }
-
-  /** The picture over the whole window; a click or Esc closes it. */
-  function showPicture(src: string) {
-    const close = () => {
-      box.remove();
-      removeEventListener('keydown', onKey);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    const box = el('div', { className: 'fr-lightbox' }, el('img', { src, alt: '' }));
-    box.addEventListener('click', close);
-    addEventListener('keydown', onKey);
-    document.body.append(box);
   }
 
   /** A message; encrypted ones carry a small lock, ones for another launcher say so, edited ones "(edytowano)". */
@@ -1824,7 +1796,9 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
         if (state?.user?.id !== was) {
           // another SlashClient account (a Minecraft account of someone else was picked): nothing of the old one stays
           selected = undefined;
+          editing = undefined;
           chats.clear();
+          drafts.clear();
           groups.clear();
           communities.clear();
           chatKeys.clear();
@@ -1857,8 +1831,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
         f.presence = e.presence;
         const news = watch.update(f.id, f.presence);
         if (news && notifyPlaying && !f.muted) playingNotice(f, news);
-        renderListWhenSeen();
-        if (e.id === selected) renderChat();
+        redrawSoon(e.id === selected);
         return;
       }
       case 'message': {
@@ -1870,7 +1843,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
         clearTimeout(typing.get(m.from));
         typing.delete(m.from);
         const f = friend(m.from);
-        if (m.from === selected && isVisible()) markRead(m.from, true);
+        if (m.from === selected && isVisible() && isLoaded(chats.get(m.from))) markRead(m.from, true);
         else if (f?.muted) f.unread++;
         else if (f) {
           f.unread++;
@@ -1882,8 +1855,9 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
           else if (m.image) notify(f, t('wysyła zrzut ekranu'));
           else notify(f, gifFallback(m.text));
         }
-        renderList();
-        if (m.from === selected) renderChat();
+        redrawSoon();
+        // they have written it: no longer typing
+        if (m.from === selected) typingBox.textContent = '';
         return;
       }
       // edited or deleted, by the author here or on another launcher or in the game: no toast, only the new version
@@ -1900,8 +1874,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
         if (!f) return;
         f.stream = cleanStream(e.stream);
         if (e.notify && f.stream && !f.muted) streamNotice(f, f.stream);
-        renderList();
-        if (e.id === selected) renderChat();
+        redrawSoon(e.id === selected);
         return;
       }
       // one's own channels changed (linked here, on the site, or by an admin)
@@ -1914,7 +1887,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
           const f = friend(e.with);
           if (f?.unread) {
             f.unread = 0;
-            renderList();
+            redrawSoon();
           }
           return;
         }
@@ -1927,10 +1900,10 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
         clearTimeout(typing.get(e.from));
         typing.set(e.from, setTimeout(() => {
           typing.delete(e.from);
-          renderList();
-          if (e.from === selected) renderChat();
+          redrawSoon();
+          if (e.from === selected) typingBox.textContent = '';
         }, 5000));
-        renderList();
+        redrawSoon();
         if (e.from === selected) typingBox.textContent = t('{0} pisze…', friend(e.from)?.name ?? '');
         return;
       }
@@ -1996,9 +1969,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
 
   // marking a chat read when the player comes back to it
   addEventListener('focus', () => {
-    if (communities.active() && isVisible()) communities.markRead();
-    else if (groups.active() && isVisible()) groups.markRead();
-    else if (selected && isVisible()) markRead(selected);
+    if (isVisible()) seen();
   });
 
   return {
@@ -2008,9 +1979,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
       if (!state.user) return refreshState();
       render();
       suggestions.refreshIfOld();
-      if (communities.active()) communities.markRead();
-      else if (groups.active()) groups.markRead();
-      else if (selected) markRead(selected);
+      seen();
     },
     init: refreshState,
   };

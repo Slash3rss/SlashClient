@@ -63,12 +63,40 @@ export function mergeNewest<T extends { id: number }>(old: { messages: T[]; more
   };
 }
 
+/** How many messages a chat keeps while nobody reads its older ones (scrolling up loads those again). */
+const KEPT_MESSAGES = 500;
+
+/** A message that just came, into a chat that is loaded here; `atNewest`: the player is not reading the older ones, so a long chat lets go of them. */
+export function addLive<T extends { id: number }>(chat: { messages: T[]; more: boolean; loading: boolean } | undefined, m: T, atNewest: boolean): void {
+  if (!chat) return;
+  if (!chat.messages.some((x) => x.id === m.id)) chat.messages.push(m);
+  // (not while an older page is on its way: it goes right before the oldest message here)
+  if (!atNewest || chat.loading || chat.messages.length <= KEPT_MESSAGES) return;
+  chat.messages = chat.messages.slice(-KEPT_MESSAGES);
+  chat.more = true;
+}
+
+/** Whether a chat's messages are here to be seen: not one still loading its first page, or that failed to. */
+export const isLoaded = (chat: { messages: unknown[]; loading: boolean } | undefined) => !!chat && (!chat.loading || chat.messages.length > 0);
+
+/** Whether the player is at the chat's newest messages. */
+export const atNewest = (box: HTMLElement) => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+
 /** Draws a chat again where the player was in it: still at the newest messages, or on the same older ones if they are there. */
 export function redrawInPlace(box: HTMLElement, joined: boolean, draw: () => void): void {
   const { scrollTop } = box;
-  const atBottom = box.scrollHeight - scrollTop - box.clientHeight < 80;
+  const newest = atNewest(box);
   draw();
-  box.scrollTop = atBottom || !joined ? box.scrollHeight : scrollTop;
+  box.scrollTop = newest || !joined ? box.scrollHeight : scrollTop;
+}
+
+/** The open chat with a message that just came, scrolled to it when the player was at the newest ones or wrote it. */
+export function drawLive(box: HTMLElement, mine: boolean, draw: () => void): void {
+  // under a pressed mouse button the click would miss what is drawn anew: once it is let go
+  if (box.matches(':active')) return void requestAnimationFrame(() => drawLive(box, mine, draw));
+  const newest = mine || atNewest(box);
+  draw();
+  if (newest) box.scrollTop = box.scrollHeight;
 }
 
 /** Seconds to wait from a "slow_down:5" code (the launcher's main process puts them there), or undefined. */

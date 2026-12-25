@@ -1,9 +1,36 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { setLang } from '../src/shared/i18n';
-import { canDelete, canEdit, editHint, mergeNewest, replaceMessage, slowDownSeconds, slowDownText, type ChatLine } from '../src/renderer/chatEdits';
+import { addLive, canDelete, canEdit, editHint, isLoaded, mergeNewest, replaceMessage, slowDownSeconds, slowDownText, type ChatLine } from '../src/renderer/chatEdits';
 import { errorCode } from '../src/main/social';
 import { GameBridge } from '../src/main/bridge';
+
+describe('messages as they come', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
+
+  it('adds each once, and a chat nobody scrolled up keeps only its newest ones', () => {
+    const chat = { messages: ids(500), more: false, loading: false };
+    addLive(chat, { id: 500 }, true);
+    assert.deepEqual([chat.messages.length, chat.more], [500, false]);
+    addLive(chat, { id: 501 }, true);
+    // the oldest went, and load again on scrolling up
+    assert.deepEqual([chat.messages.length, chat.messages[0].id, chat.messages.at(-1)!.id, chat.more], [500, 2, 501, true]);
+    // nothing goes from under a player reading the older ones, nor while an older page is on its way
+    addLive(chat, { id: 502 }, false);
+    addLive(Object.assign(chat, { loading: true }), { id: 503 }, true);
+    assert.deepEqual([chat.messages.length, chat.messages[0].id], [502, 2]);
+    // a chat that is not loaded stays so
+    addLive(undefined, { id: 1 }, true);
+  });
+
+  it('knows a chat whose messages the player can see from one still loading or not loaded', () => {
+    assert.equal(isLoaded(undefined), false);
+    assert.equal(isLoaded({ messages: [], loading: true }), false);
+    assert.equal(isLoaded({ messages: [], loading: false }), true);
+    // an older page on its way: the newest ones are here
+    assert.equal(isLoaded({ messages: ids(1), loading: true }), true);
+  });
+});
 
 describe('the newest messages after a break in the connection', () => {
   const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: from + i }));

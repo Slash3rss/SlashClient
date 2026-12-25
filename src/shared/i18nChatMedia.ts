@@ -7,6 +7,8 @@ export const CHAT_MEDIA_EN: Record<string, string> = {
   'Zdjęcie usunięte': 'Picture deleted',
   'Zdjęcie wygasło i zniknęło z serwera.': 'The picture expired and is gone from the server.',
   'Zdjęcia nie ma już na serwerze.': 'The picture is no longer on the server.',
+  'Nie udało się pobrać obrazu.': 'Could not load the picture.',
+  'Otwarto inną rozmowę, więc obraz nie został wysłany.': 'Another chat was opened, so the picture was not sent.',
   '{0} z {1}, {2} z {3} zdjęć': '{0} of {1}, {2} of {3} pictures',
   'Miejsce na zdjęcia': 'Picture storage',
   'Ten czat ma już pełny limit multimediów – usuń stare albo poczekaj.': 'This chat\'s media storage is full – delete old pictures or wait.',
