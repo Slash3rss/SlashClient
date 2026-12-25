@@ -193,7 +193,7 @@ describe('sparks and achievements', () => {
     assert.equal(counter.total(friend), 0);
     assert.equal(counter.total(v), 9 + 30 + 1);
     // the start's pass over everyone unlocks what the counts show
-    second.achievements.checkAll();
+    await second.achievements.checkAll();
     const ids = [...second.achievements.store.unlocked(u).keys()];
     for (const id of ['friend_1', 'friends_5', 'friends_10', 'friends_25', 'friends_50', 'message_1', 'messages_10', 'messages_100', 'messages_1000']) assert.ok(ids.includes(id), id);
     const vIds = [...second.achievements.store.unlocked(v).keys()];
@@ -474,6 +474,9 @@ describe('sparks for players from before the update', () => {
 
     // the update starts: old achievements paid, the idle player's five friends unlock two without them playing
     const second = createApp({ dbFile: file, publicUrl: 'http://localhost', allowDevLogin: true, oauth: {} });
+    // in the background, once the server listens
+    await new Promise<void>((r) => second.server.listen(0, r));
+    for (let i = 0; i < 200 && !second.wallet.balance(idle); i++) await new Promise((r) => setTimeout(r, 10));
     const pay = (ids: string[]) => ACHIEVEMENTS.filter((a) => ids.includes(a.id)).reduce((n, a) => n + a.sparks, 0);
     assert.equal(second.wallet.balance(old), pay(['hours_10', 'hours_100', 'friend_1']));
     assert.deepEqual(second.wallet.ledger(old).map((e) => e.ref).sort(), ['friend_1', 'hours_10', 'hours_100']);
@@ -487,7 +490,7 @@ describe('sparks for players from before the update', () => {
     second.wallet.markSeen(old);
     assert.deepEqual(second.wallet.unseen(old), { count: 0, amount: 0 });
     // every start after that: nothing paid or unlocked twice
-    assert.deepEqual(second.achievements.backfill(), { paid: 0, unlocked: 0 });
+    assert.deepEqual(await second.achievements.backfill(), { paid: 0, unlocked: 0 });
     await second.close();
     const third = createApp({ dbFile: file, publicUrl: 'http://localhost', allowDevLogin: true, oauth: {} });
     assert.equal(third.wallet.balance(old), pay(['hours_10', 'hours_100', 'friend_1']));

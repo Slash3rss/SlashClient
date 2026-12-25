@@ -418,6 +418,9 @@ const MAX_CREDIT_MS = 2 * TICK_MS;
  * between): with a crowd online a tick takes a few seconds of queries. Fewer than this run at once, unpaused.
  */
 export const TICK_BATCH = 100;
+/** Accounts looked at in one go by a pass over all of them (about 3 ms each), and the rest after them for everyone else's requests. */
+const PASS_BATCH = 10;
+const PASS_REST_MS = 15;
 export const breather = () => new Promise<void>((resolve) => setImmediate(resolve));
 /** Minutes a day must have to count for the streak. */
 export const DAY_MIN_SECONDS = 10 * 60;
@@ -927,7 +930,7 @@ export function createAchievements(deps: Deps) {
    * Unlocks what the player has reached and tells their launchers; returns the new ones. Several at
    * once (old players after an update) also come as one summary, which new launchers show instead.
    */
-  function check(userId: string, now = Date.now()) {
+  function check(userId: string, now = Date.now(), only?: string) {
     const list = registry.active();
     const fresh = [];
     // what an unlock pays and gives counts too (sparks earned, cosmetics got): looked at again, a few times at most
@@ -936,6 +939,7 @@ export function createAchievements(deps: Deps) {
       const have = store.unlocked(userId);
       let more = false;
       for (const a of list) {
+        if (only && a.id !== only) continue;
         if (have.has(a.id) || !reached(a, s)) continue;
         if (!unlock(userId, a, now)) continue;
         fresh.push(view(a, now, s, list));
@@ -947,10 +951,19 @@ export function createAchievements(deps: Deps) {
     return fresh;
   }
 
-  /** Looks at every account once (on start, and after the admin made an achievement easier or new). */
-  function checkAll(now = Date.now()) {
-    let unlocked = 0;
-    for (const uuid of store.users()) unlocked += check(uuid, now).length;
+  let stopped = false;
+  /**
+   * Looks at every account once (on start, and at one achievement – `only` – after the admin made it easier or
+   * new), with a rest after every few so the server keeps answering everyone else.
+   * shortcut: the admin's request waits for the whole pass, past some 20 000 accounts longer than Cloudflare does (the pass still ends).
+   */
+  async function checkAll(now = Date.now(), only?: string) {
+    let unlocked = 0, n = 0;
+    for (const uuid of store.users()) {
+      if (++n % PASS_BATCH === 0) await new Promise((r) => setTimeout(r, PASS_REST_MS));
+      if (stopped) break;
+      unlocked += check(uuid, now, only).length;
+    }
     return unlocked;
   }
 
@@ -960,13 +973,13 @@ export function createAchievements(deps: Deps) {
    * (friends, servers, days played…) unlock without the player having to play first. Safe to run
    * on every start: payouts are once per achievement, unlocks once per player.
    */
-  function backfill(now = Date.now()) {
+  async function backfill(now = Date.now()) {
     let paid = 0;
     for (const r of store.unpaid()) {
       const a = registry.get(r.id);
       if (a && a.sparks > 0 && wallet.change(r.uuid, a.sparks, 'achievement', a.id, '', '', r.unlocked_at) !== undefined) paid++;
     }
-    return { paid, unlocked: checkAll(now) };
+    return { paid, unlocked: await checkAll(now) };
   }
 
   /** An admin gives an achievement (one made to be given by hand); false when the player had it. */
@@ -1089,5 +1102,8 @@ export function createAchievements(deps: Deps) {
     }],
   ];
 
-  return { routes, tick, check, checkAll, list, after, backfill, give, rewardHint, store, registry };
+  /** The server closes: a pass still going on ends (its database is going away). */
+  const stop = () => void (stopped = true);
+
+  return { routes, tick, check, checkAll, list, after, backfill, stop, give, rewardHint, store, registry };
 }

@@ -986,6 +986,8 @@ export function supportRoutes(ctx: SupportContext) {
       const me = ctx.admin(req);
       const b = await ctx.body(req);
       const was = typeof b.id === 'string' ? store.tier(b.id) : undefined;
+      // "new" with an id already taken would quietly change that tier, prices and all
+      if (was && b.create === true) fail(409, 'tier_exists');
       const t = tierFrom(b, was);
       store.saveTier(t);
       ctx.audit(me, 'support_tier', t.id, was ? 'zmieniono' : 'dodano');

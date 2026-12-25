@@ -3,6 +3,7 @@ import { createReadStream, mkdirSync } from 'node:fs';
 import { rename, rm, stat, writeFile } from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import type { Db, ProfileShare } from './db.ts';
 import { withDefaults } from './settings.ts';
 import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
@@ -216,7 +217,8 @@ export function profileShareRoutes(ctx: ShareContext) {
       'Content-Disposition': `attachment; filename="${share.code}.mrpack"`,
       'X-Content-Type-Options': 'nosniff',
     });
-    createReadStream(fileOf(share.code)).on('error', () => res.destroy()).pipe(res);
+    // closes the file too when the player goes halfway (.pipe leaves it open)
+    pipeline(createReadStream(fileOf(share.code)), res, () => undefined);
     return true;
   }
 

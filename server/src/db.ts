@@ -222,7 +222,8 @@ export class Db {
   private stmt: (sql: string) => StatementSync;
 
   constructor(file: string) {
-    this.db = new DatabaseSync(file);
+    // another program writing at that moment (a backup, the admin's sqlite3) is waited for, not an error at once
+    this.db = new DatabaseSync(file, { timeout: 5000 });
     // SQLite's own lower() only knows A-Z: a search for "łowcy" (or "Łowcy") would not find "Łowcy"
     this.db.function('lower', { deterministic: true }, (text) => (typeof text === 'string' ? text.toLowerCase() : text));
     this.stmt = statements(this.db);
@@ -452,7 +453,15 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
   }
 
   unlinkIdentity(uuid: string, provider: Provider, subject: string): boolean {
-    return this.stmt('DELETE FROM identities WHERE uuid = ? AND provider = ? AND subject = ?').run(uuid, provider, subject).changes > 0;
+    const gone = this.stmt('DELETE FROM identities WHERE uuid = ? AND provider = ? AND subject = ?').run(uuid, provider, subject).changes > 0;
+    this.dropPicture(uuid, provider);
+    return gone;
+  }
+
+  /** The picture of an unlinked login goes too (Discord's has the player's id in its address); the next sign-in brings another. */
+  private dropPicture(uuid: string, provider: string) {
+    const from = { discord: 'https://cdn.discordapp.com/', google: 'https://lh3.googleusercontent.com/', github: 'https://avatars.githubusercontent.com/' }[provider];
+    if (from) this.stmt("UPDATE users SET avatar = '' WHERE uuid = ? AND substr(avatar, 1, ?) = ?").run(uuid, from.length, from);
   }
 
   /** Adds a sign-in method to an account; false when it already belongs to someone. */
@@ -468,6 +477,7 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
 
   unlink(uuid: string, provider: string) {
     this.stmt('DELETE FROM identities WHERE uuid = ? AND provider = ?').run(uuid, provider);
+    this.dropPicture(uuid, provider);
   }
 
   providers(uuid: string): string[] {

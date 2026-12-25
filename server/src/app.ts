@@ -21,7 +21,7 @@ import { benchmarkShareRoutes } from './benchmarkShares.ts';
 import { sharingRoutes } from './sharing.ts';
 import { positionRoutes } from './positions.ts';
 import { cleanWorld, lanRules, type LanWorld } from './lanRules.ts';
-import { RequestLog, clientOf, limitAddress, maskIp, routeOf } from './requests.ts';
+import { RequestLog, clientOf, limitAddress, maskIp, routeOf, urlOf } from './requests.ts';
 import { serveWeb, versioned } from './web.ts';
 import { handleBugsMode } from './bugsMode.ts';
 import { mediaRoutes, type MediaLimits } from './media.ts';
@@ -417,6 +417,14 @@ export function createApp(cfg: Config) {
     }
     login.error = 'login_expired';
   }
+  /** A socket's event or a timer: an error in it (a busy database) is only logged, uncaught it would end the whole server. */
+  const guarded = <A extends unknown[]>(run: (...args: A) => void) => (...args: A) => {
+    try {
+      run(...args);
+    } catch (err) {
+      console.error('zdarzenie:', (err as Error)?.stack ?? err);
+    }
+  };
   const sockets = new Map<string, Set<WebSocket>>();
   /** Who has a world open to LAN for friends (their launcher said so), and since when. */
   const lanHosts = new Map<string, number>();
@@ -732,10 +740,10 @@ export function createApp(cfg: Config) {
     // and their Discord roles follow the ranks (checked only when they should differ)
     discordRoles?.player(userId);
     if (cosmeticsTimers.has(userId)) return;
-    const timer = setTimeout(() => {
+    const timer = setTimeout(guarded(() => {
       cosmeticsTimers.delete(userId);
       pushCosmetics(userId);
-    }, COSMETICS_COALESCE_MS);
+    }), COSMETICS_COALESCE_MS);
     timer.unref?.();
     cosmeticsTimers.set(userId, timer);
   }
@@ -1045,7 +1053,8 @@ export function createApp(cfg: Config) {
 
   const limitReports = limiter('security.reportsPerMinute');
   /** Admins and support see and answer bug reports. */
-  const isTeam = (userId: string) => isAdmin(userId) || db.user(userId)?.rank === 'support';
+  // the ranks in force, not the badge shown: a Support past its date is out, one showing another badge is still in
+  const isTeam = (userId: string) => isAdmin(userId) || ranks.store.givenNow(userId).some((g) => g.rank === 'support');
   const bugReplied = (bug: { id: number; author: string; title: string }) => push(bug.author, { type: 'bug-reply', id: bug.id, title: bug.title });
   const refuse = (status: number, code: string): never => {
     throw new HttpError(status, code);
@@ -1676,7 +1685,8 @@ export function createApp(cfg: Config) {
       const me = authed(req);
       const linked = db.providers(me);
       if (!linked.includes(provider)) throw new HttpError(404, 'not_found');
-      if (db.identityCount(me) < 2) throw new HttpError(400, 'last_provider');
+      // all of this provider's logins go, so two Discords and nothing else are the last ones too
+      if (linked.length < 2) throw new HttpError(400, 'last_provider');
       db.unlink(me, provider);
       // an unlinked Discord account loses the ranks' roles
       if (provider === 'discord') discordRoles?.player(me);
@@ -1702,11 +1712,13 @@ export function createApp(cfg: Config) {
       if (offer.blocked) throw new HttpError(409, offer.blocked);
       moves.delete(ticket as string);
       const from = db.user(move.from)!;
-      db.unlinkIdentity(move.from, move.provider, move.subject);
+      // the account is put away with this login still in its copy: brought back, it has a way to sign in
+      const removed = offer.removes ? accounts.remove(move.from, me) : undefined;
+      if (!removed) db.unlinkIdentity(move.from, move.provider, move.subject);
       db.link(move.provider, move.subject, me);
+      await removed;
       if (move.provider === 'discord') discordRoles?.player(me);
       db.log(me, 'move_login', from.handle, `${move.provider} → @${db.user(me)!.handle}${offer.removes ? ', konto usunięte' : ''}`, move.from);
-      if (offer.removes) await accounts.remove(move.from, me);
       return { ...meWithProviders(me, leanFor(req)), moved: { from: from.handle, removed: offer.removes } };
     }],
     // the player's own new nick: free, not an admin's by configuration, and not more often than the admin set
@@ -2375,7 +2387,7 @@ export function createApp(cfg: Config) {
   }
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = urlOf(req);
     res.setHeader('Cache-Control', 'no-store');
 
     // a feature the admin switched off (features.ts): its endpoints say so, its pages too
@@ -2830,7 +2842,7 @@ export function createApp(cfg: Config) {
     // an error outside a route's own handling answers 500 instead of taking the whole server down
     handle(req, res).catch((err) => {
       console.error('request:', (err as Error)?.stack ?? err);
-      if (!res.headersSent) serverError(req, res, new URL(req.url ?? '/', 'http://x'));
+      if (!res.headersSent) serverError(req, res, urlOf(req));
       else res.destroy();
     });
   });
@@ -2848,7 +2860,7 @@ export function createApp(cfg: Config) {
   /** New live connections per address: a launcher refused here simply tries again a little later. */
   const limitSocketConnects = limiter('security.socketConnectsPerMinute');
   server.on('upgrade', (req, socket, head) => {
-    const at = new URL(req.url ?? '/', 'http://x').pathname;
+    const at = urlOf(req).pathname;
     const to = at === '/v1/ws' ? wss : at === '/v1/lan' ? lanWss : undefined;
     if (!to) return socket.destroy();
     // the LAN relay also has its own limits (lan.joinsPerMinute, lan.tunnels), checked once it knows the account;
@@ -2900,7 +2912,7 @@ export function createApp(cfg: Config) {
     ws.on('error', () => ws.terminate());
     // not 4001: launchers and the phone app read that as a session no longer valid and forget it; any other code only makes them try again
     const authTimer = setTimeout(() => !me && ws.close(4000, 'auth timeout'), 5000);
-    ws.on('message', (raw) => {
+    ws.on('message', guarded((raw) => {
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(String(raw));
@@ -2967,8 +2979,8 @@ export function createApp(cfg: Config) {
       } else if (msg.type === 'typing' && typeof msg.to === 'string' && db.areFriends(me, msg.to)) {
         push(msg.to, { type: 'typing', from: me });
       }
-    });
-    ws.on('close', () => {
+    }));
+    ws.on('close', guarded(() => {
       clearTimeout(authTimer);
       if (!me) return;
       const set = sockets.get(me);
@@ -2985,7 +2997,7 @@ export function createApp(cfg: Config) {
         if (closed) lanChanged(me);
         else if (socketPresence.has(ws)) broadcastPresence(me);
       }
-    });
+    }));
   });
   // ---- WebSocket: /v1/lan, a friend joining a world opened to LAN ----
   //
@@ -3106,7 +3118,7 @@ export function createApp(cfg: Config) {
     ws.on('pong', () => alive.add(ws));
     ws.on('error', () => ws.terminate());
     const timer = setTimeout(() => ws.close(4001, 'auth timeout'), 10_000);
-    ws.once('message', (raw) => {
+    ws.once('message', guarded((raw) => {
       clearTimeout(timer);
       let msg: Record<string, unknown>;
       try {
@@ -3157,11 +3169,11 @@ export function createApp(cfg: Config) {
         // both sides count towards their limit of tunnels
         pair(p.joiner, ws, p.joinerId, me);
       } else ws.close(4000, 'bad');
-    });
+    }));
   });
 
   // drops launchers that vanished without closing (sleep, lost Wi-Fi)
-  const heartbeat = setInterval(() => {
+  const heartbeat = setInterval(guarded(() => {
     // the LAN tunnels too: one half-open for good would hold a place of the host's limit until a restart
     for (const ws of [...wss.clients, ...lanWss.clients]) {
       if (!alive.has(ws)) {
@@ -3185,7 +3197,7 @@ export function createApp(cfg: Config) {
     for (const [user, at] of offlinePlaying) if (Date.now() - at > IN_GAME_TTL_MS) offlinePlaying.delete(user);
     const now = live();
     activity.sample(now.online, now.inGame);
-  }, 30_000);
+  }), 30_000);
   const playTick = setInterval(() => {
     // an uncaught error here would end the whole server
     achievements.tick().catch((err) => console.error('osiągnięcia:', (err as Error).message));
@@ -3232,8 +3244,13 @@ export function createApp(cfg: Config) {
   }), 'streak-capes-0.9.70');
   if (late) console.log(`osiągnięcia: peleryny serii dla wcześniej odblokowanych (${late} przyznań)`);
   // achievements from before the sparks get paid, and ones already reached in the data unlock (once; safe on every start)
-  const backfilled = achievements.backfill();
-  if (backfilled.paid || backfilled.unlocked) console.log(`osiągnięcia: wypłacono ${backfilled.paid}, odblokowano ${backfilled.unlocked}`);
+  // once the server answers: with thousands of accounts this takes a minute or more
+  server.once('listening', () => {
+    achievements.backfill().then(
+      ({ paid, unlocked }) => (paid || unlocked) && console.log(`osiągnięcia: wypłacono ${paid}, odblokowano ${unlocked}`),
+      (err) => console.error('osiągnięcia:', (err as Error).message),
+    );
+  });
   // shared logs past their time, once an hour
   const logCleanup = setInterval(() => {
     try {
@@ -3303,6 +3320,8 @@ export function createApp(cfg: Config) {
     communities,
     /** For tests: the admin panel's settings. */
     settings,
+    /** For tests: the ranks given. */
+    ranks,
     /** For tests: the ranks' Discord roles (waiting for the queue). */
     discordRoles: discordRoles!,
     /** For tests: encounters counted with a chosen clock, pruning, the store. */
@@ -3320,6 +3339,7 @@ export function createApp(cfg: Config) {
     /** For tests: the admin panel's account management (bans ending, deleted accounts' time running out). */
     accounts,
     close: () => new Promise<void>((resolve) => {
+      achievements.stop();
       clearInterval(heartbeat);
       clearInterval(playTick);
       clearInterval(referralTick);

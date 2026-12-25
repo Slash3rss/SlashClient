@@ -107,11 +107,31 @@ describe('the achievement creator', () => {
     assert.ok(mine.sparks.total >= 77);
     // a changed reward pays nobody again
     await call('POST', '/v1/admin/achievements/three_friends', boss.token, { sparks: 500 });
-    app.achievements.checkAll();
+    await app.achievements.checkAll();
     assert.deepEqual(paidFor(p.user.id, 'three_friends'), { n: 1, s: 77 });
     // the log says what was done
     const log = (await call('GET', '/v1/admin/log', boss.token)).body.entries.map((e: any) => e.action);
     assert.ok(log.includes('ach_create') && log.includes('ach_edit'));
+  });
+
+  it('looks at everyone only when it got easier to reach, only for that one, and lets others in meanwhile', async () => {
+    const p = await login('Czekajacy');
+    befriend(app.db.sql, p.user.id, 4);
+    // only the name: nobody is looked at
+    assert.equal((await call('POST', '/v1/admin/achievements/friends_5', boss.token, { name: 'Piątka' })).body.unlocked, 0);
+    assert.equal(app.achievements.store.unlocked(p.user.id).size, 0);
+    assert.ok((await call('POST', '/v1/admin/achievements/friends_5', boss.token, { goal: 4 })).body.unlocked >= 1);
+    assert.deepEqual([...app.achievements.store.unlocked(p.user.id).keys()], ['friends_5']);
+    await call('POST', '/v1/admin/achievements/friends_5/reset', boss.token);
+    for (let i = 0; i < 30; i++) fakeUser(app.db.sql, `Tlum${i}`);
+    let done = false, turns = 0;
+    const pass = app.achievements.checkAll().then(() => (done = true));
+    while (!done) {
+      await new Promise((r) => setImmediate(r));
+      turns++;
+    }
+    await pass;
+    assert.ok(turns > 1);
   });
 
   it('changes a built-in one apart from the code, lowers and raises its goal, and goes back to default', async () => {
@@ -133,7 +153,7 @@ describe('the achievement creator', () => {
     assert.equal(seen.icon, 'fa-star');
     // raised: who has it keeps it
     await call('POST', '/v1/admin/achievements/friends_5', boss.token, { goal: 40 });
-    app.achievements.checkAll();
+    await app.achievements.checkAll();
     assert.ok(has(p.user.id, 'friends_5'));
     assert.equal((await call('POST', '/v1/admin/achievements/friends_5', boss.token, { goal: METRICS.friends.max + 1 })).body.error, 'bad_goal');
     // a built-in one cannot count something else

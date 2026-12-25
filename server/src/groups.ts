@@ -360,7 +360,7 @@ export function createGroups(deps: Deps) {
     const left = store.memberIds(id);
     if (!left.length) {
       store.remove(id);
-      void deps.images?.().removeChat?.(id);
+      void deps.images?.().removeChat?.(id).catch((err) => console.error('obrazy czatu:', (err as Error).message));
       return;
     }
     if (store.group(id)?.owner === uuid) store.setOwner(id, left[0]);
@@ -588,7 +588,7 @@ export function createGroups(deps: Deps) {
       remove: (id: string) => {
         const members = store.memberIds(id);
         store.remove(id);
-        void deps.images?.().removeChat?.(id);
+        void deps.images?.().removeChat?.(id).catch((err) => console.error('obrazy czatu:', (err as Error).message));
         for (const m of members) push(m, { type: 'groups', id });
       },
       /** Pushes a fresh list (the clan's tag changed). */

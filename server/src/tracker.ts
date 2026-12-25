@@ -118,8 +118,8 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
     return day;
   };
   /** Answers from the team (admins and support) stand out on the page. */
-  const comments = (bugId: number) => db.bugComments(bugId).map(({ authorRole, discordId, staff, ...c }) => {
-    const team = !!staff || ctx.isAdmin(c.author) || authorRole === 'support';
+  const comments = (bugId: number) => db.bugComments(bugId).map(({ authorRole: _role, discordId, staff, ...c }) => {
+    const team = !!staff || ctx.isTeam(c.author);
     return { ...c, discord: !!c.name, staff: team, rank: team ? ctx.topRank(c.author) : undefined };
   });
 
@@ -291,7 +291,8 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
   async function removeOwner(uuid: string) {
     // the reports stay for the team, without the player's name on Discord and what they said about the computer
     db.sql.prepare("UPDATE bugs SET details = '', author_name = '' WHERE author = ?").run(uuid);
-    db.sql.prepare("UPDATE bug_comments SET name = '' WHERE author = ?").run(uuid);
+    // (written on Discord before linking it, those have no account: any name in their own reports that is not the team's)
+    db.sql.prepare("UPDATE bug_comments SET name = '' WHERE author = ? OR (author = '' AND staff = 0 AND bug_id IN (SELECT id FROM bugs WHERE author = ?))").run(uuid, uuid);
     for (const id of db.ownedLogs(uuid)) {
       await rm(fileOf(id), { force: true });
       db.removeLog(id);

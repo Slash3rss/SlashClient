@@ -28,6 +28,12 @@ export const KEEP = 50_000;
 /** How long requests stay in the database, and at least how many it may hold (more when the panel keeps more). */
 const KEEP_DAYS = 7;
 const KEEP_ROWS = 50_000;
+/**
+ * The address a request asks for. Never throws, whatever was sent: "//" is no address to `new URL` on its own,
+ * and an error where nothing catches it ends the whole server.
+ */
+export const urlOf = (req: http.IncomingMessage) => new URL(`http://localhost${req.url?.startsWith('/') ? req.url : '/'}`);
+
 const FLUSH_MS = 2000;
 /** How long the last hour's summary is kept before it is counted again. */
 export const SUMMARY_MS = 5000;

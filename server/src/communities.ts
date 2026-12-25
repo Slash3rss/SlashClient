@@ -420,7 +420,14 @@ export function createCommunities(deps: Deps) {
     if (deps.sizeGoals?.().includes(size)) {
       // rare: everyone in it may have reached an achievement now; after this answer
       const everyone = [...store.memberSet(c.id)];
-      setImmediate(() => everyone.forEach((u) => deps.checkAchievements?.(u)));
+      setImmediate(() => {
+        // nothing catches an error here: it would end the whole server
+        try {
+          everyone.forEach((u) => deps.checkAchievements?.(u));
+        } catch (err) {
+          console.error('osiągnięcia:', (err as Error).message);
+        }
+      });
     } else deps.checkAchievements?.(user);
   }
 

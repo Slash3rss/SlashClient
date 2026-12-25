@@ -52,10 +52,12 @@ describe('private bug reports', () => {
     assert.equal((await call('PATCH', `/v1/bugs/${bug.id}`, other.token, { status: 'closed' })).status, 403);
     assert.equal((await call('DELETE', `/v1/bugs/${bug.id}`, other.token)).status, 403);
     // support answers too, but does not delete
-    app.db.sql.prepare("UPDATE users SET rank = 'support' WHERE uuid = ?").run(other.user.id);
+    assert.equal((await call('POST', `/v1/admin/users/${other.user.id}`, boss.token, { rank: 'support' })).status, 200);
     assert.equal((await call('GET', `/v1/bugs/${bug.id}`, other.token)).body.canSetStatus, true);
     assert.equal((await call('DELETE', `/v1/bugs/${bug.id}`, other.token)).status, 403);
-    app.db.sql.prepare("UPDATE users SET rank = '' WHERE uuid = ?").run(other.user.id);
+    // past its date it is over, without waiting for anything
+    app.db.sql.prepare('UPDATE user_ranks SET expires_at = ? WHERE uuid = ?').run(Date.now() - 1000, other.user.id);
+    assert.equal((await call('GET', `/v1/bugs/${bug.id}`, other.token)).status, 403);
     // written before reports were private: as it was
     app.db.sql.prepare('UPDATE bugs SET private = 0 WHERE id = ?').run(bug.id);
     assert.equal((await call('GET', `/v1/bugs/${bug.id}`)).status, 200);
@@ -171,12 +173,29 @@ describe('a report\'s ticket on Discord', () => {
     assert.deepEqual(talk.messages.map((m: any) => [m.name, m.bot, m.staff, m.body]), [['Bot', true, false, 'Opisz problem'], ['gracz', false, false, 'Hej'], ['Szef', false, true, 'Cześć']]);
     assert.ok(!JSON.stringify(talk).includes('444444444444444444'), 'no Discord ids on the page');
     assert.equal(made.linked, true);
+    // another badge picked to show, or none: still the team
+    app.ranks.store.grant(stranger.user.id, 'support', '', null);
+    app.ranks.store.setChoice(stranger.user.id, 'none');
+    assert.equal((await call('GET', `/v1/transcripts/${made.id}`, stranger.token)).status, 200);
+    app.ranks.store.revoke(stranger.user.id, 'support');
     // someone without an account sees it once that Discord is linked
     const later = (await call('POST', '/v1/bot/transcripts', key, { name: 'inne-pozniej', owner: '555555555555555555' })).body;
     assert.equal(later.linked, false);
     assert.equal((await call('GET', `/v1/transcripts/${later.id}`, stranger.token)).status, 403);
     app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', '555555555555555555', ?)").run(stranger.user.id);
     assert.equal((await call('GET', `/v1/transcripts/${later.id}`, stranger.token)).status, 200);
+    // never opened since: the bot's next question makes it theirs, so it goes with the account
+    const unseen = (await call('POST', '/v1/bot/transcripts', key, { name: 'inne-nieotwarta', owner: '666666666666666666' })).body;
+    app.db.sql.prepare("INSERT INTO identities (provider, subject, uuid) VALUES ('discord', '666666666666666666', ?)").run(stranger.user.id);
+    await bot('GET', '?wait=0');
+    assert.equal((app.db.sql.prepare('SELECT owner FROM ticket_transcripts WHERE id = ?').get(unseen.id) as { owner: string }).owner, stranger.user.id);
+    // and a name from Discord written before the account was linked is cleared with it
+    const old = Number(app.db.sql.prepare("INSERT INTO bugs (author, title, body, status, created_at, updated_at) VALUES (?, 'x', 'x', 'open', 1, 1)").run(stranger.user.id).lastInsertRowid);
+    for (const [name, staff] of [['NazwaZDiscorda', 0], ['Pomocnik', 1]] as const) app.db.sql.prepare("INSERT INTO bug_comments (bug_id, author, body, created_at, name, staff) VALUES (?, '', 'x', 1, ?, ?)").run(old, name, staff);
+    assert.equal((await call('DELETE', `/v1/admin/users/${stranger.user.id}`, boss.token)).status, 200);
+    assert.deepEqual(app.db.sql.prepare('SELECT name FROM bug_comments WHERE bug_id = ? ORDER BY id').all(old).map((c) => c.name), ['', 'Pomocnik']);
+    assert.equal(app.db.sql.prepare('SELECT 1 FROM ticket_transcripts WHERE id = ?').get(unseen.id), undefined);
+    app.db.sql.prepare('DELETE FROM bugs WHERE id = ?').run(old);
     const page = await fetch(`${base}/rozmowa/${made.id}`);
     assert.match(await page.text(), /noindex[^]*transcript\.js/);
     // a report: the report itself, nothing copied

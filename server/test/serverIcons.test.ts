@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { decodePng, encodePng } from '../src/png.ts';
-import { createServerIcons, iconAddress, publicIp } from '../src/serverIcons.ts';
+import { createServerIcons, iconAddress, publicIp, status } from '../src/serverIcons.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-server-icons-'));
 let base = '';
@@ -88,6 +88,27 @@ describe('Minecraft server icons', () => {
     } finally {
       app.settings.set({ 'feature.serverIcons': null }, 'test');
     }
+  });
+
+  it('gives up on a server that sends a byte now and then', async () => {
+    const slow = net.createServer((s) => {
+      s.on('error', () => {});
+      const drip = setInterval(() => s.write(Buffer.from([0xff])), 20);
+      s.on('close', () => clearInterval(drip));
+    });
+    await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r));
+    const started = Date.now();
+    // (a length that never ends would be refused; this one is a big packet still on its way)
+    slow.removeAllListeners('connection');
+    slow.on('connection', (s) => {
+      s.on('error', () => {});
+      s.write(Buffer.from([0x80, 0x80, 0x08]));
+      const drip = setInterval(() => s.write(Buffer.from([0])), 20);
+      s.on('close', () => clearInterval(drip));
+    });
+    await assert.rejects(status('127.0.0.1', 'x', (slow.address() as AddressInfo).port, 200), /timeout/);
+    assert.ok(Date.now() - started < 2000);
+    await new Promise((r) => slow.close(r));
   });
 
   it('asks a server once while the first answer is on its way', async () => {

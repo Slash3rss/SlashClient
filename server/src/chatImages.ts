@@ -3,6 +3,7 @@ import { createReadStream, mkdirSync } from 'node:fs';
 import { rename, rm, stat, writeFile } from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import type { DatabaseSync } from 'node:sqlite';
 import { withDefaults } from './settings.ts';
 import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
@@ -453,7 +454,8 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
       'Cache-Control': 'private, max-age=86400',
       'X-Content-Type-Options': 'nosniff',
     });
-    createReadStream(fileOf(r.id)).on('error', () => res.destroy()).pipe(res);
+    // closes the file too when the player goes halfway (.pipe leaves it open)
+    pipeline(createReadStream(fileOf(r.id)), res, () => undefined);
     return true;
   }
 

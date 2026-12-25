@@ -94,8 +94,13 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
   const hasTicket = (bug: Bug) => !!bug.channel || !!sql.prepare("SELECT 1 FROM bug_outbox WHERE bug_id = ? AND kind = 'open'").get(bug.id);
   const discordIds = (uuid: string) => (uuid.startsWith(UNLINKED) ? [uuid.slice(UNLINKED.length)] : (sql.prepare("SELECT subject FROM identities WHERE provider = 'discord' AND uuid = ? ORDER BY rowid").all(uuid) as { subject: string }[]).map((r) => r.subject));
   /** Reports from Discord whose players have linked it since: from now on their own. */
-  const claim = () => sql.prepare(`UPDATE bugs SET author = (SELECT uuid FROM identities WHERE provider = 'discord' AND subject = substr(bugs.author, ${UNLINKED.length + 1}))
-    WHERE author LIKE '${UNLINKED}%' AND EXISTS (SELECT 1 FROM identities WHERE provider = 'discord' AND subject = substr(bugs.author, ${UNLINKED.length + 1}))`).run();
+  const claim = () => {
+    // the talks of closed tickets too, or a deleted account would leave them behind
+    for (const [table, column] of [['bugs', 'author'], ['ticket_transcripts', 'owner']]) {
+      const mine = `FROM identities WHERE provider = 'discord' AND subject = substr(${table}.${column}, ${UNLINKED.length + 1})`;
+      sql.prepare(`UPDATE ${table} SET ${column} = (SELECT uuid ${mine}) WHERE ${column} LIKE '${UNLINKED}%' AND EXISTS (SELECT 1 ${mine})`).run();
+    }
+  };
 
   /** What the bot has to know for one task; undefined when there is nothing left to do (a reply taken back meanwhile). */
   function describe(task: Task): object | undefined {

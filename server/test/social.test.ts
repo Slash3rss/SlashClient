@@ -126,6 +126,18 @@ describe('social server', () => {
     assert.equal((await call('POST', '/v1/me', ala.token, { avatarSource: mcId(1) })).body.error, 'bad_request');
   });
 
+  it('an unlinked Discord takes its picture along, and the last way to sign in stays', async () => {
+    const p = await login('OdpinaDiscorda');
+    app.db.link('discord', '777777777777777777', p.user.id);
+    app.db.sql.prepare("UPDATE users SET avatar = 'https://cdn.discordapp.com/avatars/777777777777777777/a.png' WHERE uuid = ?").run(p.user.id);
+    assert.equal((await call('DELETE', '/v1/me/providers/discord', p.token)).body.avatars.provider, '');
+    // two Discords and nothing else: both would go at once
+    app.db.link('discord', '777777777777777777', p.user.id);
+    app.db.link('discord', '888888888888888888', p.user.id);
+    app.db.sql.prepare("DELETE FROM identities WHERE uuid = ? AND provider = 'dev'").run(p.user.id);
+    assert.equal((await call('DELETE', '/v1/me/providers/discord', p.token)).body.error, 'last_provider');
+  });
+
   it('starts accounts with Minecraft, proven at Mojang, and links more Minecraft accounts', async () => {
     // not joined at Mojang: no account
     assert.equal((await minecraftLogin('Kasia', mcId(1), undefined, false)).body.error, 'not_verified');
@@ -343,6 +355,10 @@ describe('social server', () => {
     app.support.store.saveSubscription({ ...sub, status: 'canceled', updatedAt: 2 });
     const moved2 = (await call('POST', '/v1/me/move-login', mover2.token, { ticket: offer2.ticket })).body;
     assert.deepEqual(moved2.moved, { from: 'Wybrany_Nick', removed: true });
+    assert.equal((await microsoftLogin('wybrany')).body.user.handle, 'Przenosi2');
+    // the copy the admin can bring back still has its login (free again once Przenosi2 unlinks it)
+    const copy = JSON.parse((app.db.sql.prepare('SELECT data FROM deleted_accounts WHERE uuid = ?').get(sub.user) as { data: string }).data);
+    assert.deepEqual(copy.identities.map((i: any) => i.provider), ['microsoft']);
     assert.equal((await call('GET', '/v1/profiles/Wybrany_Nick', mover2.token)).status, 404);
     // older launchers (no askMove) are told it is someone else's, as before
     assert.equal((await microsoftLogin('wybrany', mover.token)).body.error, 'already_linked');

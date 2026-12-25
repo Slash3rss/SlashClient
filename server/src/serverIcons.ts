@@ -2,7 +2,7 @@
 // the website's /dolacz page and, through the launcher, the Discord status of a player on such a server
 // (partner servers have their pictures in the status rules). Read here with the game's status ping, enlarged
 // 4× without smoothing (Discord shows it big), and kept a while.
-import dns from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
 import net from 'node:net';
 import { decodePng, encodePng, pngSize, type Picture } from './png.ts';
 
@@ -44,6 +44,12 @@ export interface IconDeps {
   now?: () => number;
 }
 
+/**
+ * Its own lookups, with a time limit: `dns.lookup` waits in the few threads that every other outgoing connection
+ * of the server needs (sign-ins, payments), so some slow domains asked for here would stop them all.
+ */
+const dns = new Resolver({ timeout: 1500, tries: 1 });
+
 async function resolve(address: string): Promise<{ ip: string; host: string; port: number }> {
   let [host, portText] = address.split(':');
   let port = Number(portText) || 25565;
@@ -55,7 +61,7 @@ async function resolve(address: string): Promise<{ ip: string; host: string; por
     }
   }
   // the address it leads to is checked, and that one connected to (not looked up again)
-  const ip = net.isIP(host) ? host : (await dns.lookup(host)).address;
+  const ip = net.isIP(host) ? host : (await dns.resolve4(host).catch(() => dns.resolve6(host)))[0];
   if (!publicIp(ip)) throw new Error('not public');
   return { ip, host, port };
 }
@@ -86,16 +92,18 @@ function readVarint(buf: Buffer, at: number): [number, number] | undefined {
 }
 
 /** The game's status ping (handshake "just asking", then the status request): its JSON. */
-function status(ip: string, host: string, port: number, timeoutMs: number): Promise<unknown> {
+export function status(ip: string, host: string, port: number, timeoutMs: number): Promise<unknown> {
   return new Promise((done, fail) => {
     const socket = net.connect({ host: ip, port });
     let buf = Buffer.alloc(0);
     const stop = (err?: Error, value?: unknown) => {
+      clearTimeout(timer);
       socket.destroy();
       if (err) fail(err);
       else done(value);
     };
-    socket.setTimeout(timeoutMs, () => stop(new Error('timeout')));
+    // the whole exchange, not only silence: a server sending a byte a second would hold it for good
+    const timer = setTimeout(() => stop(new Error('timeout')), timeoutMs);
     socket.on('error', (err) => stop(err));
     socket.on('connect', () => {
       const p = Buffer.alloc(2);

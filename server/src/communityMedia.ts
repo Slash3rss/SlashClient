@@ -3,6 +3,7 @@ import { createReadStream, mkdirSync, rmSync } from 'node:fs';
 import { readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import type { DatabaseSync } from 'node:sqlite';
 import { withDefaults } from './settings.ts';
 import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
@@ -718,7 +719,8 @@ export function createCommunityMedia(ctx: MediaContext) {
         'Content-Type': 'image/jpeg', 'Content-Length': size, 'Cache-Control': 'private, max-age=86400',
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", 'Content-Disposition': 'inline',
       });
-      createReadStream(fileOf(r.id)).on('error', () => res.destroy()).pipe(res);
+      // closes the file too when the player goes halfway (.pipe leaves it open)
+      pipeline(createReadStream(fileOf(r.id)), res, () => undefined);
       return true;
     } catch (err) {
       const e = err as { status?: number; code?: string };

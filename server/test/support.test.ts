@@ -650,6 +650,9 @@ describe('admin tools, profile and limits', () => {
     assert.equal((await call('POST', '/v1/admin/support/tiers', admin.token, { id: 'mini', level: 1, name: 'Mini', color: '#00ff00', oneTimePln: 150 })).body.error, 'bad_price');
     const ok = await call('POST', '/v1/admin/support/tiers', admin.token, { id: 'mini', level: 1, name: 'Mini', color: '#00FF00', oneTimePln: 500, days: 7 });
     assert.equal(ok.status, 200);
+    // "new" with an id someone took does not change that tier
+    assert.equal((await call('POST', '/v1/admin/support/tiers', admin.token, { id: 'mini', level: 2, name: 'Inny', color: '#000000', create: true })).body.error, 'tier_exists');
+    assert.equal((await call('GET', '/v1/admin/support', admin.token)).body.tiers.find((t: any) => t.id === 'mini').name, 'Mini');
     assert.equal((await call('DELETE', '/v1/admin/support/tiers/mini', admin.token)).status, 200);
     assert.equal((await call('DELETE', '/v1/admin/support/tiers/supporter', admin.token)).body.error, 'tier_in_use');
     // a price change reaches the next checkout

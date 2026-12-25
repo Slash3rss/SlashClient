@@ -144,8 +144,12 @@ export function achievementsAdminRoutes(deps: Deps): [string, RegExp, Handler][]
     };
   }
 
-  /** After a change that may make an achievement reachable: everyone is looked at once (unlocks pay as usual). */
-  const recheck = (a: Achievement) => (a.enabled !== false && a.group !== 'manual' ? achievements.checkAll() : 0);
+  /** After a change that may put an achievement in reach (not of its name or pay): everyone is looked at once for it (unlocks pay as usual). */
+  const recheck = (a: Achievement, was?: Achievement) => {
+    if (a.enabled === false || a.group === 'manual') return 0;
+    if (was && was.enabled !== false && was.goal === a.goal && was.group === a.group && was.server === a.server) return 0;
+    return achievements.checkAll(Date.now(), a.id);
+  };
 
   /** A player by account id, @handle or Minecraft nick. */
   function player(q: string): { uuid: string; handle: string } | undefined {
@@ -178,7 +182,7 @@ export function achievementsAdminRoutes(deps: Deps): [string, RegExp, Handler][]
       const a = validate(input, blank, failCode);
       registry.saveCustom(a, me);
       db.log(me, 'ach_create', id, a.name);
-      const unlocked = recheck(a);
+      const unlocked = await recheck(a);
       return { ...state(), unlocked };
     }],
     // a change: a built-in one keeps its changes apart (an override), a panel-made one is saved whole
@@ -196,16 +200,17 @@ export function achievementsAdminRoutes(deps: Deps): [string, RegExp, Handler][]
         (next.reward ?? '') !== (now.reward ?? '') ? `nagroda ${now.reward || '—'}→${next.reward || '—'}` : '',
         (next.enabled !== false) !== (now.enabled !== false) ? (next.enabled !== false ? 'włączone' : 'wyłączone') : '',
       ].filter(Boolean).join(', ') || next.name);
-      const unlocked = recheck(next);
+      const unlocked = await recheck(next, now);
       return { ...state(), unlocked };
     }],
     // a built-in one back to how the code has it
-    ['POST', /^\/v1\/admin\/achievements\/([a-z0-9_]{1,40})\/reset$/, (req, [id]) => {
+    ['POST', /^\/v1\/admin\/achievements\/([a-z0-9_]{1,40})\/reset$/, async (req, [id]) => {
       const me = deps.admin(req);
       const def = builtIn(id) ?? fail(404, 'not_found');
+      const now = or404(id);
       registry.setOverride(id, undefined, me);
       db.log(me, 'ach_reset', id, def.name);
-      const unlocked = recheck(def);
+      const unlocked = await recheck(def, now);
       return { ...state(), unlocked };
     }],
     // only a panel-made one nobody has (one players have is switched off instead)
