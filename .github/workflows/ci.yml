@@ -25,7 +25,10 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 25
+          # NeoForge for 1.20.4 needs Java 21 to prepare the game; the last one listed is the one that runs Gradle
+          java-version: |
+            21
+            25
           # the game files of every version from Mojang, kept between runs (macOS runners often drop those downloads)
           cache: gradle
       - name: Mod SlashClient (Fabric, every game version)
