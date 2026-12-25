@@ -298,6 +298,7 @@ describe('notifications', () => {
     const t = await call('POST', '/v1/push/test', y.token);
     assert.equal(t.body.sent, 1);
     const [test] = await received(q);
+    assert.equal(test.payload.url, '/app/#/me'); // where the switches for notifications are
     assert.equal(test.payload.body, 'Powiadomienia działają.');
   });
 

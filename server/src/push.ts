@@ -376,7 +376,7 @@ export function createPush(ctx: PushContext) {
       const subs = store.of(me).filter((s) => s.vapid === k.publicKey);
       if (!subs.length) fail(404, 'no_devices');
       const sent = await deliver(me, {
-        kind: 'dm', key: 'test', url: '/app/#/settings',
+        kind: 'dm', key: 'test', url: '/app/#/me',
         pl: { title: 'SlashClient', body: 'Powiadomienia działają.' }, en: { title: 'SlashClient', body: 'Notifications work.' },
       });
       return { sent };

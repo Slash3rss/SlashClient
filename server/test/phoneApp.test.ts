@@ -108,6 +108,10 @@ describe('the phone app', () => {
         assert.match(html, /<link rel="manifest" href="\/app\/manifest\.webmanifest">/);
         assert.match(page.headers.get('content-security-policy') ?? '', /script-src 'self'/);
       }
+      // always under /app/: at /app the page is out of its service worker's reach and notifications never turn on
+      const bare = await fetch(`${base}/app?z=1`, { redirect: 'manual' });
+      assert.equal(bare.status, 302);
+      assert.equal(bare.headers.get('location'), '/app/?z=1');
       const manifest = await fetch(`${base}/app/manifest.webmanifest`);
       assert.equal(manifest.headers.get('content-type'), 'application/manifest+json');
       const m = await manifest.json();

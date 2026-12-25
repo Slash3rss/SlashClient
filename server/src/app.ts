@@ -2793,6 +2793,11 @@ export function createApp(cfg: Config) {
       }
       return;
     }
+    // the phone app is at /app/: its service worker does not reach /app, so notifications would never turn on there
+    if (cfg.webDir && req.method === 'GET' && url.pathname === '/app') {
+      res.writeHead(302, { Location: `/app/${url.search}`, 'Cache-Control': 'no-store' }).end();
+      return;
+    }
     // everything that is not the API is the website
     if (cfg.webDir && req.method === 'GET' && !url.pathname.startsWith('/v1/') && await serveWeb(cfg.webDir, url.pathname, res, req.headers['if-modified-since'], url.searchParams.get('v') ?? undefined)) return;
     // a browser asking for a page that is not there gets the site's own page, the API its JSON
