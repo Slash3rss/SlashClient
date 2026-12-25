@@ -39,10 +39,12 @@ Mod (`hud/`, potrzebny JDK 25, np. `JAVA_HOME="/c/Program Files/Eclipse Adoptium
 - wszystkie wersje: `./build-all.sh`
 - NeoForge (wersje z `neoforge_version` w `hud/versions`; 26.4 na becie NeoForge): `./gradlew jar -Pmc=26.3 -Ploader=neoforge`,
   testy `./gametest.sh 26.3 2 -Ploader=neoforge` (od 1.21.4 w górę, starsze nie mają biblioteki testów ani na Fabric);
-  zamienniki Fabric API są w `hud/src/neoforge`, a to, czego potrzebują same testy, w `hud/src/neoforgeTest`
+  zamienniki Fabric API są w `hud/src/neoforge` (te same dla NeoForge i Forge w `hud/src/forges`, pisane w pakiecie Forge),
+  a to, czego potrzebują same testy, w `hud/src/neoforgeTest`
 - Forge (`forge_version` w `versions/*.properties`): `./gradlew forgeJar -Pmc=1.20.1 -Ploader=forge`; zamienniki Fabric API
-  są w `hud/src/forge`, mała biblioteka testów w `hud/src/forge/gametest` (`forgeGametestJar` to drugi mod: wkładasz oba
-  jary do `mods` zwykłej instalacji Forge i gra sama puszcza testy). Jar pasuje tylko do jednej wersji gry, nie do `targets`
+  są w `hud/src/forge` i `hud/src/forges`, mała biblioteka testów w `hud/src/forge/gametest` (`forgeGametestJar` to drugi mod:
+  wkładasz oba jary do `mods` zwykłej instalacji Forge i gra sama puszcza testy; główny jar buduj wtedy z `-PtestHooks`, bo
+  zwykły nie ma klas `*TestHooks`). Jar pasuje tylko do jednej wersji gry, nie do `targets`
 - nie uruchamiaj pełnych testów sekwencyjnie (kwadrans), używaj `gametest.sh` albo `-Ptests`
 - `FriendsChat` i `GameChatEdits` bywają niestabilne – przy pojedynczej porażce powtórz je osobno
 

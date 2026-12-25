@@ -176,27 +176,30 @@ if (!fabric) {
 		'\\bLivingEntityFeatureRendererRegistrationCallback\\b': 'LivingEntityRenderLayerRegistrationCallback']
 	// Fabric's HUD layers of 1.21.2 to 1.21.5 (compat) have a stand-in of their own on Forge
 	if (forge && compareVersions(mc, '1.21.2') >= 0) loaderRegexes.main += ['\\bslashclient\\.hud\\.compat\\.(?=HudElementRegistry|VanillaHudElements)': 'slashclient.hud.forge.']
+	if (neoforge) loaderRegexes.main += ['\\bslashclient\\.hud\\.forge\\b': 'slashclient.hud.neoforge']
 	loaderRegexes.gametest = ['\\bnet\\.fabricmc\\.fabric\\.api\\.client\\.screen\\.v1\\.(?=[A-Z])': ours]
 }
 def generated = layout.buildDirectory.dir('preprocessed').get().asFile
 
 // done while configuring, so Loom and the IDE see plain Java folders
-// (gametest.sh's games find them ready: -Pprepared; src/forge/gametest: Forge has no test library, the little of it the tests need is there)
-(project.hasProperty('prepared') ? [] : ['main', 'gametest', 'neoforge', 'neoforgeTest', 'forge', 'forge/gametest']).each { set ->
+// (gametest.sh's games find them ready: -Pprepared; src/forge/gametest: Forge has no test library, the little of it the tests need is there;
+// src/forges: the stand-ins both Forges have the same, written in Forge's package, which NeoForge's build renames to its own)
+(project.hasProperty('prepared') ? [] : ['main', 'gametest', 'neoforge', 'neoforgeTest', 'forge', 'forge/gametest', 'forges']).each { set ->
 	def from = file("src/${set}/java")
 	def to = new File(generated, "${set}/java")
 	project.delete(to)
-	if (!from.exists() || !(set.tokenize('/')[0] in ['main', 'gametest', loader, "${loader}Test".toString()])) return
+	if (!from.exists() || !(set.tokenize('/')[0] in ['main', 'gametest', loader, "${loader}Test".toString(), fabric ? '' : 'forges'])) return
 	from.eachFileRecurse(groovy.io.FileType.FILES) { f ->
 		def rel = from.toPath().relativize(f.toPath()).toString()
 		// a stand-in whose name in Fabric API was another one before is that one there (KeyMappingHelper, KeyBindingHelper)
-		if (set == 'neoforge') renames.each { a, b -> if (f.name == "${a}.java") rel = rel.replace("${a}.java", "${b}.java") }
+		if (neoforge && set in ['neoforge', 'forges']) renames.each { a, b -> if (f.name == "${a}.java") rel = rel.replace("${a}.java", "${b}.java") }
+		if (set == 'forges') rel = rel.replaceFirst(/\bforge\b/, loader)
 		def target = new File(to, rel)
 		target.parentFile.mkdirs()
-		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, loader, renames, replaces, regexes + (loaderRegexes[set == loader ? 'main' : set] ?: [:]), "src/${set}/java/${rel}") : f.text
+		target.text = f.name.endsWith('.java') ? preprocess(f.text, mc, loader, renames, replaces, regexes + (loaderRegexes[set in [loader, 'forges'] ? 'main' : set] ?: [:]), "src/${set}/java/${rel}") : f.text
 	}
 }
-sourceSets.main.java.srcDirs = fabric ? [new File(generated, 'main/java')] : [new File(generated, 'main/java'), new File(generated, "${loader}/java")]
+sourceSets.main.java.srcDirs = (fabric ? ['main'] : ['main', loader, 'forges']).collect { new File(generated, "${it}/java") }
 if (!fabric) sourceSets.main.resources.srcDir "src/${loader}/resources"
 
 processResources {
@@ -217,6 +220,11 @@ processResources {
 	// the licences travel with the mod: SlashClient's own and those of the parts it ships
 	from(['../LICENSE.md', '../THIRD-PARTY.md']) { into 'META-INF/licenses' }
 	from('../LICENSES') { into 'META-INF/licenses/LICENSES' }
+}
+
+// the tests' ways into the mod are not for players (Forge's tests run beside the jar and need them: -PtestHooks)
+tasks.named('jar') {
+	if (!project.hasProperty('testHooks')) exclude '**/*TestHooks*.class', 'dev/slash3rss/slashclient/hud/testing/**'
 }
 
 tasks.withType(JavaCompile).configureEach {
