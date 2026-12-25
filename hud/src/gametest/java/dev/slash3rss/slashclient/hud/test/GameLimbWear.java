@@ -58,6 +58,14 @@ public class GameLimbWear implements FabricClientGameTest {
 			context.runOnClient(mc -> { TestHooks.wear("shoes", "rocketboots"); TestHooks.wear("hands", null); TestHooks.cosmeticsSelf(null, true); });
 			context.waitTicks(20);
 			side(context, "limbs-rocketboots-flames", 120);
+			// paused (our own menu, not the game's) no flames pile up, to burst out all at once when the game goes on
+			int before = particles(context);
+			context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashPauseScreen::new);
+			context.waitTicks(100);
+			context.setScreen(() -> null);
+			context.waitTicks(2);
+			int after = particles(context);
+			if (after > before + 40) throw new AssertionError("The rocket boots' flames piled up in the pause: " + before + " -> " + after);
 			// real boots hide the shoes; the hands' items stay
 			context.runOnClient(mc -> { TestHooks.wear("shoes", "sneakers_red"); TestHooks.wear("hands", "mittens"); });
 			world.getServer().runCommand("item replace entity @a armor.feet with iron_boots");
@@ -105,6 +113,12 @@ public class GameLimbWear implements FabricClientGameTest {
 			context.runOnClient(mc -> { TestHooks.wear("shoes", null); TestHooks.wear("hands", null); });
 			context.runOnClient(mc -> TestHooks.endOnVanillaMenu());
 		}
+	}
+
+	/** How many particles there are now; newer versions count each kind too ("SQ 19 T 19", all of them last). */
+	private static int particles(ClientGameTestContext context) {
+		String count = context.computeOnClient(mc -> mc.particleEngine.countParticles());
+		return Integer.parseInt(count.substring(count.lastIndexOf(' ') + 1));
 	}
 
 	/** A view from the side: freelook held, the camera turned round the player by `degrees` (the player stays as it was). */

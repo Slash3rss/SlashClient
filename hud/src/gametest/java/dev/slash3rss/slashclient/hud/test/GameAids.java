@@ -91,9 +91,9 @@ public class GameAids implements FabricClientGameTest {
 			context.waitTicks(60);
 			var blocks = context.computeOnClient(mc -> TestHooks.blockWindows(true));
 			context.waitFor(mc -> blocks.isDone(), 1200);
-			// other players' cosmetics switched off: theirs gone, ours still on
+			// other players' cosmetics switched off: theirs gone, ours still on (also under the id a server without premium accounts gives us)
 			String theirsOn = context.computeOnClient(mc -> TestHooks.othersCosmetics(true)), theirsOff = context.computeOnClient(mc -> TestHooks.othersCosmetics(false));
-			if (!theirsOn.equals("aurora | aurora") || !theirsOff.equals("null | aurora")) throw new AssertionError("Other players' cosmetics: " + theirsOn + " / " + theirsOff);
+			if (!theirsOn.equals("aurora | aurora | aurora") || !theirsOff.equals("null | aurora | aurora")) throw new AssertionError("Other players' cosmetics: " + theirsOn + " / " + theirsOff);
 			// the launcher's saving mode for slower computers: other players' cosmetics and the season gone, ours still on
 			boolean seasonSaving = context.computeOnClient(mc -> TestHooks.lowSpec("pi"));
 			String saving = context.computeOnClient(mc -> TestHooks.othersCosmetics(true));
@@ -101,7 +101,7 @@ public class GameAids implements FabricClientGameTest {
 			String savingModules = context.computeOnClient(mc -> TestHooks.defaultModulesOn());
 			if (!savingModules.equals("actionbar,bossbar,chat,scoreboard,tablist,titles,toasts")) throw new AssertionError("The saving mode's modules: " + savingModules);
 			context.runOnClient(mc -> TestHooks.lowSpec(null));
-			if (seasonSaving || !saving.equals("null | aurora")) throw new AssertionError("The saving mode: season " + seasonSaving + ", cosmetics " + saving);
+			if (seasonSaving || !saving.equals("null | aurora | aurora")) throw new AssertionError("The saving mode: season " + seasonSaving + ", cosmetics " + saving);
 			// switched at once: the game's resources are not reloaded
 			context.waitTicks(2);
 			if (context.computeOnClient(mc -> TestHooks.reloading())) throw new AssertionError("The block windows' switch reloaded the resources");

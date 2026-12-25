@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import dev.slash3rss.slashclient.hud.players.Badges;
-import dev.slash3rss.slashclient.hud.Compat;
 
 /**
  * Trails and auras: the game's own particles, made on our side only (others with SlashClient
@@ -28,7 +27,7 @@ public final class CosmeticEffects {
 	private static int tick;
 
 	public static void tick(Minecraft mc) {
-		if (mc.level == null || mc.player == null || !Badges.enabled() || Compat.screen(mc) instanceof net.minecraft.client.gui.screens.PauseScreen) {
+		if (mc.level == null || mc.player == null || !Badges.enabled() || mc.isPaused()) {
 			lastPos.clear();
 			return;
 		}

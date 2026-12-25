@@ -184,7 +184,10 @@ public final class Cosmetics {
 	/** Another player's cosmetics, switched off ("Kosmetyki innych graczy"): none of theirs shows; ours always do. */
 	static boolean hidden(UUID id) {
 		if (SlashHud.config == null || id == null || SlashHud.config.cosmeticsOthers && !SlashHud.saver()) return false;
-		var user = Minecraft.getInstance().getUser();
+		var mc = Minecraft.getInstance();
+		// a server that does not check premium accounts gives our player an id of its own
+		if (mc.player != null && id.equals(mc.player.getUUID())) return false;
+		var user = mc.getUser();
 		return user == null || !id.equals(user.getProfileId());
 	}
 

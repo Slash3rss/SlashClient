@@ -19,7 +19,6 @@ import net.minecraft.world.entity.player.Player;
 import java.util.HashMap;
 import java.util.Map;
 import dev.slash3rss.slashclient.hud.players.Badges;
-import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.players.OwnArmor;
 
 /**
@@ -77,7 +76,7 @@ public final class LimbWear {
 
 	/** The rocket boots' flames, for every player near enough who wears them (not under real boots). */
 	public static void tick(Minecraft mc) {
-		if (mc.level == null || mc.player == null || !Badges.enabled() || Compat.screen(mc) instanceof net.minecraft.client.gui.screens.PauseScreen) return;
+		if (mc.level == null || mc.player == null || !Badges.enabled() || mc.isPaused()) return;
 		tick++;
 		for (Player p : mc.level.players()) {
 			if (p.isInvisible() || p.isSpectator() || p.distanceToSqr(mc.player) > RANGE_SQ) continue;

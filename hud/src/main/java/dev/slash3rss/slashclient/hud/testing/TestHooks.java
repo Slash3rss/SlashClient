@@ -1906,14 +1906,21 @@ public final class TestHooks {
 	public static String othersCosmetics(boolean on) {
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		java.util.UUID other = java.util.UUID.fromString("00000000-0000-4000-8000-000000000042"), own = mc.getUser().getProfileId();
+		// a server that does not check premium accounts gives our player an id of its own
+		java.util.UUID there = java.util.UUID.fromString("00000000-0000-4000-8000-000000000043"), before = mc.player.getUUID();
+		mc.player.setUUID(there);
 		dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.setCape(other, "aurora");
 		dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.setCape(own, "aurora");
+		dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.setCape(there, "aurora");
 		boolean was = SlashHud.config.cosmeticsOthers;
 		SlashHud.config.cosmeticsOthers = on;
-		String out = dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.worn(other, "cape") + " | " + dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.worn(own, "cape");
+		String out = dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.worn(other, "cape") + " | " + dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.worn(own, "cape")
+			+ " | " + dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.worn(there, "cape");
 		SlashHud.config.cosmeticsOthers = was;
 		dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.setCape(other, null);
 		dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.setCape(own, null);
+		dev.slash3rss.slashclient.hud.cosmetics.Cosmetics.setCape(there, null);
+		mc.player.setUUID(before);
 		return out;
 	}
 
