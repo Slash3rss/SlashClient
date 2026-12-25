@@ -2,10 +2,11 @@
 # Builds SlashClient HUD for every game version in versions/ and collects the jars the
 # launcher ships in build/bundle: slashclient-hud-<game version>.jar for Fabric, and with the loader's name
 # before the version for NeoForge and Forge, where versions/<mc>.properties names the loader's version.
+# MC=26.3 ./build-all.sh builds only that game version.
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build/bundle
-for f in versions/*.properties; do
+for f in versions/${MC:-*}.properties; do
   mc=$(basename "$f" .properties)
   echo "== SlashClient mod for Minecraft $mc"
   ./gradlew build bundle -Pmc="$mc" --no-daemon "$@"

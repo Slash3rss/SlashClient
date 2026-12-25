@@ -1,0 +1,61 @@
+name: Mod
+
+# The SlashClient mod for every game version and loader, each version on its own machine: used by ci.yml and release.yml.
+# The jars are left as artifacts named mod-<game version>; the same code of the mod is built only once.
+# (its licence files come from outside hud/, so they count as its code too)
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Wersje gry
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+      code: ${{ steps.list.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: |
+          echo "list=$(basename -s .properties hud/versions/*.properties | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+          echo "code=$(git rev-parse HEAD:hud)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Mod na ${{ matrix.mc }}
+    needs: versions
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ${{ fromJson(needs.versions.outputs.list) }}
+    runs-on: ubuntu-latest
+    env:
+      MC: ${{ matrix.mc }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: made
+        uses: actions/cache@v6
+        with:
+          path: hud/build/bundle
+          key: mod-${{ matrix.mc }}-${{ needs.versions.outputs.code }}-${{ hashFiles('.github/workflows/hud.yml', 'LICENSE.md', 'THIRD-PARTY.md', 'LICENSES/**') }}
+      - if: steps.made.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          # NeoForge needs the Java of each game version to prepare it (17, 21 or 25); the last one listed runs Gradle
+          java-version: |
+            17
+            21
+            25
+      - if: steps.made.outputs.cache-hit != 'true'
+        working-directory: hud
+        # once more when a download breaks off; what came through the first time stays
+        run: ./build-all.sh || { sleep 60; ./build-all.sh; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mod-${{ matrix.mc }}
+          path: hud/build/bundle/*.jar
+          if-no-files-found: error
+          retention-days: 7

@@ -13,10 +13,16 @@ permissions:
   contents: write
 
 jobs:
+  # first, so a mod that does not build leaves no empty release
+  mod:
+    name: Mod
+    uses: ./.github/workflows/hud.yml
+
   # One release first, so the three installer jobs below all upload to it
   # (left to themselves they raced and each made its own release with the same tag).
   release:
     name: Wydanie na GitHubie
+    needs: mod
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -58,18 +64,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          # NeoForge needs the Java of each game version to prepare it (17, 21 or 25); the last one listed runs Gradle
-          java-version: |
-            17
-            21
-            25
       - name: Mod SlashClient (every game version and loader)
-        working-directory: hud
-        shell: bash
-        run: ./build-all.sh
+        uses: actions/download-artifact@v8
+        with:
+          pattern: mod-*
+          merge-multiple: true
+          path: hud/build/bundle
       - run: npm ci
       # Electron downloads itself on first use; two tests doing it at once break each other's files
       - run: npx install-electron --no
