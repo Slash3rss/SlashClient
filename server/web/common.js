@@ -377,6 +377,41 @@ export function hasUnsaved() {
   for (const e of editors) if (!e.node.isConnected) editors.delete(e);
   return [...editors].some((e) => e.dirty());
 }
+const typedIn = (node) => JSON.stringify([...node.querySelectorAll('input, textarea, select')].map((f) => (f.type === 'checkbox' ? f.checked : f.value)));
+/** What the fields of each card marked `data-keep` held when it was drawn (see `redraw`). */
+const drawnWith = new WeakMap();
+/**
+ * Draws a page of the admin panel again, after saving one of its cards. A card (or form) marked `data-keep`, with a
+ * name of its own on the page, that has something typed and not saved stays as it is: saving one does not throw
+ * away what is typed in another. `saved` is the name of the one just saved, which shows what the server has now.
+ */
+export function redraw(box, saved, ...children) {
+  const keep = '[data-keep]';
+  const kept = new Map([...box.querySelectorAll(keep)].filter((n) => n.dataset.keep !== saved && typedIn(n) !== drawnWith.get(n)).map((n) => [n.dataset.keep, n]));
+  const focused = document.activeElement;
+  box.replaceChildren(...children);
+  for (const node of box.querySelectorAll(keep)) {
+    const old = kept.get(node.dataset.keep);
+    if (!old) drawnWith.set(node, typedIn(node));
+    else if (old !== node) node.replaceWith(old);
+  }
+  // moved in the page, the field being typed in loses the cursor
+  if (focused !== document.activeElement && box.contains(focused)) focused.focus({ preventScroll: true });
+}
+/**
+ * A tab of the admin panel with views inside (a list, one clan) shows them all in its one `#main`. This loads the
+ * view `name`: undefined when it failed, or when another view or tab was opened before the answer came.
+ */
+export async function openView(main, name, load) {
+  const before = main.view;
+  const mine = main.view = { name };
+  const res = await load();
+  if (main.view !== mine) return undefined;
+  if (!res) main.view = before;
+  return main.isConnected ? res : undefined;
+}
+/** Whether `main` still shows that view: a late answer to a save must not bring back one that was left. */
+export const inView = (main, name) => main.isConnected && main.view?.name === name;
 /**
  * A table row that opens something when clicked anywhere on it, or with Enter from the keyboard;
  * buttons, links and fields inside it keep doing only their own thing.

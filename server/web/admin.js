@@ -1,6 +1,6 @@
 // The admin panel: numbers, accounts (ban, sign out, role, cape, delete), cosmetics and the log.
 import { USER_EXTRAS_ACTIONS } from './adminUserExtrasActions.js';
-import { $, PROVIDERS, partnerBanner, uploadPicture, SLOTS, ago, api, avatarEl, capeEl, confirmModal, cosmeticEl, el, errorText, fmtDate, guard, hasUnsaved, icon, promptModal, signInDev, signInWith, signOut, toast, token, partnerIconControls } from './common.js';
+import { $, PROVIDERS, partnerBanner, uploadPicture, SLOTS, ago, api, avatarEl, capeEl, confirmModal, cosmeticEl, el, errorText, fmtDate, guard, hasUnsaved, icon, promptModal, redraw, signInDev, signInWith, signOut, toast, token, partnerIconControls } from './common.js';
 
 // Each tab's code is fetched the first time the tab opens (or the pointer rests on its button), so the panel
 // shows up without parsing all of them first. The server versions these import() addresses like static imports.
@@ -183,10 +183,14 @@ async function start() {
 
 // ---------- layout ----------
 
+const askToDrop = () => confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true });
+// the same question before the whole panel is left for another page of the site: the logo, back and forward (router.js)
+addEventListener('slashclient-leaving', (e) => { if (hasUnsaved()) e.detail.answer = askToDrop(); });
+
 /** Another tab: an editor with unsaved changes (home page, documents) asks first, and on "no" the panel stays. */
 async function go(next) {
   if (next === tab) return;
-  if (hasUnsaved() && !await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true })) {
+  if (hasUnsaved() && !await askToDrop()) {
     history.replaceState(null, '', `#${tab}`);
     return;
   }
@@ -262,7 +266,7 @@ function dashboard() {
 
 // ---------- accounts ----------
 
-async function usersPage() {
+async function usersPage(main = $('#main')) {
   const search = el('input', { type: 'search', placeholder: 'Szukaj: nick, nazwa albo id…', value: users.q });
   let timer;
   search.addEventListener('input', () => {
@@ -270,14 +274,19 @@ async function usersPage() {
     timer = setTimeout(() => { users.q = search.value.trim(); users.offset = 0; loadUsers(); }, 250);
   });
   // the accounts deleted in the panel, restorable for a while (adminAccount.js), instead of the list
-  const deleted = el('button', { class: users.deleted ? 'active' : '', onclick: () => { users.deleted = !users.deleted; usersPage(); } },
+  const deleted = el('button', { class: users.deleted ? 'active' : '', onclick: () => { users.deleted = !users.deleted; usersPage(main); } },
     icon(users.deleted ? 'fa-solid fa-users' : 'fa-solid fa-trash-arrow-up'), users.deleted ? 'Wszystkie konta' : 'Usunięte konta');
   if (users.deleted) {
-    $('#main').replaceChildren(head('Usunięte konta', el('div', { class: 'grow' }), deleted),
-      M.account.deletedAccounts((id) => { users.deleted = false; usersPage(); openUser(id); }));
+    main.replaceChildren(head('Usunięte konta', el('div', { class: 'grow' }), deleted),
+      M.account.deletedAccounts((id) => {
+        if (!main.isConnected) return;
+        users.deleted = false;
+        usersPage(main);
+        openUser(id);
+      }));
     return;
   }
-  $('#main').replaceChildren(head('Konta', el('div', { class: 'grow' }), search, deleted), el('div', { class: 'glass card', id: 'users-box' }, el('p', { class: 'muted', textContent: 'Ładowanie…' })));
+  main.replaceChildren(head('Konta', el('div', { class: 'grow' }), search, deleted), el('div', { class: 'glass card', id: 'users-box' }, el('p', { class: 'muted', textContent: 'Ładowanie…' })));
   search.focus();
   loadUsers();
 }
@@ -319,7 +328,12 @@ const badges = (u) => el('div', { class: 'row' },
   ...M.ranks.rankChips(u.ranks),
   !u.banned && !(u.role === 'admin' || u.configAdmin) ? el('span', { class: 'chip green', textContent: 'Aktywny' }) : '');
 
+/** The player whose window is open or being opened, and a number that says which opening (or closing) was the last. */
+let drawerOf;
+let drawerSeq = 0;
 function closeDrawer() {
+  drawerOf = undefined;
+  drawerSeq++;
   document.querySelector('.drawer')?.remove();
   document.querySelector('.shade')?.remove();
   removeEventListener('keydown', escCloses);
@@ -329,16 +343,30 @@ function escCloses(e) {
   if (e.key === 'Escape' && !document.querySelector('.modal-back')) closeDrawer();
 }
 
+// nor may an answer open the window on the page the panel was left for
+addEventListener('slashclient-leave', closeDrawer);
+
 async function openUser(id) {
+  const before = drawerOf;
+  const mine = ++drawerSeq;
+  drawerOf = id;
   const [u] = await Promise.all([guard(() => api('GET', `/v1/admin/users/${id}`)), capesReady()]);
-  if (!u) return;
+  // another player opened or the window closed meanwhile: this answer came too late
+  if (mine !== drawerSeq) return;
+  if (!u) {
+    drawerOf = before;
+    return;
+  }
   closeDrawer();
+  drawerOf = id;
+  // after a change: the window again, unless it was closed or shows somebody else by now
+  const again = () => { if (drawerOf === id) openUser(id); };
   const update = async (body, done) => {
     const r = await guard(() => api('POST', `/v1/admin/users/${id}`, body));
     if (!r) return;
     toast(done);
     loadUsers();
-    openUser(id);
+    again();
   };
   const capeSel = el('select', {}, el('option', { value: '', textContent: 'Bez peleryny' }), ...Object.entries(capeNames).map(([cid, name]) => el('option', { value: cid, textContent: name, selected: u.cape === cid })));
   capeSel.addEventListener('change', () => update({ cape: capeSel.value }, 'Peleryna zmieniona.'));
@@ -362,28 +390,28 @@ async function openUser(id) {
     // several ranks, each until a day or for good (adminRanks.js)
     M.ranks.userRanksSection(id, loadUsers),
     // the account's details, looks, sign-ins, devices and own log (adminAccount.js)
-    M.account.accountSections(u, { me, actions: ACTIONS, changed: () => { loadUsers(); openUser(id); }, relist: loadUsers }),
+    M.account.accountSections(u, { me, actions: ACTIONS, changed: () => { loadUsers(); again(); }, relist: loadUsers }),
     // achievements, friends, memberships, invites, support and stored files (adminUserExtras.js)
     M.userExtras.userExtrasSections(u, { go: (t) => void go(t), open: openUser }),
     el('div', { class: 'actions' },
       // a ban with a reason the player sees and an optional end
-      el('button', { disabled: self || (!u.banned && u.configAdmin), onclick: () => M.account.banFlow(u, () => { loadUsers(); openUser(id); }), class: u.banned ? '' : 'danger' },
+      el('button', { disabled: self || (!u.banned && u.configAdmin), onclick: () => M.account.banFlow(u, () => { loadUsers(); again(); }), class: u.banned ? '' : 'danger' },
         icon(u.banned ? 'fa-solid fa-unlock' : 'fa-solid fa-ban'), u.banned ? 'Odblokuj' : 'Zablokuj'),
       el('a', { class: 'btn', href: `/u/${encodeURIComponent(u.handle)}`, target: '_blank', rel: 'noopener' }, icon('fa-solid fa-id-card'), 'Profil publiczny'),
-      profileHideButton(u),
-      el('button', { onclick: async () => { if (await guard(() => api('POST', `/v1/admin/users/${id}/logout`))) { toast('Wylogowano ze wszystkich urządzeń.'); openUser(id); } } },
+      profileHideButton(u, again),
+      el('button', { onclick: async () => { if (await guard(() => api('POST', `/v1/admin/users/${id}/logout`))) { toast('Wylogowano ze wszystkich urządzeń.'); again(); } } },
         icon('fa-solid fa-right-from-bracket'), 'Wyloguj wszędzie'),
       el('button', { disabled: self || u.configAdmin, title: u.configAdmin ? 'Admin z konfiguracji serwera (ADMIN_HANDLES)' : '', onclick: () => update({ role: u.role === 'admin' ? '' : 'admin' }, u.role === 'admin' ? 'Odebrano uprawnienia admina.' : 'Nadano uprawnienia admina.') },
         icon('fa-solid fa-shield-halved'), u.role === 'admin' || u.configAdmin ? 'Odbierz admina' : 'Nadaj admina'),
       // with a copy kept for a while, restorable in "Usunięte konta" (adminAccount.js)
-      el('button', { class: 'danger', disabled: self || u.configAdmin, onclick: () => M.account.deleteAccount(u, () => { closeDrawer(); loadUsers(); }) },
+      el('button', { class: 'danger', disabled: self || u.configAdmin, onclick: () => M.account.deleteAccount(u, () => { if (drawerOf === id) closeDrawer(); loadUsers(); }) },
         icon('fa-solid fa-trash-can'), 'Usuń konto')));
   document.body.append(el('div', { class: 'shade user-modal-shade', onclick: closeDrawer }), drawer);
   addEventListener('keydown', escCloses);
 }
 
 /** Hiding a public profile (moderation): it is then "not found" for everyone but its owner and admins. */
-function profileHideButton(u) {
+function profileHideButton(u, again) {
   const b = el('button', { disabled: true }, icon('fa-solid fa-eye-slash'), 'Ukryj profil');
   const path = `/v1/profiles/${encodeURIComponent(u.handle)}`;
   api('GET', path).then(({ profile }) => {
@@ -397,7 +425,7 @@ function profileHideButton(u) {
       if (reason === null) return;
       if (await guard(() => api('POST', `/v1/admin/profiles/${encodeURIComponent(u.handle)}`, { hidden: !hidden, reason }))) {
         toast(hidden ? 'Profil znowu widoczny.' : 'Profil ukryty.');
-        openUser(u.id);
+        again();
       }
     };
   }).catch(() => {});
@@ -520,28 +548,29 @@ function pictureButton(label, path, done) {
   return el('label', { class: 'btn' }, icon('fa-solid fa-image'), label, input);
 }
 
-async function partnersPage() {
-  const main = $('#main');
+/** `saved`: the form just saved, see `redraw`. */
+async function partnersPage(main = $('#main'), saved) {
   const res = await guard(() => api('GET', '/v1/admin/partners'));
   if (!res) return;
+  const again = (form) => { if (main.isConnected) partnersPage(main, form); };
   const address = el('input', { type: 'text', placeholder: 'Adres, np. skyup.pl' });
   const name = el('input', { type: 'text', placeholder: 'Nazwa (opcjonalnie)', maxLength: 48 });
   const owner = el('input', { type: 'text', placeholder: '@właściciele, po przecinku (opcjonalnie)' });
-  const add = el('form', { class: 'glass card row partner-add', onsubmit: async (e) => {
+  const add = el('form', { class: 'glass card row partner-add', dataset: { keep: 'add' }, onsubmit: async (e) => {
     e.preventDefault();
-    if (await guard(() => api('POST', '/v1/admin/partners', { address: address.value, name: name.value, owners: owner.value }))) { toast('Dodano serwer partnerski.'); partnersPage(); }
+    if (await guard(() => api('POST', '/v1/admin/partners', { address: address.value, name: name.value, owners: owner.value }))) { toast('Dodano serwer partnerski.'); again('add'); }
   } }, address, name, owner, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-plus'), 'Dodaj'));
 
   const cards = res.partners.map((p) => {
     // several owners, each with an account (servers older than that answer only `owner`)
     const ownerInput = el('input', { type: 'text', value: (p.owners ?? (p.owner ? [p.owner] : [])).map((h) => `@${h}`).join(', '), placeholder: '@właściciel, @drugi' });
-    const save = el('form', { class: 'row', onsubmit: async (e) => {
+    const save = el('form', { class: 'row', dataset: { keep: `owners:${p.id}` }, onsubmit: async (e) => {
       e.preventDefault();
-      if (await guard(() => api('POST', `/v1/admin/partners/${p.id}`, { owners: ownerInput.value }))) { toast('Zapisano.'); partnersPage(); }
+      if (await guard(() => api('POST', `/v1/admin/partners/${p.id}`, { owners: ownerInput.value }))) { toast('Zapisano.'); again(`owners:${p.id}`); }
     } }, el('small', { class: 'muted', textContent: 'Właściciele (konta partnera, po przecinku) mogą sami zmieniać tło i ikonę na stronie Konto:' }), ownerInput, el('button', { type: 'submit', class: 'icon-btn', title: 'Zapisz' }, icon('fa-solid fa-check')));
     // pinned: always on top of the game's server list (it cannot be removed there); rotating: the
     // pinned ones with it take turns at the very top
-    const pinning = async (change, done) => { if (await guard(() => api('POST', `/v1/admin/partners/${p.id}`, change))) { toast(done); partnersPage(); } };
+    const pinning = async (change, done) => { if (await guard(() => api('POST', `/v1/admin/partners/${p.id}`, change))) { toast(done); again(); } };
     const pin = el('input', { type: 'checkbox', checked: !!p.pinned });
     pin.addEventListener('change', () => pinning({ pinned: pin.checked }, pin.checked ? 'Przypięty na górze listy serwerów.' : 'Już nie jest przypięty.'));
     const rot = el('input', { type: 'checkbox', checked: !!p.rotate, disabled: !p.pinned });
@@ -559,13 +588,13 @@ async function partnersPage() {
       ...aliases.map((a) => el('span', { class: 'chip', textContent: a })));
     const aliasInput = el('textarea', { rows: Math.min(8, Math.max(3, aliases.length + 1)), placeholder: 'np.\nskyup.eu\n51.38.10.20\nmc.skyup.net:25566', value: aliases.join('\n'), spellcheck: false });
     const aliasError = el('p', { class: 'partner-alias-error', role: 'alert', hidden: true });
-    const aliasForm = el('form', { class: 'partner-aliases', onsubmit: async (e) => {
+    const aliasForm = el('form', { class: 'partner-aliases', dataset: { keep: `aliases:${p.id}` }, onsubmit: async (e) => {
       e.preventDefault();
       aliasError.hidden = true;
       try {
         await api('PUT', `/v1/admin/partners/${p.id}/aliases`, { aliases: aliasInput.value.split('\n') });
         toast('Zapisano alternatywne adresy.');
-        partnersPage();
+        again(`aliases:${p.id}`);
       } catch (err) {
         aliasError.textContent = errorText(err);
         aliasError.hidden = false;
@@ -579,22 +608,23 @@ async function partnersPage() {
     return el('div', { class: 'glass card partner-card' },
       partnerBanner(p), addresses, toggles,
       el('div', { class: 'row' },
-        pictureButton(p.background ? 'Zmień tło' : 'Wgraj tło', `/v1/admin/partners/${p.id}/background`, partnersPage),
-        p.background ? el('button', { onclick: async () => { if (await guard(() => api('DELETE', `/v1/admin/partners/${p.id}/background`))) partnersPage(); } }, icon('fa-solid fa-eraser'), 'Usuń tło') : '',
+        pictureButton(p.background ? 'Zmień tło' : 'Wgraj tło', `/v1/admin/partners/${p.id}/background`, () => again()),
+        p.background ? el('button', { onclick: async () => { if (await guard(() => api('DELETE', `/v1/admin/partners/${p.id}/background`))) again(); } }, icon('fa-solid fa-eraser'), 'Usuń tło') : '',
         el('div', { class: 'grow' }),
         el('button', { class: 'danger', onclick: async () => {
           if (!await confirmModal({ title: `Usunąć ${p.address} z serwerów partnerskich?`, ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })) return;
-          if (await guard(() => api('DELETE', `/v1/admin/partners/${p.id}`))) partnersPage();
+          if (await guard(() => api('DELETE', `/v1/admin/partners/${p.id}`))) again();
         } }, icon('fa-solid fa-trash-can'), 'Usuń')),
-      partnerIconControls(p, `/v1/admin/partners/${p.id}/icon`, res.iconLimits, partnersPage),
+      partnerIconControls(p, `/v1/admin/partners/${p.id}/icon`, res.iconLimits, () => again()),
       aliasForm,
       save);
   });
-  main.replaceChildren(head('Serwery partnerskie'),
+  redraw(main, saved, head('Serwery partnerskie'),
     el('p', { class: 'muted', textContent: 'Tło pojawia się za tym serwerem na liście serwerów w grze, u graczy z modem SlashClient. Najlepiej obrazek 1200×120 albo podobnie szeroki (PNG lub JPG, do 3 MB).' }),
     add,
     el('div', { class: 'partner-list' }, ...(cards.length ? cards : [el('p', { class: 'muted', textContent: 'Nie ma jeszcze serwerów partnerskich.' })])),
-    M.statusRules.statusRulesSection());
+    // the rules below have their own requests and cards, a change of a partner leaves them alone
+    main.querySelector('.status-rules') ?? M.statusRules.statusRulesSection());
 }
 
 // ---------- requests from launchers, games and pages ----------

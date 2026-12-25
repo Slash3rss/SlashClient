@@ -4,7 +4,8 @@
 // change goes to the log (Dziennik); refunds and chargebacks take back what they gave by themselves.
 import { refundsSection } from './adminRefunds.js';
 import { colorField } from './colorPicker.js';
-import { $, api, changedFrom, confirmModal, copyText, el, errorText, fmtDate, guard, icon, promptModal, toast } from './common.js';
+import { $, api, changedFrom, confirmModal, copyText, el, errorText, fmtDate, guard, icon, promptModal, redraw, toast } from './common.js';
+import { toMinor } from './price.js';
 
 const ERRORS = {
   provider_not_configured: 'Najpierw wpisz wszystkie klucze dla wybranego trybu.',
@@ -14,7 +15,7 @@ const ERRORS = {
   bad_taxCode: 'Kod podatkowy Stripe ma postać txcd_ i 8 cyfr, np. txcd_10000000.',
   bad_clientId: 'Zły Client ID PayPal.', bad_clientSecret: 'Zły Secret PayPal.', bad_webhookId: 'Zły Webhook ID PayPal (wielkie litery i cyfry).',
   bad_methods: 'Nieznana metoda płatności. Dozwolone: card, blik, p24, link, paypal, revolut_pay, klarna, sepa_debit, bancontact, ideal, eps.',
-  bad_tier_id: 'Id poziomu: małe litery, cyfry i _, 2–30 znaków.', bad_name: 'Podaj nazwę poziomu.', bad_level: 'Poziom: liczba 1–9.', bad_color: 'Kolor w formacie #rrggbb.',
+  bad_tier_id: 'Id poziomu: małe litery, cyfry i _, 2–30 znaków.', tier_exists: 'Poziom o tym id już jest. Wpisz inne id albo zmień tamten poziom na liście.', bad_name: 'Podaj nazwę poziomu.', bad_level: 'Poziom: liczba 1–9.', bad_color: 'Kolor w formacie #rrggbb.',
   bad_price: 'Cena: 0 (brak) albo od 2 do 10 000.', bad_days: 'Liczba dni poza zakresem.', bad_limit_factor: 'Mnożnik limitów: 1–10.',
   tier_in_use: 'Ktoś miał albo opłacił ten poziom: zamiast usuwać, wyłącz go.', no_player: 'Nie ma takiego gracza.', bad_tier: 'Wybierz poziom.',
   not_extendable: 'Tego przyznania nie da się przedłużyć (odebrane albo na zawsze).', already_revoked: 'Już odebrane.',
@@ -22,7 +23,6 @@ const ERRORS = {
 const fail = (err) => toast(ERRORS[err?.code] ?? errorText(err), true);
 const call = (...args) => api(...args).catch((err) => { fail(err); return undefined; });
 const money = (minor, currency = 'PLN') => new Intl.NumberFormat('pl-PL', { style: 'currency', currency }).format(minor / 100);
-const toMinor = (v) => Math.round(Number(String(v).replace(',', '.')) * 100) || 0;
 const fromMinor = (n) => (n ? (n / 100).toFixed(2).replace(/\.00$/, '') : '');
 const STATUS = {
   pending: ['w toku', ''], paid: ['opłacona', 'green'], subscribed: ['subskrypcja', 'blue'], failed: ['nieudana', 'red'], expired: ['wygasła', ''],
@@ -46,14 +46,16 @@ const PROVIDERS = {
 
 let data;
 
-export async function supportPage() {
-  const main = $('#main');
-  data = await guard(() => api('GET', '/v1/admin/support'));
-  if (!data) return;
+export async function supportPage(main = $('#main'), saved) {
+  const res = await guard(() => api('GET', '/v1/admin/support'));
+  if (!res || !main.isConnected) return;
+  data = res;
+  // the lists with their own requests stay while the page is drawn again, with what is typed in them
+  const list = (id) => main.querySelector(`#${id}`) ?? el('div', { id });
   const month = new Date().toISOString().slice(0, 7);
   const thisMonth = data.revenue.filter((r) => r.month === month);
   const stat = (cls, label, value, note) => el('div', { class: 'glass stat' }, el('small', {}, icon(cls), label), el('b', { textContent: String(value) }), note ? el('em', { textContent: note }) : '');
-  main.replaceChildren(
+  redraw(main, saved,
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Wsparcie' })),
     el('p', { class: 'muted', textContent: 'Dobrowolne wsparcie projektu: poziomy z rangą, kosmetykami i większymi limitami, bez przewag w grze i bez sprzedaży Iskier. Rangę przyznaje tylko potwierdzenie od operatora płatności (webhook).' }),
     data.keyReady ? '' : el('div', { class: 'glass card st-warn' }, icon('fa-solid fa-triangle-exclamation'),
@@ -68,15 +70,15 @@ export async function supportPage() {
           : `z ${money(data.quarter.limit)} · wstrzymanie przy ${Math.round((data.quarter.stopAt / data.quarter.limit) * 100)}%`) : ''),
     // the players' refund requests (adminRefunds.js), waiting ones first
     el('h2', { class: 'sup-h' }, 'Zwroty', data.pendingRefunds ? el('span', { class: 'chip gold', textContent: `${data.pendingRefunds} czeka` }) : ''),
-    el('div', { id: 'sup-refunds' }),
+    list('sup-refunds'),
     el('h2', { class: 'sup-h', textContent: 'Operatorzy płatności' }),
-    el('div', { class: 'st-list' }, ...data.providers.map(providerCard)),
+    el('div', { class: 'st-list' }, ...data.providers.map((p) => providerCard(p, main))),
     el('h2', { class: 'sup-h', textContent: 'Poziomy' }),
-    tiersSection(),
+    tiersSection(main),
     el('h2', { class: 'sup-h', textContent: 'Wspierający' }),
-    el('div', { id: 'sup-supporters' }),
+    list('sup-supporters'),
     el('h2', { class: 'sup-h', textContent: 'Płatności' }),
-    el('div', { id: 'sup-payments' }),
+    list('sup-payments'),
     el('h2', { class: 'sup-h', textContent: 'Wpływy w miesiącach (live)' }),
     revenueTable());
   // the parts that come with their own request: the page is whole once they are in (`reload` below waits for that)
@@ -88,26 +90,27 @@ export async function supportPage() {
 }
 
 /**
- * The page again after a change (a provider's keys, a tier), where it was scrolled to; a tier just saved
- * stays open, so the next edit is right there.
+ * The page again after a change (a provider's keys, a tier: `saved`, that card's name for `redraw`), in the `main`
+ * it was made in and where it was scrolled to; a tier just saved stays open, so the next edit is right there.
  */
-async function reload(openTier) {
+async function reload(main, saved, openTier) {
+  if (!main.isConnected) return;
   const y = scrollY;
   // while the parts load the page keeps its height, so nothing jumps
-  const main = $('#main');
-  if (main) main.style.minHeight = `${main.offsetHeight}px`;
+  main.style.minHeight = `${main.offsetHeight}px`;
   try {
-    await supportPage();
-    if (openTier) { const card = document.querySelector(`.sup-tier[data-tier="${CSS.escape(openTier)}"]`); if (card) card.open = true; }
+    await supportPage(main, saved);
+    if (openTier) { const card = main.querySelector(`.sup-tier[data-tier="${CSS.escape(openTier)}"]`); if (card) card.open = true; }
   } finally {
-    if (main) main.style.minHeight = '';
+    main.style.minHeight = '';
   }
-  if (main?.isConnected) scrollTo({ top: y, behavior: 'instant' });
+  if (main.isConnected) scrollTo({ top: y, behavior: 'instant' });
 }
 
 // ---------- providers ----------
 
-function providerCard(p) {
+function providerCard(p, main) {
+  const keep = `provider:${p.id}`;
   const info = PROVIDERS[p.id];
   const enabled = el('input', { type: 'checkbox', checked: p.enabled });
   const mode = el('select', {}, el('option', { value: 'test', textContent: 'Testowy (sandbox)', selected: p.mode === 'test' }), el('option', { value: 'live', textContent: 'Produkcyjny (prawdziwe pieniądze)', selected: p.mode === 'live' }));
@@ -137,7 +140,7 @@ function providerCard(p) {
       if (Object.keys(keys).length) body[m] = keys;
     }
     const res = await call('POST', `/v1/admin/support/providers/${p.id}`, body);
-    if (res) { toast(done); reload(); }
+    if (res) { toast(done); reload(main, keep); }
   };
   const result = el('p', { class: 'small muted' });
   const test = el('button', { type: 'button', onclick: async () => {
@@ -147,7 +150,7 @@ function providerCard(p) {
     result.style.color = res?.ok ? 'var(--green)' : '#fca5a5';
   } }, icon('fa-solid fa-plug-circle-check'), 'Test połączenia');
   const copy = el('button', { type: 'button', class: 'icon-btn', title: 'Kopiuj adres', ariaLabel: 'Kopiuj adres', onclick: () => copyText(p.webhookUrl, 'Skopiowano adres webhooka.') }, icon('fa-regular fa-copy'));
-  return el('div', { class: `glass card st-card${p.enabled ? '' : ' off'}` },
+  return el('div', { class: `glass card st-card${p.enabled ? '' : ' off'}`, dataset: { keep } },
     el('div', { class: 'row' }, icon(info.icon), el('h3', { class: 'grow', textContent: info.name }),
       p.enabled ? el('span', { class: `chip ${p.mode === 'live' ? 'green' : 'gold'}`, textContent: p.mode === 'live' ? 'LIVE' : 'TEST' }) : el('span', { class: 'chip', textContent: 'wyłączony' })),
     el('p', { class: 'muted small', textContent: info.note }),
@@ -165,17 +168,18 @@ function providerCard(p) {
 
 // ---------- tiers ----------
 
-function tiersSection() {
+function tiersSection(main) {
   const grace = el('input', { type: 'number', min: 0, max: 30, value: data.graceDays });
   const box = el('div', { class: 'sup-tiers' },
-    el('div', { class: 'glass card row' }, el('span', { class: 'grow small', textContent: 'Dni karencji po nieudanym odnowieniu subskrypcji (ranga zostaje, zanim operator ponowi płatność):' }),
+    el('div', { class: 'glass card row', dataset: { keep: 'grace' } }, el('span', { class: 'grow small', textContent: 'Dni karencji po nieudanym odnowieniu subskrypcji (ranga zostaje, zanim operator ponowi płatność):' }),
       el('div', { class: 'st-field' }, grace), el('button', { onclick: async () => { if (await call('POST', '/v1/admin/support/settings', { graceDays: Number(grace.value) })) toast('Zapisano.'); } }, 'Zapisz')),
-    ...data.tiers.map((t) => tierCard(t)), tierCard(undefined));
+    ...data.tiers.map((t) => tierCard(t, main)), tierCard(undefined, main));
   return box;
 }
 
-function tierCard(t) {
+function tierCard(t, main) {
   const isNew = !t;
+  const keep = `tier:${t?.id ?? ''}`;
   t ??= { id: '', level: 1, name: '', nameEn: '', color: '#60a5fa', perks: '', perksEn: '', oneTimePln: 0, oneTimeEur: 0, days: 30, monthlyPln: 0, monthlyEur: 0, limitFactor: 1, cosmetics: true, profile: true, earlyAccess: false, enabled: true };
   const f = {
     id: el('input', { type: 'text', value: t.id, placeholder: 'np. supporter', disabled: !isNew }),
@@ -196,16 +200,26 @@ function tierCard(t) {
     return el('label', { class: 'row small' }, el('span', { class: 'switch' }, input, el('span')), label);
   };
   const field = (label, input) => el('label', { class: 'st-field' }, el('span', { textContent: label }), input);
+  const read = () => ({
+    level: Number(f.level.value), name: f.name.value, nameEn: f.nameEn.value, color: f.color.value, perks: f.perks.value, perksEn: f.perksEn.value,
+    oneTimePln: toMinor(f.oneTimePln.value), oneTimeEur: toMinor(f.oneTimeEur.value), days: Number(f.days.value),
+    monthlyPln: toMinor(f.monthlyPln.value), monthlyEur: toMinor(f.monthlyEur.value), limitFactor: Number(f.limitFactor.value),
+    cosmetics: f.cosmetics.checked, profile: f.profile.checked, earlyAccess: f.earlyAccess.checked, enabled: f.enabled.checked,
+  });
   const save = async () => {
-    const body = {
-      id: f.id.value.trim(), level: Number(f.level.value), name: f.name.value, nameEn: f.nameEn.value, color: f.color.value, perks: f.perks.value, perksEn: f.perksEn.value,
-      oneTimePln: toMinor(f.oneTimePln.value), oneTimeEur: toMinor(f.oneTimeEur.value), days: Number(f.days.value),
-      monthlyPln: toMinor(f.monthlyPln.value), monthlyEur: toMinor(f.monthlyEur.value), limitFactor: Number(f.limitFactor.value),
-      cosmetics: f.cosmetics.checked, profile: f.profile.checked, earlyAccess: f.earlyAccess.checked, enabled: f.enabled.checked,
-    };
-    if (await call('POST', '/v1/admin/support/tiers', body)) { toast(isNew ? 'Dodano poziom.' : 'Zapisano poziom.'); reload(body.id); }
+    // a price that cannot be read must not turn into 0, which takes the tier off sale
+    const wrong = ['oneTimePln', 'oneTimeEur', 'monthlyPln', 'monthlyEur'].map((k) => f[k]).find((input) => Number.isNaN(toMinor(input.value)));
+    if (wrong) {
+      wrong.focus();
+      return toast(`Nie rozumiem ceny „${wrong.value.trim()}”. Wpisz ją np. tak: 19,99 (puste pole: brak w sprzedaży). Nic nie zapisano.`, true);
+    }
+    const id = isNew ? f.id.value.trim() : t.id;
+    if (await call('POST', '/v1/admin/support/tiers', isNew ? { id, ...read(), create: true } : { id, ...changedFrom(first, read()) })) {
+      toast(isNew ? 'Dodano poziom.' : 'Zapisano poziom.');
+      reload(main, keep, id);
+    }
   };
-  const card = el('details', { class: 'glass card sup-tier', open: isNew ? false : undefined },
+  const card = el('details', { class: 'glass card sup-tier', open: isNew ? false : undefined, dataset: { keep } },
     el('summary', { class: 'row' }, el('span', { class: 'sup-dot' }), el('b', { class: 'grow', textContent: isNew ? '+ Nowy poziom' : `${t.name} (${t.id}, poziom ${t.level})` }),
       isNew ? '' : el('span', { class: 'muted small', textContent: [t.oneTimePln ? `${money(t.oneTimePln)} / ${t.days} dni` : '', t.monthlyPln ? `${money(t.monthlyPln)} / mies.` : ''].filter(Boolean).join(' · ') }),
       isNew || t.enabled ? '' : el('span', { class: 'chip', textContent: 'wyłączony' })),
@@ -219,8 +233,9 @@ function tierCard(t) {
     el('div', { class: 'row' }, el('button', { class: 'primary', onclick: save }, icon('fa-solid fa-check'), isNew ? 'Dodaj' : 'Zapisz'),
       isNew ? '' : el('button', { class: 'danger', onclick: async () => {
         if (!await confirmModal({ title: `Usunąć poziom ${t.name}?`, ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })) return;
-        if (await call('DELETE', `/v1/admin/support/tiers/${t.id}`)) { toast('Usunięto.'); reload(); }
+        if (await call('DELETE', `/v1/admin/support/tiers/${t.id}`)) { toast('Usunięto.'); reload(main, keep); }
       } }, icon('fa-solid fa-trash-can'), 'Usuń')));
+  const first = read();
   card.style.setProperty('--tier', t.color);
   if (!isNew) card.dataset.tier = t.id;
   return card;
@@ -228,7 +243,7 @@ function tierCard(t) {
 
 // ---------- supporters ----------
 
-async function supportersSection() {
+async function supportersSection(saved) {
   const res = await call('GET', '/v1/admin/support/supporters');
   const box = $('#sup-supporters');
   if (!res || !box) return;
@@ -240,10 +255,10 @@ async function supportersSection() {
   const days = el('input', { type: 'number', min: 1, max: 3650, value: 30 });
   const lifetime = el('input', { type: 'checkbox' });
   const note = el('input', { type: 'text', placeholder: 'notatka (np. konkurs)', maxLength: 200 });
-  const form = el('form', { class: 'glass card row sup-grant', onsubmit: async (e) => {
+  const form = el('form', { class: 'glass card row sup-grant', dataset: { keep: 'grant' }, onsubmit: async (e) => {
     e.preventDefault();
     const body = { handle: handle.value.trim(), tier: tier.value, note: note.value, ...(lifetime.checked ? { lifetime: true } : { days: Number(days.value) }) };
-    if (await call('POST', '/v1/admin/support/grants', body)) { toast('Przyznano.'); supportersSection(); }
+    if (await call('POST', '/v1/admin/support/grants', body)) { toast('Przyznano.'); supportersSection('grant'); }
   } }, el('b', { textContent: 'Przyznaj ręcznie:' }), handle, tier, el('div', { class: 'st-field' }, days), el('span', { class: 'small', textContent: 'dni' }),
     el('label', { class: 'row small' }, el('span', { class: 'switch' }, lifetime, el('span')), 'na zawsze'), note, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-plus'), 'Przyznaj'));
   const grantRow = (g) => el('div', { class: `row small sup-grantline${g.revokedAt ? ' off' : ''}` },
@@ -260,7 +275,7 @@ async function supportersSection() {
       const reason = await promptModal({ title: 'Odebrać wsparcie?', label: 'Powód odebrania (zapisze się w dzienniku)', ok: 'Odbierz', okIcon: 'fa-solid fa-ban', danger: true });
       if (reason !== null && await call('POST', `/v1/admin/support/grants/${g.id}/revoke`, { reason })) { toast('Odebrano.'); supportersSection(); }
     } }, icon('fa-solid fa-ban')) : '');
-  box.replaceChildren(form, el('div', { class: 'glass card' }, res.supporters.length
+  redraw(box, saved, form, el('div', { class: 'glass card' }, res.supporters.length
     ? el('div', { class: 'sup-people' }, ...res.supporters.map((s) => el('details', { class: 'sup-person', dataset: { handle: s.handle }, open: opened.has(s.handle) },
       el('summary', { class: 'row' }, el('b', { textContent: `@${s.handle}` }), el('span', { class: 'muted', textContent: s.name }), el('span', { class: 'grow' }),
         s.active ? el('span', { class: 'chip green', textContent: `${tierName[s.active.tier] ?? s.active.tier}${s.active.expiresAt ? ` do ${fmtDate(s.active.expiresAt)}` : ', na zawsze'}` }) : el('span', { class: 'chip', textContent: 'nieaktywny' })),

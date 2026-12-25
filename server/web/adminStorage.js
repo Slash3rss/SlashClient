@@ -60,8 +60,8 @@ function meter(used, total) {
 
 let timer;
 
-export async function storagePage() {
-  const main = $('#main');
+export async function storagePage(main = $('#main')) {
+  if (!main.isConnected) return;
   clearTimeout(timer);
   const s = await guard(() => api('GET', '/v1/admin/storage'));
   if (!s || !main.isConnected) return;
@@ -84,11 +84,11 @@ export async function storagePage() {
         ok: 'Przenieś', okIcon: 'fa-solid fa-truck-fast',
       })) { moveTo.value = ''; return; }
       if (await call('POST', `/v1/admin/storage/${b.id}/move`, { to: to.id })) toast('Przenoszenie ruszyło.');
-      storagePage();
+      storagePage(main);
     });
     const toggle = async () => {
       if (await call('POST', `/v1/admin/storage/${b.id}`, { enabled: !b.enabled })) toast(b.enabled ? 'Wyłączone: nowe pliki tu nie trafią, obecne dalej działają.' : 'Włączone.');
-      storagePage();
+      storagePage(main);
     };
     const remove = async () => {
       if (b.files) {
@@ -100,7 +100,7 @@ export async function storagePage() {
       }
       if (!await confirmModal({ title: `Usunąć „${b.name}” z listy?`, text: 'Bucket i jego zawartość zostają nietknięte.', ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })) return;
       if (await call('DELETE', `/v1/admin/storage/${b.id}`)) toast('Usunięto.');
-      storagePage();
+      storagePage(main);
     };
     const testBtn = el('button', { onclick: () => runTest({ id: b.id }, testBtn) }, icon('fa-solid fa-plug-circle-check'), 'Test połączenia');
     return el('div', { class: `glass card st-card${b.enabled ? '' : ' off'}` },
@@ -117,7 +117,7 @@ export async function storagePage() {
       el('div', { class: 'row' }, ...kinds),
       b.type === 'local' ? '' : el('div', { class: 'small muted', textContent: `Klucz: ${b.keyIdSet ? `ustawiony (…${b.keyIdHint})` : 'brak'} · sekret: ${b.secretSet ? 'ustawiony' : 'brak'}` }),
       el('div', { class: 'row st-actions' },
-        el('button', { onclick: () => openForm(s, b) }, icon('fa-solid fa-pen'), 'Edytuj'),
+        el('button', { onclick: () => openForm(s, main, b) }, icon('fa-solid fa-pen'), 'Edytuj'),
         testBtn,
         el('button', { onclick: toggle }, icon(b.enabled ? 'fa-solid fa-pause' : 'fa-solid fa-play'), b.enabled ? 'Wyłącz' : 'Włącz'),
         b.files && others(b).length ? moveTo : '',
@@ -130,7 +130,7 @@ export async function storagePage() {
     el('b', { textContent: `${bytes(s.disk.free)} wolne` }), meter(s.disk.total - s.disk.free, s.disk.total),
     el('em', { class: 'muted', textContent: `z ${bytes(s.disk.total)} · nowe pliki nie trafią na dysk poniżej ${bytes(s.disk.minFree)} wolnego` }));
 
-  const move = s.move ? moveCard(s) : '';
+  const move = s.move ? moveCard(s, main) : '';
   const top = el('div', { class: 'glass card' }, el('h3', { textContent: 'Najwięcej miejsca zajmują' }), s.top.length
     ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Gracz' }), el('th', { textContent: 'Plików' }), el('th', { textContent: 'Rozmiar' }))),
       el('tbody', {}, ...s.top.map((t) => el('tr', {}, el('td', { textContent: t.handle ? `@${t.handle}` : 'usunięte konto' }), el('td', { textContent: String(t.files) }), el('td', { textContent: bytes(t.bytes) })))))
@@ -138,8 +138,8 @@ export async function storagePage() {
 
   main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Miejsce na pliki' }), el('div', { class: 'grow' }),
-      el('button', { onclick: storagePage }, icon('fa-solid fa-rotate'), 'Odśwież'),
-      el('button', { class: 'primary', onclick: () => openForm(s) }, icon('fa-solid fa-plus'), 'Dodaj miejsce')),
+      el('button', { onclick: () => storagePage(main) }, icon('fa-solid fa-rotate'), 'Odśwież'),
+      el('button', { class: 'primary', onclick: () => openForm(s, main) }, icon('fa-solid fa-plus'), 'Dodaj miejsce')),
     el('p', { class: 'muted', textContent: 'Zrzuty, klipy i profile w chmurze trafiają do pierwszego włączonego miejsca (według priorytetu), które ma na nie miejsce. Istniejące pliki zostają tam, gdzie są, i dalej działają; serwer zawsze przesyła je sam, bez linków do bucketów.' }),
     s.secretKey.set ? '' : el('div', { class: 'glass card st-warn' }, icon('fa-solid fa-key'),
       el('span', { textContent: s.secretKey.error ?? 'Serwer nie ma ustawionego STORAGE_SECRET_KEY, więc nie zapisze kluczy R2/B2. Ustaw go w /etc/slashclient/env (openssl rand -base64 32) i zrestartuj serwer; instrukcja w server/docs/przechowywanie.md.' })),
@@ -151,16 +151,16 @@ export async function storagePage() {
     top);
 
   // the move's progress comes in by itself
-  if (s.move?.running) timer = setTimeout(() => { if (location.hash === '#storage' && !document.querySelector('.drawer')) storagePage(); }, 2000);
+  if (s.move?.running) timer = setTimeout(() => { if (location.hash === '#storage' && !document.querySelector('.drawer')) storagePage(main); }, 2000);
 }
 
-function moveCard(s) {
+function moveCard(s, main) {
   const m = s.move;
   const name = (id) => s.backends.find((b) => b.id === id)?.name ?? id;
   const reason = { storage_full: 'w miejscu docelowym skończyło się miejsce', stopped: 'zatrzymane' }[m.error] ?? m.error;
   return el('div', { class: 'glass card st-move' },
     el('div', { class: 'row' }, el('h3', { class: 'grow' }, icon('fa-solid fa-truck-ramp-box'), ` Przenoszenie: ${name(m.from)} → ${name(m.to)}`),
-      m.running ? el('button', { onclick: async () => { await call('POST', '/v1/admin/storage/move/stop'); storagePage(); } }, icon('fa-solid fa-stop'), 'Zatrzymaj') : ''),
+      m.running ? el('button', { onclick: async () => { await call('POST', '/v1/admin/storage/move/stop'); storagePage(main); } }, icon('fa-solid fa-stop'), 'Zatrzymaj') : ''),
     meter(m.done + m.failed, m.total || 1),
     el('div', { class: 'small muted', textContent: `${m.done + m.failed} z ${m.total} plików · przeniesiono ${bytes(m.bytes)}${m.failed ? ` · błędy: ${m.failed}` : ''}`
       + (m.running ? ' · trwa…' : ` · zakończone ${fmtDate(m.finishedAt)}${reason ? ` (${reason})` : ''}`) }));
@@ -185,7 +185,7 @@ function closeForm() {
 }
 
 /** The add / edit form, in a drawer. */
-function openForm(s, b) {
+function openForm(s, main, b) {
   closeForm();
   const editing = !!b;
   const field = (label, input, hint) => el('label', { class: 'st-field' }, el('span', { textContent: label }), input, hint ? el('small', { class: 'muted', textContent: hint }) : '');
@@ -270,8 +270,9 @@ function openForm(s, b) {
       save.disabled = false;
       if (!r) return;
       toast(editing ? 'Zapisano.' : 'Dodano. Nowe pliki trafią tu według priorytetu.');
-      closeForm();
-      storagePage();
+      // (closed meanwhile: a window open now is another one)
+      if (drawer.isConnected) closeForm();
+      storagePage(main);
     } },
     field('Rodzaj', type, editing && b.files > 0 ? 'W tym miejscu są pliki, więc rodzaju, bucketu ani prefiksu nie można zmienić.' : ''),
     field('Nazwa', name),

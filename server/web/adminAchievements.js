@@ -2,7 +2,7 @@
 // editor with a live preview of the card, the reward picked from the catalog (with how each item can
 // be got now), and the players who have one (given and taken by hand for the manual ones). The
 // server checks everything again (achievementsAdmin.ts); this only asks.
-import { $, changedFrom, confirmModal, cosmeticEl, el, fmtDate, guard, icon, api, toast } from './common.js';
+import { $, changedFrom, confirmModal, cosmeticEl, el, fmtDate, guard, icon, api, inView, openView, toast } from './common.js';
 import { sparks } from './sparks.js';
 
 const CATEGORY_NAMES = {
@@ -50,15 +50,15 @@ export function obtainLine(obtain, open, skip) {
 
 // ---------- the list ----------
 
-export async function achievementsPage() {
+export async function achievementsPage(main = $('#main')) {
   const focus = location.hash.split(':')[1];
-  const main = $('#main');
-  if (!(await load()) || !main.isConnected) return;
-  if (focus && data.achievements.some((a) => a.id === focus)) return editor(focus);
-  renderList();
+  if (!await openView(main, 'list', load)) return;
+  if (focus && data.achievements.some((a) => a.id === focus)) return editor(main, focus);
+  renderList(main);
 }
 
-function renderList() {
+function renderList(main) {
+  main.view = { name: 'list' };
   const q = el('input', { type: 'search', placeholder: 'Szukaj (nazwa, id)', value: filter.q, oninput: () => { filter.q = q.value; draw(); } });
   const cat = el('select', { onchange: () => { filter.category = cat.value; draw(); } },
     el('option', { value: '', textContent: 'Wszystkie kategorie' }), ...data.categories.map((c) => el('option', { value: c, textContent: CATEGORY_NAMES[c] ?? c, selected: filter.category === c })));
@@ -73,7 +73,7 @@ function renderList() {
       && (!filter.kind || (filter.kind === 'builtin' ? !a.custom : filter.kind === 'custom' ? a.custom : filter.kind === 'changed' ? a.overridden : !a.enabled)));
     list.replaceChildren(...shown.map((a) => {
       const reward = a.reward ? itemOf(a.reward) : undefined;
-      return el('button', { type: 'button', class: `glass ach-admin-row${a.enabled ? '' : ' off'}`, onclick: () => { go(`achievements:${a.id}`); editor(a.id); } },
+      return el('button', { type: 'button', class: `glass ach-admin-row${a.enabled ? '' : ' off'}`, onclick: () => { go(`achievements:${a.id}`); editor(main, a.id); } },
         el('span', { class: 'ach-admin-icon' }, icon(`fa-solid ${a.icon}`)),
         el('span', { class: 'grow' }, el('b', { textContent: a.name }), el('small', { class: 'muted', textContent: ` ${a.id} · ${CATEGORY_NAMES[a.category] ?? a.category} · ${goalText(a)}` })),
         a.custom ? el('span', { class: 'chip purple', textContent: 'własne' }) : '',
@@ -87,9 +87,9 @@ function renderList() {
     if (!shown.length) list.append(el('p', { class: 'muted', textContent: 'Nic nie pasuje.' }));
   };
   draw();
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Osiągnięcia' }),
-      el('button', { class: 'primary', onclick: () => { go('achievements:new'); editor(); } }, icon('fa-solid fa-plus'), 'Nowe osiągnięcie')),
+      el('button', { class: 'primary', onclick: () => { go('achievements:new'); editor(main); } }, icon('fa-solid fa-plus'), 'Nowe osiągnięcie')),
     el('p', { class: 'muted', textContent: `Wszystkich: ${data.achievements.length}, włączone płacą razem ${sparks(total)}. Liczy się tylko to, co widzi serwer (czas gry, znajomi, serwery, udostępnienia…); własne osiągnięcia biorą metrykę z listy albo są przyznawane ręcznie.` }),
     el('div', { class: 'row ach-admin-filters' }, q, cat, kind),
     list);
@@ -97,7 +97,9 @@ function renderList() {
 
 // ---------- the editor ----------
 
-function editor(id) {
+function editor(main, id) {
+  const view = `editor:${id ?? ''}`;
+  main.view = { name: view };
   const now = id ? data.achievements.find((a) => a.id === id) : undefined;
   const isNew = !now;
   const a = now ? { ...now, server: now.server ?? '' } : { id: '', server: '', metric: 'hours', goal: 10, sparks: 50, category: 'play', icon: '', ownIcon: '', name: '', nameEn: '', description: '', descriptionEn: '', hidden: false, enabled: true, reward: '', custom: true, manual: false };
@@ -219,8 +221,10 @@ function editor(id) {
     if (!res) return;
     data = res;
     toast(res.unlocked ? `Zapisano. Odblokowano od razu: ${res.unlocked}.` : 'Zapisano.');
+    // another tab or achievement open by now stays, and so does its address
+    if (!inView(main, view)) return;
     go(`achievements:${isNew ? a.id.trim() : a.id}`);
-    editor(isNew ? a.id.trim() : a.id);
+    editor(main, isNew ? a.id.trim() : a.id);
   };
   const reset = async () => {
     if (!await confirmModal({ title: 'Przywrócić domyślne ustawienia tego osiągnięcia?', text: 'Nazwy, opisy, ikona, cel i nagroda wrócą do domyślnych. Kto je ma, zachowuje je.', ok: 'Przywróć', okIcon: 'fa-solid fa-rotate-left' })) return;
@@ -228,7 +232,7 @@ function editor(id) {
     if (!res) return;
     data = res;
     toast('Przywrócono domyślne.');
-    editor(a.id);
+    if (inView(main, view)) editor(main, a.id);
   };
   const remove = async () => {
     if (!await confirmModal({ title: `Usunąć osiągnięcie „${a.name}”?`, ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })) return;
@@ -236,10 +240,9 @@ function editor(id) {
     if (!res) return;
     data = res;
     toast('Usunięto.');
-    go('achievements');
-    renderList();
+    if (inView(main, view)) back();
   };
-  const back = () => { go('achievements'); renderList(); };
+  const back = () => { go('achievements'); renderList(main); };
 
   const form = el('form', { class: 'glass card ach-editor', onsubmit: save },
     el('div', { class: 'ach-editor-cols' },
@@ -262,7 +265,7 @@ function editor(id) {
         ? el('small', { class: 'muted', textContent: `Ma je ${now.holders} graczy: nie da się go usunąć, można je wyłączyć.` })
         : el('button', { type: 'button', class: 'danger', onclick: remove }, icon('fa-solid fa-trash'), 'Usuń')) : ''));
 
-  $('#main').replaceChildren(
+  main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe osiągnięcie' : a.name }), el('button', { onclick: back }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
     form, now ? holdersSection(now) : '');
 }

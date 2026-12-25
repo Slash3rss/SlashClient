@@ -3,7 +3,7 @@
 // drawer: the ranks they hold, given (optionally until a day) and taken back (ranks.ts).
 // Also the Discord role of each rank, given to players with a linked Discord (discordRoles.ts).
 import { colorField } from './colorPicker.js';
-import { $, ApiError, api, changedFrom, confirmModal, el, fmtDate, guard, icon, toast, token } from './common.js';
+import { $, ApiError, api, changedFrom, confirmModal, el, fmtDate, guard, icon, redraw, toast, token } from './common.js';
 import { rankBadge, rankChip } from './ranks.js';
 
 const AUTO = { owner: 'automatyczna: konto z ADMIN_HANDLES (konfiguracja serwera)', role: 'automatyczna: rola admina', payment: 'automatyczna: aktywne wsparcie (kolor i nazwa z poziomu wsparcia)' };
@@ -35,7 +35,7 @@ const BLOCKED = {
 const runText = (r) => `${fmtDate(r.at)} · sprawdzono ${r.checked}, na serwerze ${r.onServer} · dodano ${r.added}, zdjęto ${r.removed} ról${r.errors ? ` · błędów: ${r.errors}` : ''}`;
 
 /** The state of the Discord roles: who is linked and on the server, the last pass, the last error, and "sync now". */
-function discordCard(d) {
+function discordCard(d, main) {
   const lines = [];
   if (d.blocked) lines.push(el('p', { class: 'warn small', textContent: BLOCKED[d.blocked] ?? d.blocked }));
   lines.push(el('p', { class: 'small', textContent: `Połączone konto Discord ma ${d.stats.linkedPlayers} graczy (${d.stats.linkedAccounts} kont Discord), z tego na serwerze Discord: ${d.stats.onServer}.` }));
@@ -46,7 +46,7 @@ function discordCard(d) {
   const sync = el('button', { disabled: !!d.blocked, onclick: async () => {
     sync.disabled = true;
     const done = await guard(() => api('POST', '/v1/admin/discord-roles/sync'));
-    if (done) { toast(done.lastSync?.errors ? 'Synchronizacja z błędami: szczegóły w karcie.' : 'Zsynchronizowano role na Discordzie.', !!done.lastSync?.errors); ranksPage(); }
+    if (done) { toast(done.lastSync?.errors ? 'Synchronizacja z błędami: szczegóły w karcie.' : 'Zsynchronizowano role na Discordzie.', !!done.lastSync?.errors); ranksPage(main); }
     else sync.disabled = false;
   } }, icon('fa-solid fa-rotate'), 'Synchronizuj teraz');
   return el('div', { class: 'glass card' },
@@ -57,7 +57,7 @@ function discordCard(d) {
 }
 
 /** The rank's Discord role: picked from the server's roles, saved at once. */
-function discordField(r, d) {
+function discordField(r, d, main) {
   const mapped = d.mappings[r.id];
   const roles = d.roles ?? [];
   const sel = el('select', { disabled: !d.roles },
@@ -68,26 +68,26 @@ function discordField(r, d) {
   sel.addEventListener('change', async () => {
     const role = roles.find((x) => x.id === sel.value);
     const done = await guard(() => api('POST', `/v1/admin/discord-roles/ranks/${encodeURIComponent(r.id)}`, { roleId: sel.value, roleName: role?.name ?? '' }));
-    if (done) { toast(sel.value ? `Ranga ${r.name} nadaje teraz rolę ${role?.name ?? sel.value} na Discordzie.` : `Ranga ${r.name} nie nadaje już roli na Discordzie.`); ranksPage(); }
+    if (done) { toast(sel.value ? `Ranga ${r.name} nadaje teraz rolę ${role?.name ?? sel.value} na Discordzie.` : `Ranga ${r.name} nie nadaje już roli na Discordzie.`); ranksPage(main, r.id); }
   });
   return el('label', { class: 'st-field' }, el('span', { textContent: 'Rola na Discordzie' }), sel);
 }
 
-export async function ranksPage() {
-  const main = $('#main');
+/** `saved`: the rank whose card was just saved, see `redraw`. */
+export async function ranksPage(main = $('#main'), saved) {
   const [res, discord] = await Promise.all([loadDefs(),
     // a server without Discord roles: the card and the fields stay hidden
     api('GET', '/v1/admin/discord-roles').catch(() => undefined)]);
   if (!res) return;
-  main.replaceChildren(
+  redraw(main, saved,
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Rangi' })),
     el('p', { class: 'muted', textContent: 'Gracz może mieć kilka rang: profil publiczny pokazuje wszystkie, a przy nicku (gra, launcher, lista znajomych) jest odznaka jednej, którą gracz wybiera sam (domyślnie najważniejsza, czyli z najwyższą kolejnością). Rangi nadaje się w szufladzie konta (Konta). Kosmetyki rang są dla każdego, kto ma daną rangę.' }),
     el('p', { class: 'muted small', textContent: 'Gra rysuje logo Slash w kolorze rangi (gry sprzed 0.9.23 znają tylko pierwsze rangi i ich stałe kolory). Własna ikona (PNG 16×16 albo 32×32) zastępuje logo w launcherze i na stronie.' }),
-    discord ? discordCard(discord) : '',
-    el('div', { class: 'rank-list' }, ...res.ranks.map((r) => rankCard(r, discord)), rankCard(undefined)));
+    discord ? discordCard(discord, main) : '',
+    el('div', { class: 'rank-list' }, ...res.ranks.map((r) => rankCard(r, discord, main)), rankCard(undefined, undefined, main)));
 }
 
-function rankCard(r, discord) {
+function rankCard(r, discord, main) {
   const isNew = !r;
   r ??= { id: '', name: '', nameEn: '', color: '#60a5fa', priority: 50, description: '', descriptionEn: '', enabled: true, auto: '', builtin: false, holders: 0 };
   const f = {
@@ -109,20 +109,20 @@ function rankCard(r, discord) {
   const save = async () => {
     const done = isNew ? await guard(() => api('POST', '/v1/admin/ranks', { id: f.id.value.trim().toLowerCase(), ...read() }))
       : await guard(() => api('POST', `/v1/admin/ranks/${encodeURIComponent(r.id)}`, changedFrom(first, read())));
-    if (done) { toast(isNew ? 'Dodano rangę.' : 'Zapisano rangę.'); ranksPage(); }
+    if (done) { toast(isNew ? 'Dodano rangę.' : 'Zapisano rangę.'); ranksPage(main, r.id); }
   };
   const file = el('input', { type: 'file', accept: 'image/png', class: 'hidden' });
   file.addEventListener('change', async () => {
     const picked = file.files?.[0];
-    if (picked && await guard(() => uploadIcon(r.id, picked))) { toast('Ikona zapisana.'); ranksPage(); }
+    if (picked && await guard(() => uploadIcon(r.id, picked))) { toast('Ikona zapisana.'); ranksPage(main, r.id); }
   });
   const iconTools = isNew ? '' : el('div', { class: 'row' },
     el('span', { class: 'small muted', textContent: 'Ikona:' }), rankBadge({ color: r.color, icon: r.iconUrl }),
     el('button', { onclick: () => file.click() }, icon('fa-solid fa-upload'), r.iconUrl ? 'Zmień (PNG 16/32 px)' : 'Wgraj (PNG 16/32 px)'), file,
     r.iconUrl ? el('button', { onclick: async () => {
-      if (await guard(() => api('DELETE', `/v1/admin/ranks/${encodeURIComponent(r.id)}/icon`))) { toast('Ikona usunięta: znowu logo w kolorze rangi.'); ranksPage(); }
+      if (await guard(() => api('DELETE', `/v1/admin/ranks/${encodeURIComponent(r.id)}/icon`))) { toast('Ikona usunięta: znowu logo w kolorze rangi.'); ranksPage(main, r.id); }
     } }, icon('fa-solid fa-eraser'), 'Usuń ikonę') : '');
-  const card = el('details', { class: 'glass card sup-tier' },
+  const card = el('details', { class: 'glass card sup-tier', dataset: { keep: r.id } },
     el('summary', { class: 'row' }, isNew ? el('b', { class: 'grow', textContent: '+ Nowa ranga' }) : el('span', { class: 'grow row' }, rankChip({ ...r, icon: r.iconUrl }), el('span', { class: 'muted small', textContent: `${r.id} · kolejność ${r.priority}` })),
       isNew ? '' : el('span', { class: 'muted small', textContent: r.auto ? AUTO[r.auto] : `${r.holders} graczy` }),
       !isNew && discord?.mappings[r.id] ? el('span', { class: 'chip', title: 'Rola na Discordzie', textContent: `Discord: ${discord.mappings[r.id].roleName || discord.mappings[r.id].roleId}` }) : '',
@@ -131,13 +131,13 @@ function rankCard(r, discord) {
       field('Id (małe litery, cyfry, _)', f.id), field('Kolor logo przy nicku', f.color), field('Kolejność (wyżej = ważniejsza)', f.priority),
       field('Nazwa', f.name), field('Nazwa po angielsku', f.nameEn), field('Podgląd', preview)),
     el('div', { class: 'sup-grid two' }, field('Opis', f.description), field('Opis po angielsku', f.descriptionEn)),
-    !isNew && discord && !discord.blocked ? el('div', { class: 'sup-grid two' }, discordField(r, discord)) : '',
+    !isNew && discord && !discord.blocked ? el('div', { class: 'sup-grid two' }, discordField(r, discord, main)) : '',
     iconTools,
     el('div', { class: 'row' }, el('label', { class: 'row small' }, el('span', { class: 'switch' }, f.enabled, el('span')), 'Włączona (wyłączona nie pokazuje się nigdzie i nie daje kosmetyków)')),
     el('div', { class: 'row' }, el('button', { class: 'primary', onclick: save }, icon('fa-solid fa-check'), isNew ? 'Dodaj' : 'Zapisz'),
       isNew || r.builtin ? '' : el('button', { class: 'danger', onclick: async () => {
         if (!await confirmModal({ title: `Usunąć rangę ${r.name}?`, text: `${r.holders} graczy ją straci.`, ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })) return;
-        if (await guard(() => api('DELETE', `/v1/admin/ranks/${encodeURIComponent(r.id)}`))) { toast('Usunięto.'); ranksPage(); }
+        if (await guard(() => api('DELETE', `/v1/admin/ranks/${encodeURIComponent(r.id)}`))) { toast('Usunięto.'); ranksPage(main, r.id); }
       } }, icon('fa-solid fa-trash-can'), 'Usuń'),
       r.builtin ? el('span', { class: 'muted small', textContent: 'Wbudowanej rangi nie da się usunąć, można ją wyłączyć.' }) : ''));
   card.style.setProperty('--tier', r.color);

@@ -2,7 +2,7 @@
 // messages of all of them, and one community in detail: its members, its log, its open reports, and
 // moderation (logo or description off, a new owner, deleting it). Everything goes to the log.
 // Community chat is not end-to-end encrypted, so a reported message's text is here to judge.
-import { $, api, confirmModal, el, fmtDate, guard, icon, linkRow, toast } from './common.js';
+import { $, api, confirmModal, el, fmtDate, guard, icon, inView, linkRow, openView, toast } from './common.js';
 
 const ROLES = { owner: 'założyciel', admin: 'admin', moderator: 'moderator', member: 'członek' };
 const ACTIONS = {
@@ -70,13 +70,17 @@ function reportsTable(reports, resolve, withCommunity) {
     el('tbody', {}, ...rows));
 }
 
-export async function communitiesPage(q = '') {
-  const main = $('#main');
-  const [res, reports] = await Promise.all([guard(() => api('GET', `/v1/admin/communities?q=${encodeURIComponent(q)}`)), guard(() => api('GET', '/v1/admin/communities/reports'))]);
+export async function communitiesPage(q = '', main = $('#main')) {
+  let reports;
+  const res = await openView(main, 'list', async () => {
+    const [list, reported] = await Promise.all([guard(() => api('GET', `/v1/admin/communities?q=${encodeURIComponent(q)}`)), guard(() => api('GET', '/v1/admin/communities/reports'))]);
+    reports = reported;
+    return list;
+  });
   if (!res) return;
   const search = el('input', { type: 'search', placeholder: 'Szukaj: nazwa, tag, @założyciel', value: q });
-  search.addEventListener('keydown', (e) => e.key === 'Enter' && communitiesPage(search.value.trim()));
-  const rows = res.communities.map((c) => linkRow(() => communityPage(c.id),
+  search.addEventListener('keydown', (e) => e.key === 'Enter' && communitiesPage(search.value.trim(), main));
+  const rows = res.communities.map((c) => linkRow(() => communityPage(c.id, '', main),
     el('td', {}, logoOf(c)),
     el('td', {}, el('b', { textContent: c.name }), c.tag ? el('span', { class: 'muted', textContent: ` #${c.tag}` }) : '', c.verified ? ' ' : '', verifiedMark(c),
       el('div', { class: 'muted small', textContent: c.visibility === 'private' ? 'prywatna' : c.joinMode === 'open' ? 'publiczna, otwarta' : 'publiczna, na prośbę' })),
@@ -84,30 +88,34 @@ export async function communitiesPage(q = '') {
     el('td', { class: 'hide-sm', textContent: c.ownerHandle ? `@${c.ownerHandle}` : '—' }),
     el('td', {}, c.reports ? el('span', { class: 'chip red', textContent: `${c.reports} zgł.` }) : ''),
     el('td', { class: 'hide-sm', textContent: fmtDate(c.createdAt) }),
-    el('td', {}, el('button', { onclick: () => communityPage(c.id) }, icon('fa-solid fa-magnifying-glass'), ' Szczegóły'))));
+    el('td', {}, el('button', { onclick: () => communityPage(c.id, '', main) }, icon('fa-solid fa-magnifying-glass'), ' Szczegóły'))));
   const resolve = async (r, action) => {
     if (await guard(() => api('POST', `/v1/admin/communities/reports/${r.id}/resolve`, { action }))) {
       toast(action === 'delete' ? 'Wiadomość usunięta.' : 'Zgłoszenie odrzucone.');
-      communitiesPage(q);
+      if (inView(main, 'list')) communitiesPage(q, main);
     }
   };
   main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Społeczności' })),
     el('p', { class: 'muted', textContent: `Duże grupy graczy (do ${res.limits.members} osób) z czatem przechowywanym na serwerze, bez szyfrowania od nadawcy do odbiorcy. Prywatne nie są w katalogu.` }),
     el('div', { class: 'glass card' }, el('h2', {}, icon('fa-solid fa-flag'), ' Zgłoszone wiadomości'), reportsTable(reports?.reports ?? [], resolve, true)),
-    el('div', { class: 'glass card' }, el('div', { class: 'row' }, search, el('button', { onclick: () => communitiesPage(search.value.trim()) }, icon('fa-solid fa-magnifying-glass'), ' Szukaj')),
+    el('div', { class: 'glass card' }, el('div', { class: 'row' }, search, el('button', { onclick: () => communitiesPage(search.value.trim(), main) }, icon('fa-solid fa-magnifying-glass'), ' Szukaj')),
       rows.length
         ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Logo' }), el('th', { textContent: 'Społeczność' }), el('th', { textContent: 'Członkowie' }), el('th', { class: 'hide-sm', textContent: 'Założyciel' }), el('th', { textContent: '' }), el('th', { class: 'hide-sm', textContent: 'Od' }), el('th', { textContent: '' }))), el('tbody', {}, ...rows))
         : el('p', { class: 'muted', textContent: q ? 'Nic nie pasuje.' : 'Nie ma jeszcze społeczności.' })));
 }
 
-async function communityPage(id, q = '') {
-  const main = $('#main');
-  const res = await guard(() => api('GET', `/v1/admin/communities/${encodeURIComponent(id)}?q=${encodeURIComponent(q)}`));
+async function communityPage(id, q, main) {
+  const again = () => { if (inView(main, id)) communityPage(id, q, main); };
+  let extra;
+  const res = await openView(main, id, async () => {
+    const found = await guard(() => api('GET', `/v1/admin/communities/${encodeURIComponent(id)}?q=${encodeURIComponent(q)}`));
+    if (found) extra = await linksCard(id, found.community, again);
+    return found;
+  });
   if (!res) return;
   const c = res.community;
-  const again = () => communityPage(id, q);
-  const back = el('button', { onclick: () => communitiesPage() }, icon('fa-solid fa-arrow-left'), ' Wszystkie');
+  const back = el('button', { onclick: () => communitiesPage('', main) }, icon('fa-solid fa-arrow-left'), ' Wszystkie');
   const tools = [];
   if (c.logo) tools.push(el('button', { onclick: async () => (await confirmModal({ title: 'Usunąć logo tej społeczności?', ok: 'Usuń logo', okIcon: 'fa-solid fa-eraser', danger: true })) && (await guard(() => api('DELETE', `/v1/admin/communities/${id}/logo`))) && (toast('Logo usunięte.'), again()) }, icon('fa-solid fa-eraser'), ' Usuń logo'));
   if (c.description) tools.push(el('button', { onclick: async () => (await confirmModal({ title: 'Usunąć opis tej społeczności?', ok: 'Usuń opis', okIcon: 'fa-solid fa-eraser', danger: true })) && (await guard(() => api('DELETE', `/v1/admin/communities/${id}/description`))) && (toast('Opis usunięty.'), again()) }, icon('fa-solid fa-eraser'), ' Usuń opis'));
@@ -123,11 +131,11 @@ async function communityPage(id, q = '') {
     if (await confirmModal({ title: `Usunąć społeczność „${c.name}”?`, text: `Razem z czatem dla wszystkich ${c.members} członków.`, ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })
       && (await guard(() => api('DELETE', `/v1/admin/communities/${id}`)))) {
       toast('Społeczność usunięta.');
-      communitiesPage();
+      if (inView(main, id)) communitiesPage('', main);
     }
   } }, icon('fa-solid fa-trash-can'), ' Usuń społeczność'));
   const search = el('input', { type: 'search', placeholder: 'Szukaj członka', value: q });
-  search.addEventListener('keydown', (e) => e.key === 'Enter' && communityPage(id, search.value.trim()));
+  search.addEventListener('keydown', (e) => e.key === 'Enter' && communityPage(id, search.value.trim(), main));
   const members = res.members.map((m) => el('tr', {}, el('td', {}, el('b', { textContent: m.name }), el('span', { class: 'muted', textContent: ` @${m.handle}` })),
     el('td', { textContent: ROLES[m.role] ?? m.role }), el('td', { class: 'hide-sm', textContent: fmtDate(m.joinedAt) }),
     el('td', { class: 'muted small', textContent: m.mutedUntil > Date.now() ? `wyciszony do ${fmtDate(m.mutedUntil)}` : '' })));
@@ -139,7 +147,6 @@ async function communityPage(id, q = '') {
       again();
     }
   };
-  const extra = await linksCard(id, c, again);
   main.replaceChildren(
     el('div', { class: 'page-head' }, back, el('h1', {}, logoOf(c), ' ', c.name, c.tag ? el('span', { class: 'muted', textContent: ` #${c.tag}` }) : '', c.verified ? ' ' : '', verifiedMark(c))),
     el('div', { class: 'glass card' },
@@ -149,7 +156,7 @@ async function communityPage(id, q = '') {
     extra,
     el('div', { class: 'glass card' }, el('h2', {}, icon('fa-solid fa-flag'), ' Zgłoszenia'), reportsTable(res.reports, resolve, false)),
     el('div', { class: 'glass card' }, el('h2', {}, icon('fa-solid fa-users'), ` Członkowie (${res.total})`),
-      el('div', { class: 'row' }, search, el('button', { onclick: () => communityPage(id, search.value.trim()) }, icon('fa-solid fa-magnifying-glass'))),
+      el('div', { class: 'row' }, search, el('button', { onclick: () => communityPage(id, search.value.trim(), main) }, icon('fa-solid fa-magnifying-glass'))),
       el('table', {}, el('tbody', {}, ...members))),
     el('div', { class: 'glass card' }, el('h2', {}, icon('fa-solid fa-clock-rotate-left'), ' Dziennik społeczności'),
       log.length ? el('table', {}, el('tbody', {}, ...log)) : el('p', { class: 'muted', textContent: 'Pusto.' })));

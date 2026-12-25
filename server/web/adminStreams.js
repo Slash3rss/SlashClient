@@ -3,7 +3,7 @@
 // the platforms' consoles, every linked channel with its live state, unlinking one by force and
 // asking the platforms right now. Intervals and limits are in Ustawienia → Streamy, the switch in
 // Ustawienia → Funkcje. Every change goes to the log (Dziennik).
-import { $, api, confirmModal, copyText, el, errorText, fmtDate, guard, icon, toast } from './common.js';
+import { $, api, confirmModal, copyText, el, errorText, fmtDate, guard, icon, redraw, toast } from './common.js';
 import { platformIcon } from './profileStream.js';
 
 const ERRORS = {
@@ -32,10 +32,11 @@ export async function streamsPage() {
   const main = $('#main');
   data = await guard(() => api('GET', '/v1/admin/streams'));
   if (!data || !main.isConnected) return;
-  draw();
+  draw(main);
 }
 
-function draw() {
+/** `saved`: the platform just saved, see `redraw`. */
+function draw(main, saved) {
   const copy = (text) => el('button', { type: 'button', class: 'icon-btn', title: 'Kopiuj', ariaLabel: 'Kopiuj', onclick: () => copyText(text, 'Skopiowano.') }, icon('fa-regular fa-copy'));
   const address = (label, value) => el('div', { class: 'st-field' }, el('span', { textContent: label }), el('div', { class: 'row' }, el('code', { class: 'grow sup-code', textContent: value }), copy(value)));
   const reconcile = el('button', { type: 'button', onclick: async () => {
@@ -46,7 +47,7 @@ function draw() {
     data = res;
     const parts = Object.entries(res.result).map(([p, r]) => `${p}: ${r.checked}${r.ok ? '' : ` (${r.message})`}`);
     toast(parts.length ? `Sprawdzono kanały – ${parts.join(', ')}.` : 'Żadna platforma nie jest skonfigurowana.');
-    draw();
+    draw(main);
   } }, icon('fa-solid fa-rotate'), 'Sprawdź teraz');
 
   const card = (p) => {
@@ -57,7 +58,7 @@ function draw() {
     const save = async (extra) => {
       const body = { enabled: enabled.checked, clientId: clientId.value.trim(), ...(secret.value.trim() ? { clientSecret: secret.value.trim() } : {}), ...extra };
       const res = await call('POST', `/v1/admin/streams/providers/${p.id}`, body);
-      if (res) { data = res; toast('Zapisano.'); draw(); }
+      if (res) { data = res; toast('Zapisano.'); draw(main, p.id); }
     };
     const result = el('p', { class: 'small muted' });
     const test = el('button', { type: 'button', onclick: async () => {
@@ -67,7 +68,7 @@ function draw() {
       result.style.color = res?.ok ? 'var(--green)' : '#fca5a5';
     } }, icon('fa-solid fa-plug-circle-check'), 'Test połączenia');
     const run = p.lastRun?.at ? `Ostatnie sprawdzenie: ${fmtDate(p.lastRun.at)} · kanałów ${p.lastRun.checked}${p.lastRun.ok ? '' : ` · ${p.lastRun.message}`}` : 'Jeszcze nie sprawdzano.';
-    return el('div', { class: `glass card st-card${p.enabled ? '' : ' off'}` },
+    return el('div', { class: `glass card st-card${p.enabled ? '' : ' off'}`, dataset: { keep: p.id } },
       el('div', { class: 'row' }, platformIcon(p.id), el('h3', { class: 'grow', textContent: p.name }),
         p.ready ? el('span', { class: 'chip green', textContent: 'działa' }) : el('span', { class: 'chip', textContent: p.enabled ? 'brak kluczy' : 'wyłączony' }),
         p.paused ? el('span', { class: 'chip gold', title: 'Platforma odpowiedziała 429: serwer czeka do podanego czasu.', textContent: 'limit zapytań' }) : ''),
@@ -94,10 +95,10 @@ function draw() {
     el('td', {}, el('button', { type: 'button', class: 'icon-btn danger', title: 'Odłącz kanał (w dzienniku)', onclick: async () => {
       if (!await confirmModal({ title: `Odłączyć kanał ${a.login} od @${a.handle}?`, text: 'Gracz może go połączyć ponownie.', ok: 'Odłącz', okIcon: 'fa-solid fa-link-slash', danger: true })) return;
       const res = await call('DELETE', `/v1/admin/streams/accounts/${a.uuid}/${a.platform}`);
-      if (res) { data = res; toast('Odłączono.'); draw(); }
+      if (res) { data = res; toast('Odłączono.'); draw(main); }
     } }, icon('fa-solid fa-link-slash')))));
 
-  $('#main').replaceChildren(
+  redraw(main, saved,
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Streamy' }), reconcile),
     el('p', { class: 'muted', textContent: 'Gracze łączą kanały Twitch i Kick (to nie jest sposób logowania). Znajomi widzą znaczek LIVE i dostają jedno powiadomienie na stream, profil pokazuje transmisję. Liczą się tylko streamy z grami z listy (domyślnie Minecraft); lista, częstotliwość sprawdzania, limity i czas bez ponownych powiadomień są w Ustawienia → Streamy, wyłącznik w Ustawienia → Funkcje.' }),
     data.enabled ? '' : el('div', { class: 'glass card st-warn' }, icon('fa-solid fa-power-off'), el('div', {}, el('b', { textContent: 'Funkcja „Streamy” jest wyłączona' }), el('p', { class: 'muted small', textContent: 'Webhooki są dalej przyjmowane, ale nic nie trafia do graczy.' }))),

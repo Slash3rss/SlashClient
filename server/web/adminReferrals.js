@@ -1,7 +1,7 @@
 // The admin panel's invites (referrals.ts on the server): the program's settings, who invited most,
 // the latest codes typed in with how far each friend got, and rejecting an invite that was cheated
 // (a second account of one's own…). The server checks everything again; this only asks.
-import { $, api, confirmModal, el, fmtDate, guard, icon, promptModal, toast } from './common.js';
+import { $, api, confirmModal, el, fmtDate, guard, icon, promptModal, redraw, toast } from './common.js';
 import { sparks } from './sparks.js';
 
 let data;
@@ -17,14 +17,14 @@ async function load() {
   return res;
 }
 
-export async function referralsPage() {
-  const main = $('#main');
+/** `saved`: 'settings' once they are saved, see `redraw`. */
+export async function referralsPage(main = $('#main'), saved) {
   if (!(await load()) || !main.isConnected) return;
-  render();
+  render(main, saved);
 }
 
 /** The program's settings (the same as in Ustawienia → Zaproszenia). */
-function settingsCard() {
+function settingsCard(main) {
   const s = data.settings;
   const enabled = el('input', { type: 'checkbox', checked: s.enabled });
   const num = (value, min, max, step = 1) => el('input', { type: 'number', min, max, step, value });
@@ -47,9 +47,9 @@ function settingsCard() {
     } }));
     if (!res) return;
     toast(res.changed?.length ? 'Zapisano.' : 'Bez zmian.');
-    referralsPage();
+    referralsPage(main, 'settings');
   };
-  return el('form', { class: 'glass card ach-editor', onsubmit: save },
+  return el('form', { class: 'glass card ach-editor', dataset: { keep: 'settings' }, onsubmit: save },
     el('h3', {}, icon('fa-solid fa-sliders'), ' Ustawienia'),
     el('label', { class: 'opt' }, 'Zaproszenia włączone', el('span', { class: 'switch' }, enabled, el('span'))),
     el('div', { class: 'row two' }, field('Dni na wpisanie kodu', days, 'Od założenia konta.'), field('Limit policzonych na miesiąc', cap, 'Na zapraszającego; reszta czeka do następnego miesiąca.')),
@@ -74,7 +74,7 @@ function statsCard() {
       r.rejected ? el('span', { class: 'chip red', title: 'Odrzucone', textContent: `−${r.rejected}` }) : '')) : [el('p', { class: 'muted small', textContent: 'Jeszcze nikt nikogo nie zaprosił.' })]));
 }
 
-async function reject(r) {
+async function reject(r, main) {
   const counted = r.status === 'counted';
   const reason = await promptModal({
     title: `Odrzucić zaproszenie @${r.invitee.handle}?`,
@@ -90,11 +90,10 @@ async function reject(r) {
   toast(res.rejected.was === 'counted'
     ? `Odrzucono. Iskry odebrane: ${[t.inviter ? 'zapraszającemu' : '', t.invitee ? 'zaproszonemu' : ''].filter(Boolean).join(' i ') || 'nikomu (wydane)'}.`
     : 'Odrzucono.');
-  await load();
-  render();
+  referralsPage(main);
 }
 
-function row(r) {
+function row(r, main) {
   const [label, cls] = STATUS[r.status] ?? [r.status, 'chip'];
   return el('div', { class: 'row holder' },
     el('span', { class: 'grow' },
@@ -103,10 +102,10 @@ function row(r) {
         + `${r.countedAt ? ` · policzone ${fmtDate(r.countedAt)}` : ''}${r.rejectedAt ? ` · odrzucone ${fmtDate(r.rejectedAt)}${r.rejectedBy ? ` przez @${r.rejectedBy}` : ''}${r.note ? `: ${r.note}` : ''}` : ''}` })),
     el('span', { class: cls, textContent: label }),
     r.status === 'counted' ? el('span', { class: 'chip gold', title: 'Iskry: zapraszający / zaproszony' }, el('span', { class: 'spark-sign', textContent: '✦' }), ` ${r.inviterSparks} / ${r.inviteeSparks}`) : '',
-    r.status !== 'rejected' ? el('button', { class: 'icon-btn', title: 'Odrzuć (oszukane zaproszenie)', onclick: () => reject(r) }, icon('fa-solid fa-ban')) : '');
+    r.status !== 'rejected' ? el('button', { class: 'icon-btn', title: 'Odrzuć (oszukane zaproszenie)', onclick: () => reject(r, main) }, icon('fa-solid fa-ban')) : '');
 }
 
-function render() {
+function render(main, saved) {
   const q = el('input', { type: 'search', placeholder: 'Szukaj (nick, kod)', value: filter.q });
   let timer;
   q.addEventListener('input', () => {
@@ -117,12 +116,12 @@ function render() {
     ...[['', 'Wszystkie'], ['pending', 'Czekają'], ['counted', 'Policzone'], ['rejected', 'Odrzucone']].map(([v, t]) => el('option', { value: v, textContent: t, selected: filter.status === v })));
   const list = el('div', { class: 'glass card' });
   const drawList = () => list.replaceChildren(el('h3', {}, icon('fa-solid fa-clock-rotate-left'), ' Ostatnio wpisane kody'),
-    ...(data.recent.length ? data.recent.map(row) : [el('p', { class: 'muted small', textContent: 'Nic tu nie ma.' })]));
+    ...(data.recent.length ? data.recent.map((r) => row(r, main)) : [el('p', { class: 'muted small', textContent: 'Nic tu nie ma.' })]));
   drawList();
-  $('#main').replaceChildren(
+  redraw(main, saved,
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Zaproszenia' })),
     el('p', { class: 'muted', textContent: 'Każdy gracz ma swój kod i link /z/<kod>. Nowy gracz może wpisać jeden kod w launcherze w pierwszych dniach konta (nie swój i nie kogoś, kogo sam zaprosił). Za policzone zaproszenia są Iskry i osiągnięcia z pelerynami.' }),
-    el('div', { class: 'chal-top' }, settingsCard(), statsCard()),
+    el('div', { class: 'chal-top' }, settingsCard(main), statsCard()),
     el('div', { class: 'row' }, q, status),
     list);
 }

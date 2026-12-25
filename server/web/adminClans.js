@@ -2,7 +2,7 @@
 // members and their roles, taking a member out, a new owner, a new name or tag (an offensive one that
 // got through), the logo off, or the whole clan removed. Everything goes to the log, and the clan's
 // members see the change at once in the launcher.
-import { $, api, confirmModal, el, fmtDate, guard, icon, linkRow, toast } from './common.js';
+import { $, api, confirmModal, el, fmtDate, guard, icon, inView, linkRow, openView, toast } from './common.js';
 
 const ROLES = { owner: 'lider', officer: 'oficer', member: 'członek' };
 
@@ -10,35 +10,33 @@ const logoOf = (c) => (c.logo
   ? el('img', { class: 'clan-logo', src: `/v1/clans/${encodeURIComponent(c.id)}/logo.png?v=${c.logo}`, alt: '', width: 32, height: 32 })
   : el('span', { class: 'clan-logo clan-logo-none', textContent: c.tag.slice(0, 3) }));
 
-export async function clansPage(q = '') {
-  const main = $('#main');
-  const res = await guard(() => api('GET', `/v1/admin/clans?q=${encodeURIComponent(q)}`));
+export async function clansPage(q = '', main = $('#main')) {
+  const res = await openView(main, 'list', () => guard(() => api('GET', `/v1/admin/clans?q=${encodeURIComponent(q)}`)));
   if (!res) return;
   const search = el('input', { type: 'search', placeholder: 'Szukaj: tag, nazwa, @lider', value: q, 'aria-label': 'Szukaj klanu' });
-  search.addEventListener('keydown', (e) => e.key === 'Enter' && clansPage(search.value.trim()));
-  const rows = res.clans.map((c) => linkRow(() => clanPage(c.id),
+  search.addEventListener('keydown', (e) => e.key === 'Enter' && clansPage(search.value.trim(), main));
+  const rows = res.clans.map((c) => linkRow(() => clanPage(c.id, main),
     el('td', {}, logoOf(c)),
     el('td', {}, el('b', { textContent: `[${c.tag}]` }), ' ', c.name),
     el('td', { textContent: String(c.members) }),
     el('td', { class: 'hide-sm', textContent: c.ownerHandle ? `@${c.ownerHandle}` : '—' }),
     el('td', { class: 'hide-sm', textContent: fmtDate(c.createdAt) }),
-    el('td', {}, el('button', { onclick: () => clanPage(c.id) }, icon('fa-solid fa-magnifying-glass'), el('span', { class: 'hide-sm', textContent: ' Szczegóły' })))));
+    el('td', {}, el('button', { onclick: () => clanPage(c.id, main) }, icon('fa-solid fa-magnifying-glass'), el('span', { class: 'hide-sm', textContent: ' Szczegóły' })))));
   main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Klany' })),
     el('p', { class: 'muted', textContent: 'Tag i logo klanu widać przy nicku jego członków w launcherze i w grze. Obraźliwy tag, nazwę albo logo można zmienić lub usunąć bez usuwania klanu.' }),
-    el('div', { class: 'glass card' }, el('div', { class: 'row' }, search, el('button', { onclick: () => clansPage(search.value.trim()) }, icon('fa-solid fa-magnifying-glass'), ' Szukaj')),
+    el('div', { class: 'glass card' }, el('div', { class: 'row' }, search, el('button', { onclick: () => clansPage(search.value.trim(), main) }, icon('fa-solid fa-magnifying-glass'), ' Szukaj')),
       rows.length
         ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Logo' }), el('th', { textContent: 'Klan' }), el('th', { textContent: 'Członkowie' }), el('th', { class: 'hide-sm', textContent: 'Lider' }), el('th', { class: 'hide-sm', textContent: 'Od' }), el('th', { textContent: '' }))), el('tbody', {}, ...rows))
         : el('p', { class: 'muted', textContent: q ? 'Nic nie pasuje.' : 'Nie ma jeszcze klanów.' })));
 }
 
-async function clanPage(id) {
-  const main = $('#main');
-  const res = await guard(() => api('GET', `/v1/admin/clans/${encodeURIComponent(id)}`));
+async function clanPage(id, main) {
+  const res = await openView(main, id, () => guard(() => api('GET', `/v1/admin/clans/${encodeURIComponent(id)}`)));
   if (!res) return;
   const c = res.clan;
-  const again = () => clanPage(id);
-  const back = el('button', { onclick: () => clansPage() }, icon('fa-solid fa-arrow-left'), ' Wszystkie');
+  const again = () => { if (inView(main, id)) clanPage(id, main); };
+  const back = el('button', { onclick: () => clansPage('', main) }, icon('fa-solid fa-arrow-left'), ' Wszystkie');
 
   // a new name and/or tag
   const tag = el('input', { type: 'text', value: c.tag, maxLength: 5, size: 6, 'aria-label': 'Tag klanu' });
@@ -60,7 +58,7 @@ async function clanPage(id) {
     if (await confirmModal({ title: `Usunąć klan [${c.tag}] ${c.name}?`, text: `Zniknie razem z czatem dla wszystkich ${res.members.length} członków.`, ok: 'Usuń klan', okIcon: 'fa-solid fa-trash-can', danger: true })
       && (await guard(() => api('DELETE', `/v1/admin/clans/${id}`)))) {
       toast('Klan usunięty.');
-      clansPage();
+      if (inView(main, id)) clansPage('', main);
     }
   } }, icon('fa-solid fa-trash-can'), ' Usuń klan'));
 

@@ -3,7 +3,7 @@
 // short status friends see ("Gra na SkyUp.pl · S3 (Wyspy)"), and what Discord shows there. The
 // server checks every pattern (both the game's Java and JavaScript must read it alike, and nothing
 // that backtracks for long); "Sprawdź" runs a rule against a pasted header. Changes go to the log.
-import { api, confirmModal, el, errorText, icon, toast } from './common.js';
+import { api, confirmModal, el, errorText, icon, redraw, toast } from './common.js';
 
 const ERRORS = {
   bad_server: 'Zły adres serwera (np. skyup.pl).', bad_name: 'Nazwa do 48 znaków.', bad_strip: 'Znaki do obcięcia: do 16.',
@@ -45,30 +45,36 @@ async function load() {
 const field = (label, input, hint) => el('label', { class: 'st-field' }, el('span', { textContent: label }), input, hint ? el('small', { class: 'muted', textContent: hint }) : '');
 const text = (value, placeholder, max) => el('input', { type: 'text', value: value ?? '', placeholder: placeholder ?? '', maxLength: max ?? 256 });
 
-function draw() {
+let news = 0;
+
+/** The section with what the server has now; `saved` is the card just saved, removed or cancelled (see `redraw`). */
+function draw(saved) {
   const add = el('button', { type: 'button', onclick: () => box.querySelector('.sr-list').prepend(card(EMPTY)) }, icon('fa-solid fa-plus'), 'Nowa reguła');
-  box.replaceChildren(
+  // the new rules not saved yet are only here, so they are carried over
+  const fresh = [...box.querySelectorAll('.sr-card')].filter((c) => c.dataset.keep.startsWith('new:') && c.dataset.keep !== saved);
+  redraw(box, saved,
     el('div', { class: 'row' }, el('h2', { class: 'grow sup-h', textContent: 'Statusy z listy graczy (Tab)' }), add),
     el('p', { class: 'muted', textContent: 'Mod czyta tekst nad i pod listą graczy serwera i robi z niego krótki status, który znajomi widzą obok serwera (launcher i okno znajomych w grze), np. „Gra na SkyUp.pl · S3 (Wyspy)”. Tylko u graczy, którzy pokazują znajomym serwer. Kody kolorów (§) są usuwane, linie przycinane ze znaków z pola „Obcinaj” i spacji. Wzorzec to wyrażenie regularne z grupami z nazwą, np. (?<sector>…); wartości można przemianować w tabeli nazw; szablon składa status z grup. Reguła działa też na subdomenach (play.skyup.pl).' }),
     defaultsCard(),
-    el('div', { class: 'sr-list partner-list' }, ...(data.rules.length ? data.rules.map(card) : [el('p', { class: 'muted', textContent: 'Nie ma jeszcze reguł.' })])));
+    el('div', { class: 'sr-list partner-list' }, ...fresh, ...(data.rules.length ? data.rules.map(card) : [el('p', { class: 'muted', textContent: 'Nie ma jeszcze reguł.' })])));
 }
 
 function defaultsCard() {
   const d = data.defaults;
   const largeImage = text(d.largeImage, 'https://… albo klucz, np. logo'), largeText = text(d.largeText, 'SlashClient', 128);
   const smallImage = text(d.smallImage, 'https://… (opcjonalnie)'), smallText = text(d.smallText, '', 128);
-  return el('div', { class: 'glass card' },
+  return el('div', { class: 'glass card', dataset: { keep: 'defaults' } },
     el('h3', { textContent: 'Discord: domyślny wygląd' }),
     el('p', { class: 'muted small', textContent: 'Obrazki w Rich Presence, gdy żadna reguła nie pasuje do serwera (albo reguła nie ma własnych). Puste: logo SlashClient. Obrazek to adres https (Discord pokazuje obrazki z zewnątrz) albo klucz zasobu z aplikacji Discord.' }),
     el('div', { class: 'sr-grid' }, field('Duży obrazek', largeImage), field('Tekst dużego obrazka', largeText), field('Mały obrazek', smallImage), field('Tekst małego obrazka', smallText)),
     el('button', { type: 'button', class: 'primary', onclick: async () => {
       const res = await call('POST', '/v1/admin/status-defaults', { largeImage: largeImage.value, largeText: largeText.value, smallImage: smallImage.value, smallText: smallText.value });
-      if (res) { data = res; toast('Zapisano.'); draw(); }
+      if (res) { data = res; toast('Zapisano.'); draw('defaults'); }
     } }, icon('fa-solid fa-check'), 'Zapisz'));
 }
 
 function card(r) {
+  const keep = r.id ? `rule:${r.id}` : `new:${++news}`;
   const server = text(r.server, 'skyup.pl', 253), name = text(r.name, 'SkyUp.pl', 48), strip = text(r.strip, '»« ', 16), template = text(r.template, '{sector}', 64);
   const enabled = el('input', { type: 'checkbox', checked: r.enabled !== false });
   const rows = el('div', { class: 'sr-extractors' });
@@ -129,16 +135,16 @@ function card(r) {
 
   const save = el('button', { type: 'button', class: 'primary', onclick: async () => {
     const res = await call('POST', r.id ? `/v1/admin/status-rules/${r.id}` : '/v1/admin/status-rules', read());
-    if (res) { data = res; toast('Zapisano.'); draw(); }
+    if (res) { data = res; toast('Zapisano.'); draw(keep); }
   } }, icon('fa-solid fa-check'), 'Zapisz');
   const remove = el('button', { type: 'button', class: 'danger', onclick: async () => {
-    if (!r.id) return draw();
+    if (!r.id) return draw(keep);
     if (!await confirmModal({ title: `Usunąć regułę statusów dla ${r.server}?`, ok: 'Usuń', okIcon: 'fa-solid fa-trash-can', danger: true })) return;
     const res = await call('DELETE', `/v1/admin/status-rules/${r.id}`);
-    if (res) { data = res; draw(); }
+    if (res) { data = res; draw(keep); }
   } }, icon('fa-solid fa-trash-can'), r.id ? 'Usuń' : 'Anuluj');
 
-  return el('div', { class: `glass card sr-card${r.enabled === false ? ' off' : ''}` },
+  return el('div', { class: `glass card sr-card${r.enabled === false ? ' off' : ''}`, dataset: { keep } },
     el('div', { class: 'row' }, el('h3', { class: 'grow', textContent: r.id ? (r.name || r.server) : 'Nowa reguła' }),
       el('label', { class: 'row small' }, el('span', { class: 'switch' }, enabled, el('span')), 'Włączona')),
     el('div', { class: 'sr-grid' }, field('Serwer', server, 'Z subdomenami.'), field('Nazwa u znajomych', name, '„Gra na …”; puste: adres.'), field('Obcinaj z brzegów linii', strip), field('Szablon statusu', template, 'np. {sector} albo {mode} · {sector}')),

@@ -4,7 +4,7 @@
 // and a live preview (rendered by the server, exactly as the site shows it); it is saved as a draft
 // or published, and every version stays in the history to view, compare and restore. Pictures are
 // uploaded here and put into the text with the picker.
-import { $, ApiError, L, api, confirmModal, el, fmtDate, guard, icon, promptModal, toast, token, watchUnsaved } from './common.js';
+import { $, ApiError, L, api, confirmModal, el, fmtDate, guard, icon, inView, openView, promptModal, toast, token, watchUnsaved } from './common.js';
 import { diffView, lineDiff } from './adminLegal.js';
 import { iconField } from './iconPicker.js';
 
@@ -51,9 +51,8 @@ const stateChip = (s) => {
   return el('span', { class: 'wk-chips' }, ...chips);
 };
 
-export async function wikiPage() {
-  const main = $('#main');
-  const res = await guard(() => api('GET', '/v1/admin/wiki'));
+export async function wikiPage(main = $('#main')) {
+  const res = await openView(main, 'list', () => guard(() => api('GET', '/v1/admin/wiki')));
   if (!res) return;
   const sections = [...res.sections, { id: 'inne', pl: 'Inne', icon: 'fa-folder' }];
 
@@ -66,7 +65,7 @@ export async function wikiPage() {
     if (!SLUG.test(slug.value.trim())) return toast('Adres: małe litery, cyfry i myślniki, np. launcher-profile.', true);
     if (!titlePl.value.trim()) return toast('Wpisz polski tytuł.', true);
     const r = await guard(() => api('POST', '/v1/admin/wiki/pages', { slug: slug.value.trim(), section: section.value, title: titlePl.value, titleEn: titleEn.value }));
-    if (r) { toast('Strona utworzona jako szkic. Uzupełnij treść i opublikuj.'); editor(r.slug); }
+    if (r) { toast('Strona utworzona jako szkic. Uzupełnij treść i opublikuj.'); if (inView(main, 'list')) editor(r.slug, main); }
   } }, icon('fa-solid fa-plus'), 'Utwórz');
   const newCard = el('div', { class: 'glass card wk-new' },
     el('h3', {}, icon('fa-solid fa-file-circle-plus'), ' Nowa strona'),
@@ -89,7 +88,7 @@ export async function wikiPage() {
           el('td', {}, stateChip(p.langs.en)),
           el('td', {}, el('div', { class: 'row wk-actions' },
             el('a', { class: 'btn', href: `/wiki/${p.slug}`, target: '_blank', rel: 'noopener', title: 'Otwórz na stronie' }, icon('fa-solid fa-arrow-up-right-from-square')),
-            el('button', { class: 'primary', onclick: () => editor(p.slug) }, icon('fa-solid fa-pen'), 'Edytuj')))))))));
+            el('button', { class: 'primary', onclick: () => editor(p.slug, main) }, icon('fa-solid fa-pen'), 'Edytuj')))))))));
   }).filter(Boolean);
 
   const deleted = res.deleted.length ? el('details', { class: 'glass card wk-deleted' },
@@ -97,7 +96,7 @@ export async function wikiPage() {
     ...res.deleted.map((d) => el('div', { class: 'row' }, el('code', { class: 'grow', textContent: d.slug }), el('span', { class: 'muted small', textContent: fmtDate(d.at) }),
       el('button', { onclick: async () => {
         const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${d.slug}/undelete`));
-        if (r) { toast('Strona przywrócona razem z historią.'); wikiPage(); }
+        if (r) { toast('Strona przywrócona razem z historią.'); if (inView(main, 'list')) wikiPage(main); }
       } }, icon('fa-solid fa-rotate-left'), 'Przywróć')))) : '';
 
   main.replaceChildren(
@@ -181,11 +180,14 @@ const HELP = [
   ['| A | B |\\n|---|---|', 'tabela'],
 ];
 
-async function editor(slug) {
-  const main = $('#main');
-  let state = await guard(() => api('GET', `/v1/admin/wiki/pages/${slug}`));
+async function editor(slug, main) {
+  let index;
+  let state = await openView(main, slug, async () => {
+    const page = await guard(() => api('GET', `/v1/admin/wiki/pages/${slug}`));
+    if (page) index = await guard(() => api('GET', '/v1/admin/wiki'));
+    return page;
+  });
   if (!state) return;
-  const index = await guard(() => api('GET', '/v1/admin/wiki'));
   const sections = [...(index?.sections ?? []), { id: 'inne', pl: 'Inne' }];
   let lang = 'pl';
   /** Each language's text in the editor (kept when switching tabs) and what was last saved. */
@@ -272,17 +274,19 @@ async function editor(slug) {
   // the shared details: both languages' texts take them (the other language then has unsaved changes too)
   for (const input of [sectionSel, order, iconIn]) input.addEventListener('input', changed);
 
-  function load(next, keepOther = true) {
-    // what the other language had in the editor stays, unless it was saved meanwhile
-    const kept = keepOther && work.pl ? { ...work } : undefined;
+  function load(next) {
     state = next;
-    for (const l of ['pl', 'en']) {
-      const unsaved = kept && kept[l] && textOf(l) !== base[l];
-      if (unsaved && l !== lang) continue;
-      loadLang(l);
-    }
-    applyShared(work[lang].meta);
+    // a language with something typed and not saved keeps it, also the one open: the tab may have been
+    // changed, or more typed, while the answer was on its way
+    const saved = ['pl', 'en'].filter((l) => !work[l] || !dirty(l));
+    for (const l of saved) loadLang(l);
+    if (saved.includes(lang)) applyShared(work[lang].meta);
     fill();
+  }
+  /** Puts another text of a language in the editor (the code's, an older version), dropping what was typed there. */
+  function put(l, body) {
+    loadLang(l, body);
+    if (l === lang) applyShared(work[l].meta);
   }
   function applyShared(m) {
     sectionSel.value = sections.some((s) => s.id === m.section) ? m.section : 'inne';
@@ -292,30 +296,33 @@ async function editor(slug) {
 
   const save = (publish) => async () => {
     read();
-    const body = textOf(lang);
+    // the language saved, whichever tab is open when the answer comes
+    const l = lang;
+    const body = textOf(l);
     if (publish) {
-      const s = state.langs[lang];
+      const s = state.langs[l];
       const diff = lineDiff((s.published?.body ?? '').replace(/\r\n?/g, '\n'), body);
       const added = diff.filter(([k]) => k === '+').length;
       const removed = diff.filter(([k]) => k === '-').length;
       if (!await confirmModal({
-        title: `Opublikować „${work[lang].title}” (${LANG_NAMES[lang]})?`, text: 'Strona i launcher od razu pokażą ten tekst.', icon: 'fa-solid fa-upload',
+        title: `Opublikować „${work[l].title}” (${LANG_NAMES[l]})?`, text: 'Strona i launcher od razu pokażą ten tekst.', icon: 'fa-solid fa-upload',
         list: [s.published ? (added || removed ? `Względem opublikowanej: +${added} / −${removed} linii` : 'Tekst jak w opublikowanej wersji.') : 'Pierwsza publikacja w tym języku.',
           s.seed.exists ? 'Po publikacji strona przestaje się aktualizować z kodu (do przywrócenia wersji z kodu).' : '',
           note.value.trim() ? `Notatka: „${note.value.trim()}”` : 'Bez notatki.'].filter(Boolean),
         ok: 'Opublikuj', okIcon: 'fa-solid fa-upload',
       })) return;
     }
-    const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/${lang}/${publish ? 'publish' : 'draft'}`, { body, note: note.value }));
+    const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/${l}/${publish ? 'publish' : 'draft'}`, { body, note: note.value }));
     if (!r) return;
     toast(publish ? 'Opublikowano.' : 'Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.');
     if (publish) note.value = '';
-    base[lang] = body;
+    base[l] = body;
     load(r);
   };
 
   function renderSeed() {
-    const s = state.langs[lang].seed;
+    const l = lang;
+    const s = state.langs[l].seed;
     if (!s.exists) { seedBox.replaceChildren(); return; }
     const parts = [s.follows
       ? el('span', { class: 'chip green', title: 'Nikt nie zmieniał tej strony w panelu: po wdrożeniu nowej wersji serwera pokaże nowy tekst z kodu.' }, icon('fa-solid fa-code'), 'Aktualizuje się z kodu')
@@ -323,26 +330,27 @@ async function editor(slug) {
     if (!s.follows && s.differs) {
       parts.push(s.newer ? el('span', { class: 'chip sky', textContent: 'W kodzie jest nowsza wersja' }) : el('span', { class: 'chip', textContent: 'Kod ma inny tekst' }),
         el('button', { class: 'small', title: 'Tylko do edytora: przejrzyj, porównaj i opublikuj sam(a).', onclick: async () => {
-          const r = await guard(() => api('GET', `/v1/admin/wiki/pages/${state.slug}/${lang}/seed`));
+          const r = await guard(() => api('GET', `/v1/admin/wiki/pages/${state.slug}/${l}/seed`));
           if (!r) return;
-          if (dirty(lang) && !await confirmModal(DISCARD)) return;
+          if (dirty(l) && !await confirmModal(DISCARD)) return;
           const p = parse(r.body);
-          work[lang] = { title: p.title, description: p.meta.description, content: p.content, meta: p.meta };
-          applyShared(p.meta);
+          work[l] = { title: p.title, description: p.meta.description, content: p.content, meta: p.meta };
+          if (l === lang) applyShared(p.meta);
           fill();
           toast('Wczytano tekst z kodu do edytora. Przejrzyj podgląd i opublikuj.');
         } }, icon('fa-solid fa-file-import'), 'Wczytaj do edytora'),
         el('button', { class: 'small', title: 'Publikuje tekst z kodu; strona znów będzie się sama aktualizować po wdrożeniach.', onclick: async () => {
-          if (!await confirmModal({ title: 'Przywrócić wersję z kodu?', text: `Strona (${LANG_NAMES[lang]}) od razu pokaże tekst z kodu i znów będzie się aktualizować po wdrożeniach. Obecny tekst zostaje w historii.`, ok: 'Przywróć z kodu', okIcon: 'fa-solid fa-code', danger: dirty(lang) })) return;
-          const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/${lang}/seed`));
-          if (r) { toast('Przywrócono wersję z kodu.'); loadLang(lang, r.langs[lang].published.body); load(r); }
+          if (!await confirmModal({ title: 'Przywrócić wersję z kodu?', text: `Strona (${LANG_NAMES[l]}) od razu pokaże tekst z kodu i znów będzie się aktualizować po wdrożeniach. Obecny tekst zostaje w historii.`, ok: 'Przywróć z kodu', okIcon: 'fa-solid fa-code', danger: dirty(lang) })) return;
+          const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/${l}/seed`));
+          if (r) { toast('Przywrócono wersję z kodu.'); put(l, r.langs[l].published.body); load(r); }
         } }, icon('fa-solid fa-code'), 'Przywróć wersję z kodu'));
     }
     seedBox.replaceChildren(...parts);
   }
 
   function renderHistory() {
-    const s = state.langs[lang];
+    const l = lang;
+    const s = state.langs[l];
     const pubId = s.published?.id;
     const rows = s.versions.map((v) => {
       const kind = v.publishedAt
@@ -363,9 +371,9 @@ async function editor(slug) {
         preview.replaceChildren(diffView(lineDiff(full.body.replace(/\r\n?/g, '\n'), textOf(lang))));
       } }, icon('fa-solid fa-code-compare'));
       const restore = el('button', { title: 'Przywróć jako nowy szkic', onclick: async () => {
-        if (dirty(lang) && !await confirmModal({ title: `Przywrócić wersję #${v.id}?`, text: 'W edytorze są niezapisane zmiany. Przepadną, a ta wersja wróci jako nowy szkic.', ok: 'Przywróć', okIcon: 'fa-solid fa-clock-rotate-left', danger: true })) return;
+        if (dirty(l) && !await confirmModal({ title: `Przywrócić wersję #${v.id}?`, text: 'W edytorze są niezapisane zmiany. Przepadną, a ta wersja wróci jako nowy szkic.', ok: 'Przywróć', okIcon: 'fa-solid fa-clock-rotate-left', danger: true })) return;
         const r = await guard(() => api('POST', `/v1/admin/wiki/versions/${v.id}/restore`));
-        if (r) { toast(`Wersja #${v.id} przywrócona jako szkic — opublikuj, żeby trafiła na stronę.`); loadLang(lang, r.langs[lang].draft?.body); load(r); }
+        if (r) { toast(`Wersja #${v.id} przywrócona jako szkic — opublikuj, żeby trafiła na stronę.`); put(l, r.langs[l].draft?.body); load(r); }
       } }, icon('fa-solid fa-clock-rotate-left'));
       return el('tr', {},
         el('td', { textContent: `#${v.id}` }),
@@ -411,13 +419,13 @@ async function editor(slug) {
     if (to === null || to.trim() === state.slug) return;
     if (!SLUG.test(to.trim())) return toast('Adres: małe litery, cyfry i myślniki.', true);
     const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/rename`, { to: to.trim() }));
-    if (r) { toast(`Nowy adres: /wiki/${r.slug}`); editor(r.slug); }
+    if (r) { toast(`Nowy adres: /wiki/${r.slug}`); if (inView(main, slug)) editor(r.slug, main); }
   } }, icon('fa-solid fa-i-cursor'), 'Zmień adres');
   const remove = el('button', { class: 'danger', onclick: async () => {
     if (!await confirmModal({ title: `Usunąć stronę „${work.pl.title}”?`, text: 'Zniknie ze strony, z launchera i z listy w obu językach. Historia zostaje: stronę można przywrócić z listy „Usunięte strony”.', ok: 'Usuń', okIcon: 'fa-solid fa-trash', danger: true, icon: 'fa-solid fa-trash' })) return;
-    if (await guard(() => api('DELETE', `/v1/admin/wiki/pages/${state.slug}`))) { toast('Strona usunięta.'); wikiPage(); }
+    if (await guard(() => api('DELETE', `/v1/admin/wiki/pages/${state.slug}`))) { toast('Strona usunięta.'); if (inView(main, slug)) wikiPage(main); }
   } }, icon('fa-solid fa-trash'), 'Usuń');
-  const back = el('button', { onclick: async () => { if (!anyDirty() || await confirmModal(DISCARD)) wikiPage(); } }, icon('fa-solid fa-arrow-left'), 'Wiki');
+  const back = el('button', { onclick: async () => { if (!anyDirty() || await confirmModal(DISCARD)) wikiPage(main); } }, icon('fa-solid fa-arrow-left'), 'Wiki');
   const open = el('a', { class: 'btn', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = state.langs[lang].path; } }, icon('fa-solid fa-arrow-up-right-from-square'), 'Na stronie');
   const field = (label, input, cls = '') => el('label', { class: `hm-field ${cls}` }, el('span', { class: 'hm-label', textContent: label }), input);
 
@@ -442,7 +450,7 @@ async function editor(slug) {
           el('table', {}, el('tbody', {}, ...HELP.map(([a, b]) => el('tr', {}, el('td', {}, el('code', { textContent: a.replace('\\n', '\n') })), el('td', { class: 'muted small', textContent: b }))))))),
       el('div', { class: 'glass card lg-pane' }, el('div', { class: 'row lg-pane-head' }, previewTitle, backToLive), preview)),
     el('div', { class: 'glass card' }, history));
-  load(state, false);
+  load(state);
   window.addEventListener('beforeunload', (e) => { if ($('.lg-source') === area && anyDirty()) e.preventDefault(); });
   watchUnsaved(area, anyDirty);
 }

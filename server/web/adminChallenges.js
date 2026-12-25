@@ -2,7 +2,7 @@
 // a player gets a day and a week, the bonus for finishing all of them, the pool (switch each on and
 // off, its target, reward and weight, new ones from a metric the server counts itself) and how many
 // players got and finished each. The server checks everything again; this only asks.
-import { $, changedFrom, confirmModal, el, fmtDate, guard, icon, api, toast } from './common.js';
+import { $, changedFrom, confirmModal, el, fmtDate, guard, icon, api, inView, openView, redraw, toast } from './common.js';
 import { sparks } from './sparks.js';
 
 let data;
@@ -19,14 +19,13 @@ function left(at) {
   return d ? `${d} d ${h} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
 }
 
-export async function challengesPage() {
-  const main = $('#main');
-  if (!(await load()) || !main.isConnected) return;
-  renderList();
+/** `saved`: 'settings' once they are saved, see `redraw`. */
+export async function challengesPage(main = $('#main'), saved) {
+  if (await openView(main, 'list', load)) renderList(main, saved);
 }
 
 /** The switch, K and M and the bonuses: the server's settings (also in Ustawienia → Osiągnięcia i Iskry). */
-function settingsCard() {
+function settingsCard(main) {
   const s = data.settings;
   const enabled = el('input', { type: 'checkbox', checked: s.enabled });
   const num = (value, max) => el('input', { type: 'number', min: 0, max, step: 1, value });
@@ -58,9 +57,9 @@ function settingsCard() {
     const res = await guard(() => api('POST', '/v1/admin/settings', { values }));
     if (!res) return;
     toast('Zapisano. Liczba wyzwań zmieni się od następnego dnia lub tygodnia.');
-    challengesPage();
+    if (inView(main, 'list')) challengesPage(main, 'settings');
   };
-  return el('form', { class: 'glass card ach-editor', onsubmit: save },
+  return el('form', { class: 'glass card ach-editor', dataset: { keep: 'settings' }, onsubmit: save },
     el('h3', {}, icon('fa-solid fa-sliders'), ' Ustawienia'),
     el('label', { class: 'opt' }, 'Wyzwania włączone', el('span', { class: 'switch' }, enabled, el('span'))),
     el('div', { class: 'row two' }, field('Wyzwań dziennie (0–10)', daily, 'Nowe o północy czasu polskiego.'), field('Wyzwań tygodniowo (0–10)', weekly, 'Nowe w poniedziałek o północy.')),
@@ -84,7 +83,7 @@ function statsCard() {
     el('p', { class: 'muted small', textContent: `Dzienne odnowią się za ${left(p.daily.endsAt)}, tygodniowe za ${left(p.weekly.endsAt)} (północ czasu polskiego). Zestaw gracza jest losowany raz na okres (zawsze ten sam na każdym urządzeniu) i zapisywany z celami i nagrodami: zmiany w puli działają od następnego okresu.` }));
 }
 
-function poolRow(c) {
+function poolRow(c, main) {
   const m = metricOf(c.metric);
   const st = c.stats;
   const toggle = el('input', { type: 'checkbox', checked: c.enabled, title: c.enabled ? 'Włączone' : 'Wyłączone' });
@@ -97,9 +96,9 @@ function poolRow(c) {
     }
     data = res;
     toast(toggle.checked ? 'Włączone (od następnego losowania).' : 'Wyłączone (kto już je ma w tym okresie, może je ukończyć).');
-    renderList();
+    if (inView(main, 'list')) renderList(main);
   });
-  return el('div', { class: `glass ach-admin-row chal-row${c.enabled ? '' : ' off'}`, role: 'button', tabIndex: 0, onclick: () => editor(c.id), onkeydown: (e) => { if (e.key === 'Enter') editor(c.id); } },
+  return el('div', { class: `glass ach-admin-row chal-row${c.enabled ? '' : ' off'}`, role: 'button', tabIndex: 0, onclick: () => editor(main, c.id), onkeydown: (e) => { if (e.key === 'Enter') editor(main, c.id); } },
     el('span', { class: 'switch', title: 'Włącz / wyłącz', onclick: (e) => e.stopPropagation() }, toggle, el('span')),
     el('span', { class: 'ach-admin-icon' }, icon(`fa-solid ${c.icon || m?.icon || 'fa-list-check'}`)),
     el('span', { class: 'grow' }, el('b', { textContent: c.preview }), el('small', { class: 'muted', textContent: ` ${c.id} · ${m?.name ?? c.metric}: ${c.target}${c.server ? ` · ${c.server}` : ''}` })),
@@ -111,7 +110,8 @@ function poolRow(c) {
     el('span', { class: 'chip', title: 'Ukończyli / dostali: dziś, w tym tygodniu, w 30 dni', textContent: `${c.period === 'daily' ? `dziś ${st.today.done}/${st.today.assigned}` : `tydzień ${st.week.done}/${st.week.assigned}`} · 30 d ${st.month.done}/${st.month.assigned}` }));
 }
 
-function renderList() {
+function renderList(main, saved) {
+  main.view = { name: 'list' };
   const sections = ['daily', 'weekly'].map((period) => {
     const list = data.challenges.filter((c) => c.period === period);
     const on = list.filter((c) => c.enabled && c.usable).length;
@@ -119,21 +119,23 @@ function renderList() {
     return el('section', { class: 'chal-pool' },
       el('h2', { textContent: `${PERIOD_NAMES[period]} (${on} włączonych, gracz dostaje ${want})` }),
       on < want ? el('p', { class: 'warn small', textContent: `Włączonych jest mniej niż ${want}: gracze dostaną tylko ${on}. Wyzwania liczące to samo nie trafiają do jednego zestawu.` }) : '',
-      el('div', { class: 'ach-admin-list' }, ...list.map(poolRow)));
+      el('div', { class: 'ach-admin-list' }, ...list.map((c) => poolRow(c, main))));
   });
   const recent = el('div', { class: 'glass card' }, el('h3', {}, icon('fa-solid fa-clock-rotate-left'), ' Ostatnio ukończone'),
     ...(data.recent.length ? data.recent.map((r) => el('div', { class: 'row holder' },
       el('span', { class: 'grow' }, el('b', { textContent: r.name }), el('small', { class: 'muted', textContent: ` @${r.handle} · ${r.text} · ${r.period.startsWith('d:') ? 'dzień' : 'tydzień od'} ${r.period.slice(2)}` })),
       spark(r.sparks), el('small', { class: 'muted', textContent: fmtDate(r.at) }))) : [el('p', { class: 'muted small', textContent: 'Jeszcze nikt.' })]));
-  $('#main').replaceChildren(
+  redraw(main, saved,
     el('div', { class: 'page-head' }, el('h1', { textContent: 'Wyzwania' }),
-      el('button', { class: 'primary', onclick: () => editor() }, icon('fa-solid fa-plus'), 'Nowe wyzwanie')),
+      el('button', { class: 'primary', onclick: () => editor(main) }, icon('fa-solid fa-plus'), 'Nowe wyzwanie')),
     el('p', { class: 'muted', textContent: 'Codzienne i tygodniowe zadania za Iskry. Liczy się tylko to, co serwer widzi sam (czas gry z połączonym launcherem, serwery, wiadomości z limitem dziennym, udostępnienia, spraye co 30 s, drużyny, głosy), i tylko od początku dnia lub tygodnia.' }),
-    el('div', { class: 'chal-top' }, settingsCard(), statsCard()),
+    el('div', { class: 'chal-top' }, settingsCard(main), statsCard()),
     ...sections, recent);
 }
 
-function editor(id) {
+function editor(main, id) {
+  const view = `editor:${id ?? ''}`;
+  main.view = { name: view };
   const now = id ? data.challenges.find((c) => c.id === id) : undefined;
   const isNew = !now;
   const c = now ? { ...now, server: now.server ?? '', icon: now.icon ?? '' } : { id: '', period: 'daily', metric: 'play_minutes', target: 30, sparks: 15, weight: 1, enabled: true, name: '', nameEn: '', icon: '', server: '', custom: true };
@@ -190,7 +192,7 @@ function editor(id) {
     if (!res) return;
     data = res;
     toast('Zapisano. Zmiany działają od następnego losowania (kto już ma to wyzwanie, kończy je na starych warunkach).');
-    editor(c.id);
+    if (inView(main, view)) editor(main, c.id);
   };
   const remove = async () => {
     if (!await confirmModal({
@@ -202,8 +204,9 @@ function editor(id) {
     if (!res) return;
     data = res;
     toast(now.custom ? 'Usunięto.' : 'Przywrócono domyślne.');
-    if (now.custom) renderList();
-    else editor(c.id);
+    if (!inView(main, view)) return;
+    if (now.custom) renderList(main);
+    else editor(main, c.id);
   };
 
   const form = el('form', { class: 'glass card ach-editor', onsubmit: save },
@@ -228,8 +231,8 @@ function editor(id) {
       el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-check'), isNew ? 'Utwórz' : 'Zapisz'),
       now && (now.custom || now.overridden) ? el('button', { type: 'button', class: now.custom ? 'danger' : '', onclick: remove }, icon(`fa-solid ${now.custom ? 'fa-trash' : 'fa-rotate-left'}`), now.custom ? 'Usuń' : 'Przywróć domyślne') : ''));
 
-  $('#main').replaceChildren(
-    el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe wyzwanie' : now.preview }), el('button', { onclick: () => renderList() }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
+  main.replaceChildren(
+    el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe wyzwanie' : now.preview }), el('button', { onclick: () => renderList(main) }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
     form);
   window.scrollTo(0, 0);
 }

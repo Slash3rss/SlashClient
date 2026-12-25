@@ -63,6 +63,25 @@ function leave() {
   for (const [remove, type, fn, opts] of listeners.splice(0)) remove(type, fn, opts);
 }
 
+let asking = false;
+/**
+ * Asks the page before leaving it: one with unsaved text (the admin panel) puts a promise of yes or no in the
+ * event's `detail.answer`. Its listener goes with the page like any other, see `leave`.
+ */
+async function mayLeave() {
+  // the question is open already: one answer is enough, and until it comes the page stays
+  if (asking) return false;
+  const e = new CustomEvent('slashclient-leaving', { detail: {} });
+  window.dispatchEvent(e);
+  if (!e.detail.answer) return true;
+  asking = true;
+  try {
+    return await e.detail.answer;
+  } finally {
+    asking = false;
+  }
+}
+
 let loads = 0;
 
 /**
@@ -134,6 +153,11 @@ export async function go(href, { push = true } = {}) {
     location.href = url.href;
     return;
   }
+  if (!await mayLeave()) return;
+  await load(url, push);
+}
+
+async function load(url, push) {
   const seq = ++navSeq;
   const slow = native.setTimeout(() => busy(true), 120);
   try {
@@ -168,8 +192,10 @@ async function show(url, push, seq) {
   if (seq !== navSeq) return;
   const swap = async () => {
     leave();
+    // a question still open or fading out is gone with the page, and must not leave the next one unable to scroll
+    document.documentElement.classList.remove('modal-open');
     if (push) history.pushState(null, '', url.href);
-    shown = url.pathname + url.search;
+    here(url);
     document.title = next.title;
     // the home page is Polish at / and English at /en
     document.documentElement.lang = next.documentElement.lang || 'pl';
@@ -251,14 +277,29 @@ native.docAdd('click', (e) => {
 });
 
 /** The page now shown (path and query): back or forward within one page only moves on it. */
-let shown = location.pathname + location.search;
+let shown;
+/** Its whole address, and its place in the browser's history (undefined in a browser that does not tell). */
+let address;
+let place;
+function here(url) {
+  shown = url.pathname + url.search;
+  address = url.href;
+  place = window.navigation?.currentEntry?.index;
+}
+here(location);
 // a page changing its own address (the bug list's filters) is still the same page
 const replace = history.replaceState.bind(history);
 history.replaceState = (state, title, href) => {
   replace(state, title, href);
-  shown = location.pathname + location.search;
+  here(location);
 };
-native.winAdd('popstate', () => {
+native.winAdd('popstate', async () => {
+  if (location.pathname + location.search === shown) return here(location);
+  const to = new URL(location.href);
+  if (await mayLeave()) return void load(to, location.href !== to.href);
+  // the browser has moved already: back to the page that stays (unless another press has done that meanwhile)
   if (location.pathname + location.search === shown) return;
-  void go(location.href, { push: false });
+  const now = window.navigation?.currentEntry?.index;
+  if (place === undefined || now === undefined) history.pushState(null, '', address);
+  else history.go(place - now);
 });
