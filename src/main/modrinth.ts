@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { downloadAll, fetchJson, sha1File, type DownloadTask, type ProgressFn } from './download';
 import { keepDamaged, readJsonList } from './jsonList';
-import { PresentMods, readModMeta } from './modcheck';
+import { modLoaders, PresentMods, readModMeta } from './modcheck';
 import { t } from '../shared/i18n';
 import { inGame, keepsOldPacks, rootOf, sharedPacksRoot, sharesPacks } from './sharedPacks';
 import { USER_AGENT } from '../shared/version';
@@ -86,7 +86,7 @@ export async function search({ query, type, gameVersion, loader, offset = 0 }: S
   const facets: string[][] = [[`project_type:${type}`]];
   if (gameVersion) facets.push([`versions:${gameVersion}`]);
   // loaders only matter for mods and modpacks
-  if (loader && (type === 'mod' || type === 'modpack')) facets.push([`categories:${loader}`]);
+  if (loader && (type === 'mod' || type === 'modpack')) facets.push((type === 'mod' ? modLoaders(loader) : [loader]).map((l) => `categories:${l}`));
   const params = new URLSearchParams({
     query,
     facets: JSON.stringify(facets),
@@ -159,7 +159,7 @@ const toInfo = (v: ModrinthVersion): VersionInfo => ({
 
 /** Loaders Modrinth uses for each kind of content, for compatibility filters. */
 function loadersFor(type: ContentType, loader?: string): string[] | undefined {
-  if (type === 'mod') return loader ? [loader] : undefined;
+  if (type === 'mod') return loader ? modLoaders(loader) : undefined;
   if (type === 'resourcepack') return ['minecraft'];
   return ['iris', 'optifine', 'canvas', 'vanilla'];
 }
@@ -182,7 +182,7 @@ export async function listContentVersions(projectId: string, type: ProjectType, 
 /** Newest version of a project that fits the game version (and loader, for mods). */
 async function pickVersion(projectId: string, gameVersion: string, loader?: string): Promise<ModrinthVersion> {
   const params = new URLSearchParams({ game_versions: JSON.stringify([gameVersion]) });
-  if (loader) params.set('loaders', JSON.stringify([loader]));
+  if (loader) params.set('loaders', JSON.stringify(modLoaders(loader)));
   const versions = await get<ModrinthVersion[]>(`${API}/project/${projectId}/version?${params}`);
   if (!versions.length) throw new Error(t('Brak wersji dla Minecraft {0}{1}.', gameVersion, loader ? ` (${loader})` : ''));
   return versions[0];
@@ -404,8 +404,9 @@ export async function resourcePackFile(projectId: string, gameVersion: string, v
 const there = (file: string) => fs.access(file).then(() => true, () => false);
 
 /**
- * Installs a project and, for mods, its required dependencies. Replaces older
- * files of the same project. Returns the titles that were installed.
+ * Installs a project and, for mods, its required dependencies. Replaces older files of the same project.
+ * Answers the titles that were installed, and those of the dependencies that could not be (no version for this
+ * game version, a failed download): the mod itself stays, the player hears what it lacks.
  */
 export async function installProject(
   gameDir: string,
@@ -417,17 +418,15 @@ export async function installProject(
   /** Install exactly this version of the project (dependencies still get their newest fitting version). */
   versionId?: string,
   role: InstallRole = 'direct',
-): Promise<string[]> {
+): Promise<{ installed: string[]; missing: string[] }> {
   let manifest = await presentManifest(gameDir);
   const added: ManifestEntry[] = [];
   const installed: string[] = [];
+  const missing: string[] = [];
   const queue = [projectId];
   const seen = new Set<string>();
   const present = new PresentMods(gameDir);
-  while (queue.length) {
-    const id = queue.shift()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
+  const install = async (id: string) => {
     const version = id === projectId && versionId
       ? await get<ModrinthVersion>(`${API}/version/${versionId}`)
       : await pickVersion(id, gameVersion, type === 'mod' ? loader : undefined);
@@ -450,7 +449,7 @@ export async function installProject(
     // a dependency the profile already has (another version, from a modpack or the other site): not twice
     if (type === 'mod' && id !== projectId && await present.duplicateOf(path.basename(dest))) {
       await fs.rm(dest, { force: true });
-      continue;
+      return;
     }
     if (type === 'mod') await present.add(path.basename(dest));
     if (keepDisabled) await fs.rename(dest, `${dest}.disabled`);
@@ -468,10 +467,21 @@ export async function installProject(
         if (dep.dependency_type === 'required' && dep.project_id && !manifest.some((m) => m.projectId === dep.project_id)) queue.push(dep.project_id);
       }
     }
+  };
+  // (grows while it is walked)
+  for (const id of queue) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    try {
+      await install(id);
+    } catch (err) {
+      if (id === projectId) throw err;
+      missing.push(await get<ProjectSummary>(`${API}/project/${id}`).then((p) => p.title, () => id));
+    }
   }
   // only what is new: what the player removed meanwhile must not come back to the list
   await changeManifest(gameDir, (current) => mergeManifest(current, added));
-  return installed;
+  return { installed, missing };
 }
 
 export function mergeManifest(current: ManifestEntry[], updated: ManifestEntry[]): ManifestEntry[] {

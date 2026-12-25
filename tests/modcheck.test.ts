@@ -147,4 +147,11 @@ version="${version}"
     await fs.writeFile(path.join(dir, 'mods', 'lib.jar'), jar({ 'a.txt': 'x' }));
     assert.equal(await present.duplicateOf('lib.jar'), undefined);
   });
+  it('takes Quilt\'s own Fabric API for Fabric API: Quilt does not start with both', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'present-'));
+    await fs.mkdir(path.join(dir, 'mods'));
+    await fs.writeFile(path.join(dir, 'mods', 'qfapi.jar'), jar({ 'quilt.mod.json': JSON.stringify({ quilt_loader: { id: 'quilted_fabric_api', version: '7.7.0', provides: [{ id: 'fabric-api' }] } }) }));
+    await fs.writeFile(path.join(dir, 'mods', 'fabric-api.jar'), jar({ 'fabric.mod.json': JSON.stringify({ id: 'fabric-api', version: '0.92.2' }) }));
+    assert.equal(await new PresentMods(dir).duplicateOf('fabric-api.jar'), 'qfapi.jar');
+  });
 });

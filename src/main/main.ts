@@ -919,6 +919,8 @@ handle('content:checkUpdates', async (profileId: string) => {
   ]);
   return [...modrinth, ...cf];
 });
+/** What the player is told when a mod went in without some library it needs. */
+const lacks = (missing: string[]) => (missing.length ? [t('Nie udało się doinstalować wymaganych bibliotek: {0}.', [...new Set(missing)].join(', '))] : []);
 /** Updates (or changes the version of) installed items, one task for the whole batch. */
 handle('content:update', async (profileId: string, items: Pick<UpdateInfo, 'type' | 'projectId' | 'latestVersionId' | 'title' | 'source'>[]) => {
   const { profile, gameDir, gameVersion } = await profileTarget(profileId);
@@ -926,15 +928,17 @@ handle('content:update', async (profileId: string, items: Pick<UpdateInfo, 'type
   if (profileBusy(profileId) && items.some((i) => i.type === 'mod')) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
   const before = await readManifest(gameDir);
   const task = startTask(items.length === 1 ? t('Aktualizowanie: {0}', items[0].title) : t('Aktualizowanie {0} elementów', items.length));
+  const missing: string[] = [];
   try {
     for (const [i, item] of items.entries()) {
       task.progress(t('{0} ({1}/{2})', item.title, i + 1, items.length), i, items.length);
       if (item.source === 'curseforge') {
         curseforge();
-        await installCurseForgeProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep');
-      } else await installProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep');
+        const res = await installCurseForgeProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep');
+        missing.push(...res.missing, ...res.manual.map((m) => m.title));
+      } else missing.push(...(await installProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep')).missing);
     }
-    task.finish(true, items.length === 1 ? t('Zaktualizowano {0}.', items[0].title) : t('Zaktualizowano {0} elementów.', items.length));
+    task.finish(true, [items.length === 1 ? t('Zaktualizowano {0}.', items[0].title) : t('Zaktualizowano {0} elementów.', items.length), ...lacks(missing)].join(' '));
   } catch (err) {
     task.finish(false, (err as Error).message);
     throw err;
@@ -1083,7 +1087,9 @@ async function installMany(profileId: string, items: { projectId: string; title:
   for (const [i, item] of items.entries()) {
     task.progress(t('{0} ({1}/{2})', item.title, i + 1, items.length), i, items.length);
     try {
-      done.push(...(await installProject(gameDir, item.projectId, 'mod', gameVersion, profile.loader, undefined, undefined, role)));
+      const { installed, missing } = await installProject(gameDir, item.projectId, 'mod', gameVersion, profile.loader, undefined, undefined, role);
+      done.push(...installed);
+      failed.push(...missing);
     } catch {
       failed.push(item.title);
     }
@@ -1133,8 +1139,9 @@ handle('mods:fixMissing', async (profileId: string, ids: string[]) => {
       const { hits } = await searchCurseForge({ query: id.replace(/[_-]/g, ' '), type: 'mod', gameVersion, loader: profile.loader });
       const hit = hits.find((h) => slugs.has(h.slug));
       if (!hit) continue;
-      const { installed } = await installCurseForgeProject(gameDir, hit.id, 'mod', gameVersion, profile.loader, () => {}, undefined, 'dependency');
+      const { installed, missing } = await installCurseForgeProject(gameDir, hit.id, 'mod', gameVersion, profile.loader, () => {}, undefined, 'dependency');
       fromCurse.push(...installed);
+      notFound.push(...missing);
       notFound.splice(notFound.indexOf(id), 1);
     } catch {
       // no CurseForge (key, network): stays among the not found
@@ -1153,15 +1160,16 @@ handle('content:install', async (profileId: string, projectId: string, type: Con
   try {
     const progress = (done: number, total: number, stats: { bytes: number; totalBytes: number; speed: number }) => task.progress(t('Pobieranie'), done, total, stats);
     let titles: string[];
+    let missing: string[];
     let manual: ManualFile[] = [];
     if (source === 'curseforge') {
       curseforge();
-      ({ installed: titles, manual } = await installCurseForgeProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
+      ({ installed: titles, manual, missing } = await installCurseForgeProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
       if (manual.length) await rememberManual(profile, manual);
-    } else titles = await installProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId);
+    } else ({ installed: titles, missing } = await installProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
     const done = titles.length > 1 ? t('Zainstalowano {0} i zależności: {1}', titles[0], titles.slice(1).join(', ')) : titles.length ? t('Zainstalowano {0}', titles[0]) : '';
     const byHand = manual.length ? t('Do pobrania ręcznie ze strony CurseForge: {0}', manual.map((m) => m.title).join(', ')) : '';
-    task.finish(true, [done, byHand].filter(Boolean).join(' · '));
+    task.finish(true, [done, byHand, ...lacks(missing)].filter(Boolean).join(' · '));
     return { titles, manual };
   } catch (err) {
     task.finish(false, (err as Error).message);
@@ -1981,12 +1989,15 @@ registerVersionMove({
     return worlds.length;
   },
   installMod: async (gameDir, projectId, gameVersion, loader) => {
-    if (!projectId.startsWith('cf:')) return installProject(gameDir, projectId, 'mod', gameVersion, loader);
-    curseforge();
-    const { installed, manual } = await installCurseForgeProject(gameDir, projectId.slice(3), 'mod', gameVersion, loader, undefined, undefined, 'dependency');
-    // a library the author keeps on CurseForge's site cannot be fetched here: the move lists it as not installed
-    if (!installed.length && manual.length) throw new Error(manual.map((m) => m.title).join(', '));
-    return installed;
+    const cf = projectId.startsWith('cf:');
+    if (cf) curseforge();
+    const res = cf
+      ? await installCurseForgeProject(gameDir, projectId.slice(3), 'mod', gameVersion, loader, undefined, undefined, 'dependency')
+      : { ...await installProject(gameDir, projectId, 'mod', gameVersion, loader), manual: [] };
+    // one that could not come, or that its author keeps on CurseForge's site: the move lists it as not installed
+    const lacking = [...res.missing, ...res.manual.map((m) => m.title)];
+    if (lacking.length) throw new Error(lacking.join(', '));
+    return res.installed;
   },
 });
 

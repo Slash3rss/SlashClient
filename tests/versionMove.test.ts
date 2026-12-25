@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  applyMove, checkMove, missingDependencies, modLoaders, moveCounts, moveTargets, planMove, readMoveReport, registerVersionMove, saveMoveReport,
+  applyMove, checkMove, missingDependencies, planMove, readMoveReport, registerVersionMove, saveMoveReport,
   type ModFile, type MoveSource, type MoveVersion,
 } from '../src/main/versionMove';
+import { modLoaders } from '../src/main/modcheck';
 import { readManifest } from '../src/main/modrinth';
 import { newProfile } from '../src/main/store';
 
@@ -58,7 +59,6 @@ describe('moving a profile to another Minecraft version: the plan', () => {
     assert.equal(by['off.jar'].enabled, false);
     // what needs attention comes first
     assert.deepEqual(items.map((i) => i.status), ['missing', 'unknown', 'ready', 'ready', 'same']);
-    assert.deepEqual(moveCounts(items), { ready: 2, same: 1, missing: 1, unknown: 1 });
   });
 
   it('does not trust an answer for another game version or loader', () => {
@@ -85,11 +85,6 @@ describe('moving a profile to another Minecraft version: the plan', () => {
       { project_id: null, dependency_type: 'required' },
     ] });
     assert.deepEqual(missingDependencies([v, v], new Set(['lib'])), ['fabric-api']);
-  });
-
-  it('offers the other releases as targets', () => {
-    const versions = [{ id: '1.21.5-pre1', type: 'snapshot' }, { id: '1.21.4', type: 'release' }, { id: '1.21.1', type: 'release' }, { id: 'b1.7', type: 'old_beta' }];
-    assert.deepEqual(moveTargets(versions, '1.21.1'), ['1.21.4']);
   });
 });
 
@@ -134,7 +129,7 @@ describe('moving a profile to another Minecraft version: the files', () => {
     const checked = await checkMove(game, '1.21.1', '1.21.4', 'fabric', source);
     // releases first, then betas for the ones without a release
     assert.deepEqual(asked.slice(-2), [['release'], ['release', 'beta', 'alpha']]);
-    assert.deepEqual(moveCounts(checked.plan.items), { ready: 2, same: 0, missing: 1, unknown: 1 });
+    assert.deepEqual(checked.plan.items.map((i) => i.status), ['missing', 'unknown', 'ready', 'ready']);
     const deps: string[] = [];
     const renamed: string[] = [];
     const report = await applyMove({ gameDir: game, checked, disableUnknown: true, download, installDependency: async (id) => (deps.push(id), id), onRenamed: (from, to) => renamed.push(`${from} → ${to}`) });

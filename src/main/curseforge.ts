@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn } from './download';
-import { PresentMods } from './modcheck';
+import { modLoaders, PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
   changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, mergeManifest, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
@@ -65,6 +65,8 @@ export interface CfMod {
   links?: { websiteUrl?: string };
   allowModDistribution?: boolean | null;
   screenshots?: { url?: string; thumbnailUrl?: string; title?: string; description?: string }[] | null;
+  /** The newest file for each game version, loader and kind of release; files from before loaders were noted have none: they are Forge's. */
+  latestFilesIndexes?: { gameVersion: string; fileId: number; modLoader?: number | null }[];
 }
 
 export interface CfFile {
@@ -141,7 +143,10 @@ export async function searchCurseForge(opts: { query: string; type: ProjectType;
   });
   if (opts.query) params.set('searchFilter', opts.query);
   if (opts.gameVersion) params.set('gameVersion', opts.gameVersion);
-  if (opts.loader && LOADER_TYPE[opts.loader] && (opts.type === 'mod' || opts.type === 'modpack')) params.set('modLoaderType', String(LOADER_TYPE[opts.loader]));
+  // Quilt runs Fabric mods too, and one search takes one loader
+  // shortcut: a mod made only for Quilt is not found (none among the most popular); if one is asked for, let the server pass on modLoaderTypes
+  const loader = opts.type === 'mod' && opts.loader === 'quilt' ? 'fabric' : opts.loader;
+  if (loader && LOADER_TYPE[loader] && (opts.type === 'mod' || opts.type === 'modpack')) params.set('modLoaderType', String(LOADER_TYPE[loader]));
   const json = await request<{ data: CfMod[]; pagination?: { totalCount?: number } }>(`/mods/search?${params}`);
   return {
     // CurseForge never pages past 10 000 results
@@ -184,25 +189,44 @@ export function curseForgeGallery(mod: Pick<CfMod, 'screenshots'>): GalleryImage
 /** The pictures of a CurseForge project (through the SlashClient server, which passes the field on as it is). */
 export const curseForgeScreenshots = async (projectId: string) => curseForgeGallery(await getMod(projectId));
 
-/** Files of a project, newest first; optionally only those for this game version / loader. */
-async function listFiles(projectId: string | number, filter: { gameVersion?: string; loader?: string } = {}): Promise<CfFile[]> {
-  const params = new URLSearchParams({ pageSize: '50' });
-  if (filter.gameVersion) params.set('gameVersion', filter.gameVersion);
-  if (filter.loader && LOADER_TYPE[filter.loader]) params.set('modLoaderType', String(LOADER_TYPE[filter.loader]));
-  const files = await call<CfFile[]>(`/mods/${Number(projectId)}/files?${params}`);
-  return files.filter((f) => f.isAvailable !== false).sort((a, b) => Date.parse(b.fileDate) - Date.parse(a.fileDate));
+const newestFirst = (files: CfFile[]) => files.filter((f) => f.isAvailable !== false).sort((a, b) => Date.parse(b.fileDate) - Date.parse(a.fileDate));
+
+/** Files of a project, newest first; optionally only those for this game version / any of these loaders. */
+async function listFiles(projectId: string | number, filter: { gameVersion?: string; loaders?: string[] } = {}): Promise<CfFile[]> {
+  const types = (filter.loaders ?? []).flatMap((l) => LOADER_TYPE[l] ?? []);
+  // one question takes one loader
+  const answers = await Promise.all((types.length ? types : [undefined]).map((type) => {
+    const params = new URLSearchParams({ pageSize: '50' });
+    if (filter.gameVersion) params.set('gameVersion', filter.gameVersion);
+    if (type) params.set('modLoaderType', String(type));
+    return call<CfFile[]>(`/mods/${Number(projectId)}/files?${params}`);
+  }));
+  // a file for both Quilt and Fabric comes in both answers
+  return newestFirst([...new Map(answers.flat().map((f) => [f.id, f])).values()]);
+}
+
+/**
+ * The newest files (per loader and kind of release) of many projects for this game version, newest first: two questions
+ * about all of them together, for one about each project would run into the server's limit in a big profile.
+ */
+async function newestFiles(projects: { id: number; loaders?: string[] }[], gameVersion: string): Promise<CfFile[]> {
+  const mods = await bulk<CfMod>('/mods', 'modIds', [...new Set(projects.map((p) => p.id))]);
+  const ids = projects.flatMap(({ id, loaders }) => (mods.find((m) => m.id === id)?.latestFilesIndexes ?? [])
+    .filter((f) => f.gameVersion === gameVersion && (!loaders || loaders.some((l) => LOADER_TYPE[l] === (f.modLoader ?? LOADER_TYPE.forge))))
+    .map((f) => f.fileId));
+  return newestFirst(await bulk<CfFile>('/mods/files', 'fileIds', [...new Set(ids)]));
 }
 
 /** Only mods are filtered by loader; packs and shaders work with any. */
-const loaderFor = (type: ProjectType, loader?: string) => (type === 'mod' ? loader : undefined);
+const loadersFor = (type: ProjectType, loader?: string) => (type === 'mod' && loader ? modLoaders(loader) : undefined);
 
 export async function listCurseForgeVersions(projectId: string, type: ProjectType, gameVersion?: string, loader?: string): Promise<VersionInfo[]> {
-  const [mod, files] = await Promise.all([getMod(projectId), type === 'modpack' ? listFiles(projectId) : listFiles(projectId, { gameVersion, loader: loaderFor(type, loader) })]);
+  const [mod, files] = await Promise.all([getMod(projectId), type === 'modpack' ? listFiles(projectId) : listFiles(projectId, { gameVersion, loaders: loadersFor(type, loader) })]);
   return files.map((f) => toInfo(f, mod));
 }
 
-async function pickFile(projectId: string | number, gameVersion: string, loader?: string): Promise<CfFile> {
-  const files = await listFiles(projectId, { gameVersion, loader });
+async function pickFile(projectId: string | number, type: ProjectType, gameVersion: string, loader?: string): Promise<CfFile> {
+  const files = await listFiles(projectId, { gameVersion, loaders: loadersFor(type, loader) });
   if (!files.length) throw new Error(t('Brak wersji dla Minecraft {0}{1}.', gameVersion, loader ? ` (${loader})` : ''));
   return files[0];
 }
@@ -218,7 +242,7 @@ async function getFile(projectId: string, fileId: string): Promise<CfFile> {
 
 /** The file a resource pack install would take, for its preview; no `url` when the author keeps it on CurseForge's site. */
 export async function curseForgePackFile(projectId: string, gameVersion: string, fileId?: string) {
-  const file = fileId ? await getFile(projectId, fileId) : await pickFile(projectId, gameVersion);
+  const file = fileId ? await getFile(projectId, fileId) : await pickFile(projectId, 'resourcepack', gameVersion);
   return { url: file.downloadUrl ?? undefined, filename: path.basename(file.fileName), sha1: sha1Of(file), size: file.fileLength, versionNumber: file.displayName || file.fileName };
 }
 
@@ -229,7 +253,8 @@ const taskOf = (file: CfFile, dest: string): DownloadTask =>
 
 /**
  * Installs a CurseForge project and, for mods, its required dependencies, replacing older
- * files of the same project. Files the author keeps on CurseForge are returned in `manual`.
+ * files of the same project. Files the author keeps on CurseForge are returned in `manual`,
+ * dependencies that could not be installed in `missing` (the mod itself stays, as in installProject).
  */
 export async function installCurseForgeProject(
   gameDir: string,
@@ -240,23 +265,21 @@ export async function installCurseForgeProject(
   onProgress?: ProgressFn,
   fileId?: string,
   role: InstallRole = 'direct',
-): Promise<{ installed: string[]; manual: ManualFile[] }> {
+): Promise<{ installed: string[]; manual: ManualFile[]; missing: string[] }> {
   let manifest = await presentManifest(gameDir);
   const added: ManifestEntry[] = [];
   const installed: string[] = [];
   const manual: ManualFile[] = [];
+  const missing: string[] = [];
   const queue = [projectId];
   const seen = new Set<string>();
   const present = new Set(await fs.readdir(inGame(gameDir, FOLDERS[type])).catch(() => [] as string[]));
   const presentMods = new PresentMods(gameDir);
-  while (queue.length) {
-    const id = queue.shift()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
+  const install = async (id: string) => {
     const mod = await getMod(id);
     const file = id === projectId && fileId
       ? await getFile(id, fileId)
-      : await pickFile(id, gameVersion, loaderFor(type, loader));
+      : await pickFile(id, type, gameVersion, loader);
     const filename = path.basename(file.fileName);
     const dest = contentFile(gameDir, type, filename);
 
@@ -277,7 +300,7 @@ export async function installCurseForgeProject(
       // a dependency the profile already has under another file (another version, from the modpack): not twice
       if (type === 'mod' && id !== projectId && await presentMods.duplicateOf(filename)) {
         await fs.rm(dest, { force: true });
-        continue;
+        return;
       }
       if (type === 'mod') await presentMods.add(filename);
       if (keepDisabled) await fs.rename(dest, `${dest}.disabled`);
@@ -296,9 +319,20 @@ export async function installCurseForgeProject(
         if (dep.relationType === REQUIRED_DEPENDENCY && !manifest.some((m) => m.source === 'curseforge' && m.projectId === depId)) queue.push(depId);
       }
     }
+  };
+  // (grows while it is walked)
+  for (const id of queue) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    try {
+      await install(id);
+    } catch (err) {
+      if (id === projectId) throw err;
+      missing.push(await getMod(id).then((m) => m.name, () => id));
+    }
   }
   await changeManifest(gameDir, (current) => mergeManifest(current, added));
-  return { installed, manual };
+  return { installed, manual, missing };
 }
 
 /**
@@ -309,12 +343,14 @@ export async function checkCurseForgeUpdates(gameDir: string, gameVersion: strin
   // one the player deleted in the folder must not come back as an update
   const tracked = (await presentManifest(gameDir)).filter((m) => m.source === 'curseforge');
   if (!tracked.length) return [];
-  const current = await call<CfFile[]>('/mods/files', { fileIds: tracked.map((m) => Number(m.versionId)) });
+  const [current, newest] = await Promise.all([
+    bulk<CfFile>('/mods/files', 'fileIds', tracked.map((m) => Number(m.versionId))),
+    newestFiles(tracked.map((m) => ({ id: Number(m.projectId), loaders: loadersFor(m.type, loader) })), gameVersion),
+  ]);
   const updates: UpdateInfo[] = [];
   for (const entry of tracked) {
     const now = current.find((f) => String(f.id) === entry.versionId);
-    const files = await listFiles(entry.projectId, { gameVersion, loader: loaderFor(entry.type, loader) }).catch(() => []);
-    const next = files.find((f) => f.releaseType <= (now?.releaseType ?? 1) && f.downloadUrl);
+    const next = newest.find((f) => String(f.modId) === entry.projectId && f.releaseType <= (now?.releaseType ?? 1) && f.downloadUrl);
     // shared packs: the version for this game version is there already, next to another profile's
     if (entry.type === 'resourcepack' && tracked.some((m) => m.versionId === String(next?.id))) continue;
     if (!next || String(next.id) === entry.versionId || (now && Date.parse(next.fileDate) <= Date.parse(now.fileDate))) continue;
@@ -353,15 +389,17 @@ export async function curseForgeMoveCheck(gameDir: string, sha1s: string[], game
   const wanted = new Set(sha1s);
   const tracked = (await readManifest(gameDir)).filter((m) => m.type === 'mod' && m.source === 'curseforge' && Number.isSafeInteger(Number(m.versionId)));
   if (!tracked.length || !wanted.size) return { current, target, projects };
-  for (const f of await bulk<CfFile>('/mods/files', 'fileIds', tracked.map((m) => Number(m.versionId)))) {
+  const [files, newest] = await Promise.all([
+    bulk<CfFile>('/mods/files', 'fileIds', tracked.map((m) => Number(m.versionId))),
+    newestFiles(tracked.map((m) => ({ id: Number(m.projectId), loaders })), gameVersion),
+  ]);
+  for (const f of files) {
     const sha1 = sha1Of(f);
     const entry = tracked.find((m) => m.versionId === String(f.id));
     if (!sha1 || !entry || !wanted.has(sha1) || current[sha1]) continue;
     current[sha1] = moveVersionOf(f);
     projects.push({ id: `cf:${f.modId}`, title: entry.title, ...(entry.iconUrl ? { icon_url: entry.iconUrl } : {}) });
-    const found = (await Promise.all(loaders.map((loader) => listFiles(f.modId, { gameVersion, loader }).catch(() => [] as CfFile[])))).flat()
-      .filter((c) => c.downloadUrl && sha1Of(c))
-      .sort((x, y) => Date.parse(y.fileDate) - Date.parse(x.fileDate));
+    const found = newest.filter((c) => c.modId === f.modId && c.downloadUrl && sha1Of(c));
     const best = found.find((c) => c.releaseType === 1) ?? found[0];
     if (best) target[sha1] = moveVersionOf(best);
   }

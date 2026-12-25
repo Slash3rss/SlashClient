@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadAll, fetchJson, sha1File, type ProgressFn } from './download';
+import { modLoaders } from './modcheck';
 import { contentFile, readManifest, writeManifest, type ManifestEntry } from './modrinth';
 import type { Profile } from './store';
 import { t } from '../shared/i18n';
@@ -61,9 +62,6 @@ export interface MoveItem {
 
 export interface MovePlan { from: string; to: string; loader: string; items: MoveItem[] }
 
-/** Loaders whose mods a profile runs: Quilt also loads Fabric mods. */
-export const modLoaders = (loader: string): string[] => (loader === 'quilt' ? ['quilt', 'fabric'] : [loader]);
-
 const fits = (v: MoveVersion | undefined, gameVersion: string, loaders: string[]) =>
   !!v && v.game_versions.includes(gameVersion) && v.loaders.some((l) => loaders.includes(l));
 
@@ -93,13 +91,6 @@ export function planMove(
   // what needs the player's attention first, then by name
   const order: Record<MoveStatus, number> = { missing: 0, unknown: 1, ready: 2, same: 3 };
   return items.sort((a, b) => order[a.status] - order[b.status] || a.title.localeCompare(b.title, 'pl'));
-}
-
-/** How many mods of each kind; the page shows it above the list. */
-export function moveCounts(items: MoveItem[]): Record<MoveStatus, number> {
-  const counts: Record<MoveStatus, number> = { ready: 0, same: 0, missing: 0, unknown: 0 };
-  for (const i of items) counts[i.status]++;
-  return counts;
 }
 
 /**
@@ -341,11 +332,6 @@ export async function saveMoveReport(gameDir: string, report: MoveReport, previo
   const merged = previous && previous.to === report.to ? { ...report, from: previous.from, moved: previous.moved + report.moved } : report;
   await writeMoveReport(gameDir, merged);
   return merged;
-}
-
-/** The Minecraft versions a profile can move to: releases other than the current one, newest first. */
-export function moveTargets(versions: { id: string; type: string }[], current: string): string[] {
-  return versions.filter((v) => v.type === 'release' && v.id !== current).map((v) => v.id);
 }
 
 // ---------- the launcher's side (IPC) ----------

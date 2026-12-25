@@ -316,11 +316,8 @@ const BUILTIN = new Set(['minecraft', 'java', 'fabricloader', 'fabric-loader', '
 
 const LOADER_NAMES: Record<string, string> = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
 
-/** Which mod loaders can run a jar in a profile with this loader, the profile's own first. */
-function runsOn(profileLoader: string): string[] {
-  if (profileLoader === 'quilt') return ['quilt', 'fabric'];
-  return [profileLoader];
-}
+/** Loaders whose mods a profile runs, its own first: Quilt also loads Fabric mods. */
+export const modLoaders = (loader: string): string[] => (loader === 'quilt' ? ['quilt', 'fabric'] : [loader]);
 
 /**
  * Sinytra Connector runs Fabric mods on Forge and NeoForge, with Forgified Fabric API: there a
@@ -340,7 +337,7 @@ function readBy(m: ModMeta, usable: string[]): string | undefined {
 
 /** The loaders whose mods this profile runs, and whether Sinytra Connector is among the mods. */
 function usableLoaders(mods: ModMeta[], profileLoader: string) {
-  const own = runsOn(profileLoader);
+  const own = modLoaders(profileLoader);
   const connector = (profileLoader === 'forge' || profileLoader === 'neoforge') && mods.some((m) => m.ids.includes(CONNECTOR));
   // NeoForge still reads Forge's mods.toml; Connector adds Fabric mods
   const usable = [...own, ...(profileLoader === 'neoforge' ? ['forge'] : []), ...(connector ? ['fabric'] : [])];
@@ -449,10 +446,7 @@ export class PresentMods {
       this.ids = new Map();
       for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
         if (f === file || !/\.jar(\.disabled)?$/.test(f)) continue;
-        const meta = readModMeta(await fs.readFile(path.join(dir, f)).catch(() => Buffer.alloc(0)), f);
-        // only a jar's own mod: a library bundled inside another mod may be older than others need
-        const own = meta?.ids[0];
-        if (own && !this.ids.has(own)) this.ids.set(own, f);
+        await this.add(f);
       }
     }
     const meta = readModMeta(await fs.readFile(path.join(dir, file)).catch(() => Buffer.alloc(0)), file);
@@ -461,12 +455,15 @@ export class PresentMods {
     return other === file ? undefined : other;
   }
 
-  /** A file kept after all: its ids count as present for the next dependencies. */
+  /** A file kept after all: its mod counts as present for the next dependencies. */
   async add(file: string): Promise<void> {
     if (!this.ids) return;
     const meta = readModMeta(await fs.readFile(path.join(this.gameDir, 'mods', file)).catch(() => Buffer.alloc(0)), file);
+    // only a jar's own mod: a library bundled inside another mod may be older than others need
     const own = meta?.ids[0];
     if (own && !this.ids.has(own)) this.ids.set(own, file);
+    // Quilt's own Fabric API takes the place of Fabric API: Quilt does not start with both
+    if (own === 'quilted_fabric_api') this.ids.set('fabric-api', file);
   }
 }
 

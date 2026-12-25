@@ -21,6 +21,7 @@ const blobs: Record<string, Buffer> = {
   'lib.jar': Buffer.from('library'),
   'faithful.zip': Buffer.from('resource pack'),
   'new.jar': Buffer.from('new mod'),
+  'needy.jar': Buffer.from('needs a library that is gone'),
 };
 const mods: CfMod[] = [
   { id: 1, name: 'JEI', slug: 'jei', summary: '', downloadCount: 0, classId: 6, links: { websiteUrl: 'https://www.curseforge.com/minecraft/mc-mods/jei' } },
@@ -28,7 +29,18 @@ const mods: CfMod[] = [
   { id: 3, name: 'Kept Mod', slug: 'kept', summary: '', downloadCount: 0, classId: 6, allowModDistribution: false, links: { websiteUrl: 'https://www.curseforge.com/minecraft/mc-mods/kept' } },
   { id: 4, name: 'Faithful', slug: 'faithful', summary: '', downloadCount: 0, classId: 12, links: { websiteUrl: 'https://www.curseforge.com/minecraft/texture-packs/faithful' } },
   { id: 5, name: 'New Mod', slug: 'new', summary: '', downloadCount: 0, classId: 6, links: { websiteUrl: 'https://www.curseforge.com/minecraft/mc-mods/new' } },
+  { id: 8, name: 'Needy', slug: 'needy', summary: '', downloadCount: 0, classId: 6 },
+  // no file for this game version
+  { id: 9, name: 'Old Library', slug: 'old-lib', summary: '', downloadCount: 0, classId: 6 },
 ];
+/** CurseForge's numbers of the loaders; a file that names none (from before they were noted) is Forge's. */
+const loaderOf = (f: CfFile) => ({ Forge: 1, Fabric: 4, Quilt: 5 } as Record<string, number>)[f.gameVersions.at(-1)!];
+/** A project as the API gives it: with its newest file for each game version, loader and kind of release. */
+const withIndex = (m: CfMod): CfMod => {
+  const newest = new Map<string, NonNullable<CfMod['latestFilesIndexes']>[number]>();
+  for (const f of files.filter((x) => x.modId === m.id).sort((a, b) => a.id - b.id)) newest.set(`${f.gameVersions} ${f.releaseType}`, { gameVersion: f.gameVersions[0], fileId: f.id, modLoader: loaderOf(f) });
+  return { ...m, latestFilesIndexes: [...newest.values()] };
+};
 const file = (id: number, modId: number, name: string, extra: Partial<CfFile> = {}): CfFile => ({
   id, modId, displayName: name, fileName: name, releaseType: 1, fileDate: '2026-01-01T00:00:00Z', fileLength: blobs[name]?.length ?? 1, downloadCount: 0,
   downloadUrl: `https://edge.test/files/${name}`, gameVersions: ['1.20.1', 'Fabric'], hashes: [{ value: sha1(blobs[name] ?? Buffer.from('')), algo: 1 }], dependencies: [], ...extra,
@@ -48,11 +60,12 @@ beforeEach(() => {
     file(31, 3, 'kept.jar', { downloadUrl: null }),
     file(41, 4, 'faithful.zip'),
     file(51, 5, 'new.jar'),
+    file(81, 8, 'needy.jar', { dependencies: [{ modId: 9, relationType: 3 }, { modId: 2, relationType: 3 }] }),
   ];
   setCurseForgeServer('https://slash.test');
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
-    asked.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    asked.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`);
     if (url.host === 'edge.test') {
       const blob = blobs[path.basename(url.pathname)];
       return blob ? new Response(new Uint8Array(blob)) : new Response('', { status: 404 });
@@ -62,12 +75,13 @@ beforeEach(() => {
     const p = url.pathname.replace('/v1/curseforge', '');
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (p === '/mods/search') return Response.json({ data: mods, pagination: { totalCount: mods.length } });
-    if (p === '/mods') return Response.json({ data: mods.filter((m) => body.modIds.includes(m.id)) });
+    if (p === '/mods') return Response.json({ data: mods.filter((m) => body.modIds.includes(m.id)).map(withIndex) });
     if (p === '/mods/files') return Response.json({ data: files.filter((f) => body.fileIds.includes(f.id)) });
     let m = /^\/mods\/(\d+)$/.exec(p);
     if (m) return Response.json({ data: mods.find((x) => x.id === Number(m![1])) });
     m = /^\/mods\/(\d+)\/files$/.exec(p);
-    if (m) return Response.json({ data: files.filter((f) => f.modId === Number(m![1])) });
+    const type = Number(url.searchParams.get('modLoaderType'));
+    if (m) return Response.json({ data: files.filter((f) => f.modId === Number(m![1]) && (!type || (loaderOf(f) ?? 1) === type)) });
     m = /^\/mods\/(\d+)\/files\/(\d+)$/.exec(p);
     if (m) return Response.json({ data: files.find((f) => f.id === Number(m![2])) });
     return new Response('', { status: 404 });
@@ -199,6 +213,25 @@ describe('curseforge content', () => {
     assert.ok(asked.some((a) => a.startsWith('GET /v1/curseforge/mods/1/files')));
   });
 
+  it('keeps a mod whose library has no version for this game, and names the library', async () => {
+    const game = await tmp();
+    const res = await installCurseForgeProject(game, '8', 'mod', '1.20.1', 'fabric');
+    assert.deepEqual(res, { installed: ['Needy', 'Library'], manual: [], missing: ['Old Library'] });
+    assert.deepEqual((await listInstalled(game)).map((i) => [i.filename, i.source]), [['lib.jar', 'curseforge'], ['needy.jar', 'curseforge']]);
+  });
+
+  it('finds and installs Fabric mods in a Quilt profile', async () => {
+    const game = await tmp();
+    assert.deepEqual((await installCurseForgeProject(game, '1', 'mod', '1.20.1', 'quilt')).installed, ['JEI', 'Library']);
+    // one file for both loaders is listed once
+    files.push(file(12, 1, 'jei-quilt.jar', { gameVersions: ['1.20.1', 'Quilt'] }));
+    assert.deepEqual((await listCurseForgeVersions('1', 'mod', '1.20.1', 'quilt')).map((v) => v.id).sort(), ['11', '12']);
+    asked.length = 0;
+    await searchCurseForge({ query: '', type: 'mod', loader: 'quilt' });
+    await searchCurseForge({ query: '', type: 'modpack', loader: 'quilt' });
+    assert.deepEqual(asked.map((a) => /modLoaderType=(\d)/.exec(a)?.[1]), ['4', '5']);
+  });
+
   it('an update whose download fails keeps the version the player had', async () => {
     const game = await tmp();
     await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric');
@@ -295,10 +328,16 @@ describe('curseforge: moving a profile to another game version', () => {
       file(12, 1, 'jei-2.jar', { gameVersions: ['1.21.4', 'Fabric'], fileDate: later(1) }),
       // a newer beta: the release still wins
       file(13, 1, 'jei-3-beta.jar', { gameVersions: ['1.21.4', 'Fabric'], fileDate: later(2), releaseType: 2 }),
-      // the newest one has no link: the launcher could not fetch it
-      file(14, 1, 'jei-4.jar', { gameVersions: ['1.21.4', 'Fabric'], fileDate: later(3), downloadUrl: null }),
+      // without a link: the launcher could not fetch it
+      file(23, 2, 'lib-2.jar', { gameVersions: ['1.21.4', 'Fabric'], fileDate: later(3), downloadUrl: null }),
     );
     const jei = sha1(blobs['jei.jar']);
+    const lib = sha1(blobs['lib.jar']);
+    asked.length = 0;
+    const both = await curseForgeMoveCheck(game, [jei, lib], '1.21.4', ['quilt', 'fabric']);
+    assert.deepEqual([Object.keys(both.current).length, Object.keys(both.target)], [2, [jei]]);
+    // however many mods and loaders: what they are now, their projects, the newest files
+    assert.equal(asked.length, 3);
     const res = await curseForgeMoveCheck(game, [jei, 'not-from-curseforge'], '1.21.4', ['fabric']);
     assert.deepEqual(Object.keys(res.current), [jei]);
     assert.deepEqual([res.current[jei].id, res.current[jei].project_id, res.current[jei].source], ['11', 'cf:1', 'curseforge']);
@@ -318,5 +357,24 @@ describe('curseforge updates', () => {
     assert.deepEqual((await checkCurseForgeUpdates(game, '1.20.1', 'fabric')).map((u) => u.latestVersionId), ['22']);
     await fs.rm(path.join(game, 'mods', 'lib.jar'));
     assert.deepEqual(await checkCurseForgeUpdates(game, '1.20.1', 'fabric'), []);
+  });
+
+  it('asks about all the mods together: newer files for this game version and loader, never a beta for a release', async () => {
+    const game = await tmp();
+    await installCurseForgeProject(game, '1', 'mod', '1.20.1', 'fabric');
+    await installCurseForgeProject(game, '5', 'mod', '1.20.1', 'fabric');
+    const newer = { fileDate: '2026-02-01T00:00:00Z' };
+    files.push(
+      file(12, 1, 'jei-2.jar', newer),
+      file(22, 2, 'lib-2-beta.jar', { ...newer, releaseType: 2 }),
+      file(52, 5, 'new-2.jar', { ...newer, gameVersions: ['1.21.4', 'Fabric'] }),
+      file(53, 5, 'new-2-forge.jar', { ...newer, gameVersions: ['1.20.1', 'Forge'] }),
+    );
+    asked.length = 0;
+    assert.deepEqual((await checkCurseForgeUpdates(game, '1.20.1', 'fabric')).map((u) => [u.title, u.latestVersionId]), [['JEI', '12']]);
+    assert.equal(asked.length, 3);
+    // a file from before CurseForge noted loaders is Forge's
+    files.push(file(54, 5, 'new-old.jar', { fileDate: '2026-03-01T00:00:00Z', gameVersions: ['1.20.1'] }));
+    assert.deepEqual((await checkCurseForgeUpdates(game, '1.20.1', 'forge')).map((u) => u.latestVersionId), ['54']);
   });
 });

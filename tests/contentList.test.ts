@@ -5,22 +5,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { binContent } from '../src/main/contentBin';
-import { installProject, readManifest, removeContent, writeManifest, type ManifestEntry } from '../src/main/modrinth';
+import { checkUpdates, findFitting, installProject, readManifest, removeContent, search, writeManifest, type ManifestEntry } from '../src/main/modrinth';
 
 // The launcher's list of installed mods (.slashclient/content.json) against the files in mods/, with a fake Modrinth.
 describe('the list of installed mods', () => {
   const real = globalThis.fetch;
-  const needs: Record<string, string[]> = { sodium: [], modmenu: ['fabricapi'], fabricapi: [] };
+  // (zoomify: a library with no version for this game, and one whose file does not come)
+  const needs: Record<string, string[]> = { sodium: [], modmenu: ['fabricapi'], fabricapi: [], zoomify: ['oldlib', 'lostlib', 'fabricapi'], oldlib: [], lostlib: [] };
+  /** What Modrinth was asked for: the loaders of a version list or an update check, the facets of a search. */
+  const asked: unknown[] = [];
   let base: string;
   /** A download of this mod waits until the test lets it go. */
   let hold: { id: string; started: () => void; go: Promise<void> } | undefined;
   before(async () => {
     base = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-list-'));
-    globalThis.fetch = (async (input: string | URL) => {
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
       const jar = (id: string) => Buffer.from(`jar ${id}`);
+      const question = new URL(url).searchParams;
       if (url.startsWith('https://files.test/')) {
         const id = path.basename(url, '.jar');
+        if (id === 'lostlib') return new Response('', { status: 404 });
         if (hold?.id === id) {
           hold.started();
           await hold.go;
@@ -29,6 +34,10 @@ describe('the list of installed mods', () => {
       }
       const versions = /project\/([a-z]+)\/version/.exec(url)?.[1];
       if (versions) {
+        const loaders = JSON.parse(question.get('loaders')!) as string[];
+        asked.push(loaders);
+        // every mod here has a Fabric version only
+        if (!loaders.includes('fabric') || versions === 'oldlib') return Response.json([]);
         return Response.json([{
           id: `v-${versions}`, project_id: versions, name: versions, version_number: '1', version_type: 'release', date_published: '2026-01-01', game_versions: ['1.21'], loaders: ['fabric'],
           files: [{ url: `https://files.test/${versions}.jar`, filename: `${versions}.jar`, primary: true, size: jar(versions).length, hashes: { sha1: createHash('sha1').update(jar(versions)).digest('hex') } }],
@@ -36,7 +45,16 @@ describe('the list of installed mods', () => {
         }]);
       }
       const project = /project\/([a-z]+)$/.exec(url)?.[1];
-      if (project) return Response.json({ id: project, title: project });
+      if (project) return Response.json({ id: project, slug: project, title: project, project_type: 'mod' });
+      if (url.includes('/search?')) {
+        asked.push(JSON.parse(question.get('facets')!).at(-1));
+        return Response.json({ hits: [], total_hits: 0 });
+      }
+      if (url.endsWith('/version_files')) return Response.json(Object.fromEntries(JSON.parse(String(init!.body)).hashes.map((h: string) => [h, { id: 'v1', project_id: 'sodium', version_number: '1' }])));
+      if (url.endsWith('/version_files/update')) {
+        asked.push(JSON.parse(String(init!.body)).loaders);
+        return Response.json({});
+      }
       throw new Error(`unexpected ${url}`);
     }) as typeof fetch;
   });
@@ -44,7 +62,7 @@ describe('the list of installed mods', () => {
     globalThis.fetch = real;
     await fs.rm(base, { recursive: true, force: true });
   });
-  const install = (dir: string, id: string) => installProject(dir, id, 'mod', '1.21', 'fabric');
+  const install = async (dir: string, id: string) => (await installProject(dir, id, 'mod', '1.21', 'fabric')).installed;
   const listed = async (dir: string) => (await readManifest(dir)).map((m) => m.projectId).sort();
 
   it('installs a needed library again after the player deleted its file', async () => {
@@ -55,6 +73,28 @@ describe('the list of installed mods', () => {
     // one that is only switched off is there
     await fs.rename(path.join(dir, 'mods/fabricapi.jar'), path.join(dir, 'mods/fabricapi.jar.disabled'));
     assert.deepEqual(await install(dir, 'modmenu'), ['modmenu']);
+  });
+
+  it('keeps a mod whose libraries cannot come, and names them', async () => {
+    const dir = path.join(base, 'missing');
+    assert.deepEqual(await installProject(dir, 'zoomify', 'mod', '1.21', 'fabric'), { installed: ['zoomify', 'fabricapi'], missing: ['oldlib', 'lostlib'] });
+    assert.deepEqual(await listed(dir), ['fabricapi', 'zoomify']);
+    assert.deepEqual((await fs.readdir(path.join(dir, 'mods'))).sort(), ['fabricapi.jar', 'zoomify.jar']);
+    // the chosen project itself: nothing went in, so it is an error as before
+    await assert.rejects(install(path.join(base, 'none'), 'oldlib'), /Brak wersji dla Minecraft 1.21/);
+  });
+
+  it('finds, installs and updates Fabric mods in a Quilt profile', async () => {
+    const dir = path.join(base, 'quilt');
+    assert.deepEqual((await installProject(dir, 'modmenu', 'mod', '1.21', 'quilt')).installed, ['modmenu', 'fabricapi']);
+    assert.equal((await findFitting('sodium', '1.21', 'quilt'))?.projectId, 'sodium');
+    await checkUpdates(dir, '1.21', 'quilt');
+    await search({ query: '', type: 'mod', loader: 'quilt' });
+    assert.deepEqual([...new Set(asked.splice(0).slice(-5).map(String))], ['quilt,fabric', 'categories:quilt,categories:fabric']);
+    // a modpack is made for one loader, and the other loaders run only their own mods
+    await search({ query: '', type: 'modpack', loader: 'quilt' });
+    await search({ query: '', type: 'mod', loader: 'neoforge' });
+    assert.deepEqual(asked.splice(0).map(String), ['categories:quilt', 'categories:neoforge']);
   });
 
   it('does not bring back a mod removed while another one downloads', async () => {
