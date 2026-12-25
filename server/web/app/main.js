@@ -11,14 +11,18 @@ import * as push from './notify.js';
 import { qrSvg } from './qr.js';
 import { $, ago, avatarEl, badge, confirmSheet, el, errorText, guard, icon, sheet, toast } from './ui.js';
 
-const S = {
+/** What belongs to the account signed in. */
+const noAccount = () => ({
   me: undefined,
-  health: { providers: [], dev: false },
   friends: [], incoming: [], outgoing: [], blocked: undefined,
   groups: [],
   clan: null, clanInvites: [],
   communities: [], communityInvites: [], communityRequests: [],
   achievements: undefined,
+});
+const S = {
+  ...noAccount(),
+  health: { providers: [], dev: false },
   connected: false,
   pushInfo: { enabled: false },
 };
@@ -77,7 +81,11 @@ async function boot() {
     installPrompt = e;
     renderInstallHint();
   });
-  addEventListener('hashchange', route);
+  addEventListener('hashchange', () => {
+    // a notification tapped, or "back", over an open sheet: it belongs to the screen before (a click beside it closes it)
+    for (const sheetBack of document.querySelectorAll('.sheet-back')) sheetBack.click();
+    route();
+  });
   whenSignedOut(() => signedOut());
   // on a computer the app's place is the phone: how to get it there, unless the player chose to stay
   if (onComputer() && pref(DESKTOP, '') !== 'open') return renderDesktop();
@@ -137,7 +145,7 @@ async function askNewKey() {
 function signedOut() {
   live?.stop();
   live = undefined;
-  S.me = undefined;
+  Object.assign(S, noAccount());
   closeChat();
   renderLogin();
 }
@@ -351,10 +359,10 @@ async function onEvent(e) {
     }
     case 'read': {
       // read on another device of ours (the launcher, the game): no longer unread here
-      if (e.by !== S.me.id || !e.with) return;
-      const f = friend(e.with);
-      if (!f || !f.unread) return;
-      f.unread = 0;
+      if (e.by !== S.me.id) return;
+      const chat = e.with ? friend(e.with) : S.groups.find((g) => g.id === e.group);
+      if (chat?.unread) chat.unread = 0;
+      else if (!channelRead(e.community, e.channel)) return;
       return rerender();
     }
     case 'message': {
@@ -587,6 +595,18 @@ async function openGroupChat(view, id) {
 
 // ---------- Społeczności ----------
 
+/** A channel read, here or on another device: its community counts it no more; false when it was read already. */
+function channelRead(id, channel) {
+  const c = S.communities.find((x) => x.id === id);
+  const ch = c?.channels.find((x) => x.id === channel);
+  if (!ch?.unread && !ch?.mentions) return false;
+  c.mentions = Math.max(0, (c.mentions ?? 0) - (ch.mentions ?? 0));
+  c.unread = Math.max(0, (c.unread ?? 0) - (ch.unread ?? 0));
+  ch.unread = 0;
+  ch.mentions = 0;
+  return true;
+}
+
 /** The built-in channels have no name of their own, as in the launcher (communities.ts). */
 const channelName = (ch) => (ch.kind === 'general' ? t('Ogólny') : ch.kind === 'announcements' ? t('Ogłoszenia') : ch.name);
 
@@ -616,13 +636,7 @@ async function openCommunityChat(view, id, channel) {
     title: `#${channelName(ch)}`, subtitle: c.name, me: S.me.id,
     onBack: () => (location.hash = '#/communities'),
     onRead: () => {
-      const now = S.communities.find((x) => x.id === id);
-      const read = now?.channels.find((x) => x.id === channel);
-      if (!read) return;
-      now.mentions = Math.max(0, (now.mentions ?? 0) - (read.mentions ?? 0));
-      now.unread = Math.max(0, (now.unread ?? 0) - (read.unread ?? 0));
-      read.unread = 0;
-      read.mentions = 0;
+      channelRead(id, channel);
       updateBadges();
     },
   });

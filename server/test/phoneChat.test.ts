@@ -33,8 +33,12 @@ class FakeNode {
     this.append(...nodes);
   }
   setAttribute() {}
-  addEventListener() {}
+  on: Record<string, (e?: unknown) => void> = {};
+  addEventListener(type: string, fn: () => void) {
+    this.on[type] = fn;
+  }
   focus() {}
+  remove() {}
   querySelector() {
     return new FakeNode();
   }
@@ -43,6 +47,9 @@ class FakeNode {
 const g = globalThis as any;
 const web = new URL('../web/app/', import.meta.url);
 const calls: string[] = [];
+/** Every element the app made. */
+const made: FakeNode[] = [];
+const GIF = { kind: 'gif', id: 'kot', title: 'kot', w: 200, h: 100, preview: 'https://media.giphy.com/a.webp', full: 'https://media.giphy.com/f.webp' };
 const pages: Record<string, unknown[]> = {};
 const keys: Record<string, { device: string; publicKey: string }> = {};
 const stored = new Map<string, unknown>();
@@ -55,7 +62,7 @@ before(async () => {
   g.Node = FakeNode;
   g.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   g.document = {
-    get visibilityState() { return now.visible; }, createElement: () => new FakeNode(), querySelector: () => new FakeNode(),
+    get visibilityState() { return now.visible; }, createElement: () => made[made.push(new FakeNode()) - 1], body: new FakeNode(), querySelector: () => new FakeNode(),
     addEventListener: (type: string, fn: () => void) => { if (type === 'visibilitychange') onVisible = fn; },
   };
   g.addEventListener = () => {};
@@ -99,6 +106,8 @@ before(async () => {
       status = 403;
       body = { error: 'device_revoked' };
     } else if (at.includes('/wraps')) body = { wraps: [] };
+    else if (at === '/v1/gifs') body = { enabled: true, provider: 'giphy' };
+    else if (at.startsWith('/v1/gifs/search')) body = { provider: 'giphy', results: [GIF] };
     else if (at.includes('?limit=')) body = { messages: pages[at.split('?')[0]] ?? [], canPost: true };
     return new Response(JSON.stringify(body), { status });
   };
@@ -158,6 +167,27 @@ describe('the phone app: the open conversation', () => {
     pages[CHANNEL] = Array.from({ length: 40 }, (_, i) => line(100 + i, `NOWA${i}`));
     await chat.catchUp();
     assert.ok(!view.textContent.includes('CZWARTA') && view.textContent.includes('NOWA0'));
+    // the same when a live one comes before the page does
+    pages[CHANNEL] = Array.from({ length: 40 }, (_, i) => line(300 + i, `DALEJ${i}`));
+    const page = chat.catchUp();
+    await chat.onEvent({ type: 'community-message', message: line(340, 'NA ŻYWO') });
+    await page;
+    assert.ok(!view.textContent.includes('NOWA39'), 'no gap before the page');
+    assert.match(view.textContent, /DALEJ0.*DALEJ39.*NA ŻYWO/s);
+  });
+
+  it('a GIF picked goes to the chat its picker was opened in', async () => {
+    pages[CHANNEL] = [];
+    await chat.openChat(root(), 'community', 'c', 'g', info());
+    made.findLast((n) => n.own === 'GIF')!.on.click();
+    await new Promise((r) => setTimeout(r, 20));
+    // a notification tapped over the picker
+    pages['/v1/communities/c/channels/inny/messages'] = [];
+    await chat.openChat(root(), 'community', 'c', 'inny', info());
+    calls.length = 0;
+    made.findLast((n) => n.className === 'gif-item')!.on.click({ currentTarget: {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(calls.filter((c) => c.startsWith('POST')), [`POST ${CHANNEL}`]);
   });
 
   it('what came while the app was hidden is read when the player is back', async () => {

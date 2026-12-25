@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { createHash } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
@@ -55,6 +56,34 @@ describe('the phone app', () => {
     // longer texts take bigger versions, up to version 10
     assert.equal(qrMatrix('x'.repeat(200)).length, 17 + 4 * 10);
     assert.throws(() => qrMatrix('x'.repeat(300)));
+  });
+
+  it('shows a notification unless what it is about is already in front', async () => {
+    const shown: string[] = [];
+    let page: { url: string; focused?: boolean } | undefined;
+    const on: Record<string, (e: any) => void> = {};
+    const self = {
+      addEventListener: (type: string, fn: (e: any) => void) => (on[type] = fn),
+      clients: { matchAll: async () => (page ? [{ visibilityState: 'visible', focused: page.focused !== false, url: `https://slashclient.pl${page.url}` }] : []) },
+      registration: { showNotification: async (title: string) => shown.push(title) },
+    };
+    vm.runInNewContext(readFileSync(new URL('sw.js', appDir), 'utf8'), { self, URL, Date, location: { origin: 'https://slashclient.pl' }, navigator: { userAgent: 'Android' } });
+    const push = async (at: typeof page, url: string) => {
+      page = at;
+      shown.length = 0;
+      let done: Promise<void> | undefined;
+      on.push({ data: { json: () => ({ title: 'Ala', url }) }, waitUntil: (p: Promise<void>) => (done = p) });
+      await done;
+      return shown.length === 1;
+    };
+    assert.equal(await push(undefined, '/app/#/chat/ala'), true);
+    assert.equal(await push({ url: '/app/#/friends' }, '/app/#/chat/ala'), false);
+    assert.equal(await push({ url: '/app/#/friends', focused: false }, '/app/#/chat/ala'), true);
+    // another page of the site in front says nothing about a message
+    assert.equal(await push({ url: '/statystyki' }, '/app/#/chat/ala'), true);
+    // a report's own page shows its new reply by itself
+    assert.equal(await push({ url: '/zgloszenia/7' }, '/zgloszenia/7'), false);
+    assert.equal(await push({ url: '/zgloszenia/7' }, '/app/#/chat/ala'), true);
   });
 
   describe('served by the server', () => {

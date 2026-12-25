@@ -36,7 +36,10 @@ export async function openChat(root, kind, id, channel, info) {
   const input = el('textarea', { rows: 1, placeholder: t('Napisz wiadomość…'), maxLength: 2000, 'aria-label': t('Wiadomość') });
   const sendBtn = el('button', { class: 'send', type: 'submit', 'aria-label': t('Wyślij') }, icon('fa-solid fa-paper-plane'));
   // GIFs and stickers (gif.js): shown when the server has a provider's key
-  const gifBtn = el('button', { class: 'gif-btn hidden', type: 'button', 'aria-label': t('GIF-y i naklejki'), textContent: 'GIF', onclick: () => void openGifSheet((text) => post(text)) });
+  const gifBtn = el('button', { class: 'gif-btn hidden', type: 'button', 'aria-label': t('GIF-y i naklejki'), textContent: 'GIF', onclick: () => {
+    const at = chat;
+    void openGifSheet((text) => post(text, at));
+  } });
   void gifConfig().then((c) => gifBtn.classList.toggle('hidden', !c.enabled));
   const form = el('form', { class: 'composer', onsubmit: (e) => {
     e.preventDefault();
@@ -97,9 +100,9 @@ export async function catchUp() {
   const page = await openAll(res.messages, c);
   if (chat !== c) return;
   // more came than one page holds: what was shown before goes, so that no gap is left between (it can be loaded again)
-  const last = c.messages.at(-1);
-  if (last && page.length === 40 && page[0].id > last.id) {
-    c.messages = [];
+  if (page.length === 40 && !c.messages.some((m) => m.id === page[0].id)) {
+    // (what came live while the page was on its way stays)
+    c.messages = c.messages.filter((m) => m.id > page[39].id);
     c.more.classList.remove('hidden');
   }
   putPage(c, page);
@@ -152,7 +155,7 @@ async function send() {
   // a second tap on "send" while the first is on its way would post the message twice
   if (!text || c.input.disabled) return;
   c.input.disabled = true;
-  if (await post(text) && chat === c) {
+  if (await post(text, c) && chat === c) {
     c.input.value = '';
     c.input.style.height = 'auto';
   }
@@ -160,10 +163,8 @@ async function send() {
   c.input.focus();
 }
 
-/** A text (or a GIF's) to the open conversation, sealed for a friend or a group; true when it went. */
-async function post(text) {
-  const c = chat;
-  if (!c) return false;
+/** A text (or a GIF's) to the conversation `c`, sealed for a friend or a group; true when it went. */
+async function post(text, c) {
   try {
     const body = c.kind === 'dm' ? await sealDirect(c.id, text) : c.kind === 'group' ? await sealGroup(c.id, text) : text;
     const res = await api('POST', paths[c.kind](c), { text: body });

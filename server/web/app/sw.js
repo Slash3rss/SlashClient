@@ -39,9 +39,14 @@ self.addEventListener('push', (e) => {
   }
   e.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    // the app is open in front: it already shows the message (iOS wants every push shown, so only elsewhere)
+    // the app is open in front, or the very page the notification opens (a bug report): it already shows
+    // there (iOS wants every push shown, so only elsewhere). Other pages of the site do not count
     const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
-    if (!apple && windows.some((w) => w.visibilityState === 'visible' && w.focused)) return;
+    const shows = (w) => {
+      const at = new URL(w.url).pathname;
+      return at.startsWith('/app') || at === new URL(data.url || '/app/', location.origin).pathname;
+    };
+    if (!apple && windows.some((w) => w.visibilityState === 'visible' && w.focused && shows(w))) return;
     await self.registration.showNotification(data.title || 'SlashClient', {
       body: data.body || '',
       tag: data.tag || undefined,
