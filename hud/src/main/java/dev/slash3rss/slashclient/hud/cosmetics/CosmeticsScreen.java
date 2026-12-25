@@ -591,9 +591,9 @@ public class CosmeticsScreen extends Screen {
 		return now;
 	}
 
-	/** Out of the game (the main menu), what we wear, asked once: the preview there shows it. */
-	public static void loadOwn(net.minecraft.client.Minecraft mc) {
-		if (ownLoaded || !Social.available()) return;
+	/** Out of the game (the main menu), what we wear, asked once: the preview there shows it. Whether it asked now. */
+	public static boolean loadOwn(net.minecraft.client.Minecraft mc) {
+		if (ownLoaded || System.currentTimeMillis() < ownAgainAt || !Social.available()) return false;
 		ownLoaded = true;
 		UUID self = mc.getGameProfile().id();
 		Thread.ofVirtual().start(() -> {
@@ -601,11 +601,15 @@ public class CosmeticsScreen extends Screen {
 				Map<String, String> now = wornIn(Social.api("GET", "/v1/me", null), self);
 				mc.execute(() -> Cosmetics.setAll(self, now));
 			} catch (Exception e) {
+				// no SlashClient account, or the server is down: the menu calls this every frame, so not again at once
+				ownAgainAt = System.currentTimeMillis() + 30_000;
 				ownLoaded = false;
 			}
 		});
+		return true;
 	}
 	private static volatile boolean ownLoaded;
+	private static volatile long ownAgainAt;
 
 	/** After a game the own set is asked again (it may have changed in the game's menu). */
 	static void forgetOwn() {

@@ -299,6 +299,11 @@ public class GameServerFriends implements FabricClientGameTest {
 		}
 		insideFriendWorld(context);
 		context.runOnClient(mc -> LanWorlds.sampleForTest(List.of(), null, null, null));
+		// the main menu's figure asks what we wear: without an answer it waits a while, it does not ask every frame
+		if (!context.computeOnClient(mc -> Social.available())) throw new AssertionError("No launcher to ask what we wear");
+		context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen.loadOwn(mc));
+		context.waitTicks(10);
+		if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen.loadOwn(mc))) throw new AssertionError("The menu asks again right after a failure");
 		open(context);
 		context.runOnClient(mc -> screen().searchForTest("Znajomi"));
 		context.waitTicks(3);
