@@ -226,7 +226,7 @@ public final class Groups {
 		bump(m.group(), 0, m.at());
 	}
 
-	private static void bump(String id, int unread, long at) {
+	static void bump(String id, int unread, long at) {
 		List<Group> list = new ArrayList<>();
 		for (Group g : groups) {
 			list.add(g.id().equals(id) ? new Group(g.id(), g.name(), g.owner(), g.clanTag(), g.clanId(), g.clanLogo(), g.members(), unread == 0 && at == 0 ? 0 : g.unread() + unread, Math.max(g.lastMessageAt(), at)) : g);

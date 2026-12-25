@@ -53,6 +53,10 @@ public class GameCommunities implements FabricClientGameTest {
 			context.setScreen(() -> screen[0] = new FriendsScreen(null));
 			context.waitTicks(10);
 			context.takeScreenshot("communities-list");
+			// a channel read in the launcher or on the phone: no longer unread here
+			if (context.computeOnClient(mc -> Communities.community(CommunitiesTestHooks.SMALL).unread()) != 4) throw new AssertionError("The small one is not unread");
+			context.runOnClient(mc -> CommunitiesTestHooks.readElsewhere(CommunitiesTestHooks.SMALL, CommunitiesTestHooks.SMALL_GENERAL));
+			if (context.computeOnClient(mc -> Communities.community(CommunitiesTestHooks.SMALL).unread()) != 0) throw new AssertionError("A channel read elsewhere is still unread");
 
 			// the big one's chat (we moderate it)
 			context.runOnClient(mc -> screen[0].selectCommunity(CommunitiesTestHooks.BIG, null));

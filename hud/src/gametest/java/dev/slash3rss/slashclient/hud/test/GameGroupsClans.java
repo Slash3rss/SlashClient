@@ -50,6 +50,10 @@ public class GameGroupsClans implements FabricClientGameTest {
 			context.waitTicks(10);
 			context.takeScreenshot("groups-chat");
 			if (context.computeOnClient(mc -> Groups.chat("ekipa").size()) != 5) throw new AssertionError("The group's messages are not there");
+			// the clan's chat read in the launcher or on the phone: no longer unread here
+			if (context.computeOnClient(mc -> Groups.group("clanchat").unread()) != 2) throw new AssertionError("The clan's chat is not unread");
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.social.CommunitiesTestHooks.readElsewhere(null, "clanchat"));
+			if (context.computeOnClient(mc -> Groups.group("clanchat").unread()) != 0) throw new AssertionError("A chat read elsewhere is still unread");
 
 			// the clan's chat, then its members
 			context.runOnClient(mc -> SocialTestHooks.viewGroup("clanchat"));

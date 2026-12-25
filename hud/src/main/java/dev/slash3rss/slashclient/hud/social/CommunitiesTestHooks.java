@@ -50,6 +50,23 @@ public final class CommunitiesTestHooks {
 			BIG + "/ala", new Communities.RoleTag("Architekt", 0xA855F7)));
 	}
 
+	/** A channel, or a group (`community` null), read on another device of ours, as the server tells it. */
+	public static void readElsewhere(String community, String id) {
+		JsonObject e = new JsonObject();
+		e.addProperty("type", "read");
+		e.addProperty("by", "me");
+		if (community == null) e.addProperty("group", id);
+		else {
+			e.addProperty("community", community);
+			e.addProperty("channel", id);
+		}
+		try {
+			Social.eventForTest(e);
+		} catch (Exception ex) {
+			throw new RuntimeException(ex);
+		}
+	}
+
 	/** A new message from someone with a custom role (server 0.9.30+), as the server pushes it. */
 	public static void incomingWithRole(String community, String channel, long id, String from, String author, String text, String roleName, String roleColor) {
 		JsonObject m = new JsonObject();

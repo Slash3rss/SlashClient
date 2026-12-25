@@ -585,10 +585,11 @@ public final class Communities {
 		}
 	}
 
-	private static void markRead(String communityId, String channelId) {
+	/** A channel read, here or on another device of ours: no longer unread; false when it was not. */
+	static boolean read(String communityId, String channelId) {
 		Community c = community(communityId);
 		Channel ch = c == null ? null : c.channel(channelId);
-		if (ch == null || ch.unread() == 0 && ch.mentions() == 0) return;
+		if (ch == null || ch.unread() == 0 && ch.mentions() == 0) return false;
 		List<Community> next = new ArrayList<>();
 		for (Community x : list) {
 			if (!x.id().equals(communityId)) {
@@ -600,6 +601,11 @@ public final class Communities {
 			next.add(new Community(x.id(), x.name(), x.tag(), x.logo(), x.role(), x.notifyMode(), Math.max(0, x.unread() - ch.unread()), Math.max(0, x.mentions() - ch.mentions()), x.members(), x.mutedUntil(), x.lastMessageAt(), channels));
 		}
 		list = List.copyOf(next);
+		return true;
+	}
+
+	private static void markRead(String communityId, String channelId) {
+		if (!read(communityId, channelId)) return;
 		Thread.ofVirtual().start(() -> {
 			try {
 				Social.api("POST", "/v1/communities/" + communityId + "/channels/" + channelId + "/read", null);

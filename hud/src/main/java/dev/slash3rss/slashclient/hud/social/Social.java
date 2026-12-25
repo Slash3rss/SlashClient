@@ -593,7 +593,10 @@ public final class Social {
 			case "typing" -> typingUntil.put(str(e, "from"), System.currentTimeMillis() + 6_000);
 			// read on another device of ours (the launcher, the phone): no longer unread in the game
 			case "read" -> {
-				if (!myId.isEmpty() && myId.equals(str(e, "by")) && e.has("with")) bump(str(e, "with"), 0, 0);
+				if (myId.isEmpty() || !myId.equals(str(e, "by"))) break;
+				if (e.has("group")) Groups.bump(str(e, "group"), 0, 0);
+				else if (e.has("channel")) Communities.read(str(e, "community"), str(e, "channel"));
+				else if (e.has("with")) bump(str(e, "with"), 0, 0);
 			}
 			// "Join" on a friend's invite in the launcher while this game runs
 			case "join" -> {
