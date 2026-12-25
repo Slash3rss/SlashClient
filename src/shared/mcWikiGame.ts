@@ -66,9 +66,6 @@ export const MC_WIKIS: Record<McWikiLang, McWiki> = {
   },
 };
 
-/** The wiki of the language the game asks for: Polish for "pl", English for anything else. */
-export const mcWikiLang = (lang: unknown): McWikiLang => (lang === 'pl' ? 'pl' : 'en');
-
 /**
  * The blocks without headings that have nothing under them: sections whose content only works on
  * the website (videos, the navigation boxes at the end) would otherwise leave a bare title.

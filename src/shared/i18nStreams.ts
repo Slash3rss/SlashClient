@@ -6,7 +6,6 @@ export const STREAMS_EN: Record<string, string> = {
   '{0} nadaje na żywo na {1}': '{0} is live on {1}',
   '{0} widzów': '{0} viewers',
   'Oglądaj': 'Watch',
-  ' Oglądaj': ' Watch',
   'Streamy': 'Streams',
   'Streamy:': 'Streams:',
   'Połączono kanał {0}.': '{0} channel linked.',

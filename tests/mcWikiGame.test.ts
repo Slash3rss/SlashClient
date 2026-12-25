@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { GameBridge } from '../src/main/bridge';
-import { MC_WIKIS, mcWikiLang, titleFromId, withoutEmptySections } from '../src/shared/mcWikiGame';
+import { MC_WIKIS, titleFromId, withoutEmptySections } from '../src/shared/mcWikiGame';
 import { gameArticle, pictureId, type GameBlock } from '../src/shared/skyupWikiGame';
 import { articleFromHref, sanitizeWikiHtml, wikiLink } from '../src/shared/wikiHtml';
 
@@ -96,9 +96,6 @@ describe('Minecraft Wiki for the game', () => {
     assert.equal(titleFromId('minecraft:block/diamond_ore'), 'Diamond Ore');
     assert.equal(titleFromId('Minecraft:Oak Planks'), undefined);
     assert.equal(titleFromId(''), undefined);
-    assert.equal(mcWikiLang('pl'), 'pl');
-    assert.equal(mcWikiLang('de'), 'en');
-    assert.equal(mcWikiLang(undefined), 'en');
     const h = (level: 1 | 2 | 3, text: string): GameBlock => ({ k: 'h', level, text });
     const p: GameBlock = { k: 'p', spans: [{ t: 'x' }] };
     assert.deepEqual(withoutEmptySections([h(1, 'A'), h(2, 'A1'), p, h(1, 'Videos'), h(1, 'B'), p, h(1, 'Navigation')]),

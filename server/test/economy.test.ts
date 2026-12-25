@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createApp } from '../src/app.ts';
-import { ACHIEVEMENTS, TOTAL_SPARKS, anniversaryYears, createAchievements, dayOf, specialDays, weekends } from '../src/achievements.ts';
+import { ACHIEVEMENTS, anniversaryYears, createAchievements, dayOf, specialDays, weekends } from '../src/achievements.ts';
 import { FORMERLY_FREE_CAPES, ITEMS } from '../src/cosmetics.ts';
 import { sparksText } from '../src/economy.ts';
 
@@ -87,7 +87,8 @@ describe('sparks and achievements', () => {
     const shop = ITEMS.filter((i) => i.price);
     assert.ok(shop.length >= 12);
     const total = shop.reduce((n, i) => n + i.price!, 0);
-    assert.ok(TOTAL_SPARKS < total && TOTAL_SPARKS > total * 0.5, `${TOTAL_SPARKS} of ${total}`);
+    const earned = ACHIEVEMENTS.reduce((n, a) => n + a.sparks, 0);
+    assert.ok(earned < total && earned > total * 0.5, `${earned} of ${total}`);
     // nothing free became paid (but the capes free until 0.9.69, which every account from before keeps), nothing earned is sold;
     // the shop's items came in 0.9.22, the sets' ones in 0.9.70, never free before
     for (const i of shop) assert.ok(i.since === '0.9.22' || i.since === '0.9.70' || (FORMERLY_FREE_CAPES as readonly string[]).includes(i.id), i.id);

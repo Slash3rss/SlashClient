@@ -37,8 +37,6 @@
 .legal-table tr:last-child td { border-bottom: 0; }
 .legal-table td:first-child { color: var(--text); font-weight: 600; min-width: 150px; }
 
-.foot-legal { display: inline-flex; gap: 14px; }
-
 @media (max-width: 860px) {
   .legal { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .legal-toc { position: static; max-height: none; }

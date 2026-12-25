@@ -376,8 +376,6 @@ label.btn input.hidden { display: none; }
 .cosmetic-stage .grow { min-width: 0; }
 .figure-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .figure-caption { color: var(--text-2); font-size: 14px; min-height: 1.4em; text-align: center; }
-.cape.icon-item .game-icon { width: 40px; height: 40px; image-rendering: pixelated; }
-.cape.icon-item.sm .game-icon { width: 22px; height: 22px; }
 @media (max-width: 720px) {
   .cosmetic-stage { flex-direction: column; align-items: center; }
 }
@@ -516,10 +514,6 @@ button.chip.active { background: var(--accent); color: #fff; }
 .rank-grants { display: flex; flex-direction: column; gap: 6px; }
 .rank-grant { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .rank-grant.expired { opacity: .5; }
-.rank-swatch { width: 18px; height: 18px; border-radius: 5px; background: var(--rank); flex-shrink: 0; }
-.rank-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; }
-.rank-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-.rank-form input[type=color] { height: 40px; width: 100%; padding: 2px; background: rgba(0, 0, 0, .25); border: 1px solid var(--border); border-radius: var(--btn-radius); }
 .rank-list { display: flex; flex-direction: column; gap: 12px; }
 
 /* The admin's announcement on top of the pages (siteBanner.js; its preview in the panel's Ustawienia) */

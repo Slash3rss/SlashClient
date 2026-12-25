@@ -227,9 +227,6 @@ export const ACHIEVEMENTS: Achievement[] = [
   ]),
 ];
 
-/** All the sparks the achievements of this file together pay (the admin may change them: `AchievementRegistry`). */
-export const TOTAL_SPARKS = ACHIEVEMENTS.reduce((s, a) => s + a.sparks, 0);
-
 /** Each group's icon (Font Awesome, solid), when the achievement has none of its own. */
 export const DEFAULT_ICONS: Record<Group, string> = {
   streak: 'fa-fire', hours: 'fa-clock', friends: 'fa-user-group', messages: 'fa-comment', servers: 'fa-server',

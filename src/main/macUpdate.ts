@@ -52,12 +52,6 @@ export async function bundleState(execPath = process.execPath): Promise<{ bundle
   }
 }
 
-/** The running SlashClient.app, or undefined when it cannot replace itself (not packaged, or run from a read-only place). */
-export async function appBundle(execPath = process.execPath): Promise<string | undefined> {
-  const state = await bundleState(execPath);
-  return 'bundle' in state ? state.bundle : undefined;
-}
-
 const workDir = () => path.join(app.getPath('userData'), 'update');
 
 /**

@@ -38,7 +38,6 @@ export const COMMUNITIES_EN: Record<string, string> = {
   'Napisz pierwszą wiadomość w społeczności.': 'Write the first message in the community.',
   'Usunięta przez moderację': 'Removed by a moderator',
   'Tu piszą tylko administratorzy społeczności.': 'Only the community’s admins write here.',
-  'Wyciszono Cię tu do {0}.': 'You are muted here until {0}.',
   'Wszystkie wiadomości': 'All messages',
   'Tylko wzmianki (@nick)': 'Mentions only (@nick)',
   'Ukryj na moim profilu': 'Hide on my profile',

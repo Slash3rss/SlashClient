@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { distroName, fpsChange, osName, readBenchmarks, type BenchmarkResult } from '../src/main/benchmark';
+import { distroName, osName, readBenchmarks, type BenchmarkResult } from '../src/main/benchmark';
 import { benchSharePayload, benchShareText, cpuName, gpuName } from '../src/shared/benchShare';
 import { BENCH_SCENES, benchTips, comparableBefore } from '../src/shared/benchTips';
 
@@ -44,12 +44,6 @@ describe('benchmark results', () => {
 
   it('names every scene of the test scene', () => {
     for (const id of ['forest', 'panorama', 'village', 'water', 'entities', 'particles', 'night']) assert.ok(BENCH_SCENES[id], id);
-  });
-
-  it('tells how much faster or slower a run was', () => {
-    assert.equal(fpsChange(run(2, 150), run(1, 100)), 50);
-    assert.equal(fpsChange(run(2, 50), run(1, 100)), -50);
-    assert.equal(fpsChange(run(2, 50), undefined), undefined);
   });
 });
 

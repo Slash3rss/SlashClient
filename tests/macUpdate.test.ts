@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { lookup, setLang } from '../src/shared/i18n';
-import { appBundle, bundleState, clearDir, pickMacZip, swapScript, unpackApp, unpackRelease } from '../src/main/macUpdate';
+import { bundleState, clearDir, pickMacZip, swapScript, unpackApp, unpackRelease } from '../src/main/macUpdate';
 
 const FILES = [
   { url: 'SlashClient-0.9.2-mac.zip', sha512: 'intel' },
@@ -49,15 +49,12 @@ describe('macOS updates', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-macup-'));
     const exe = path.join(root, 'SlashClient.app', 'Contents', 'MacOS', 'SlashClient');
     await fs.mkdir(path.dirname(exe), { recursive: true });
-    assert.equal(await appBundle(exe), path.join(root, 'SlashClient.app'));
+    assert.deepEqual(await bundleState(exe), { bundle: path.join(root, 'SlashClient.app') });
     // opened from the disk image, or from the read-only copy macOS makes of a fresh download
-    assert.equal(await appBundle('/Volumes/SlashClient/SlashClient.app/Contents/MacOS/SlashClient'), undefined);
-    assert.equal(await appBundle('/private/var/folders/x/AppTranslocation/1/d/SlashClient.app/Contents/MacOS/SlashClient'), undefined);
-    // the reason, so the launcher can offer moving it to Applications
+    // (the reason, so the launcher can offer moving it to Applications)
     assert.deepEqual(await bundleState('/private/var/folders/x/AppTranslocation/1/d/SlashClient.app/Contents/MacOS/SlashClient'), { problem: 'translocated' });
     assert.deepEqual(await bundleState('/Volumes/SlashClient/SlashClient.app/Contents/MacOS/SlashClient'), { problem: 'disk-image' });
     assert.deepEqual(await bundleState('/usr/bin/node'), { problem: 'not-packaged' });
-    assert.equal(await appBundle('/usr/local/bin/node'), undefined);
     await fs.rm(root, { recursive: true });
   });
 

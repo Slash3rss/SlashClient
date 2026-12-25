@@ -94,9 +94,3 @@ export function distroName(osRelease: string): string | undefined {
   const m = /^PRETTY_NAME=("?)(.*)\1$/m.exec(osRelease);
   return m?.[2] || undefined;
 }
-
-/** How much `now` is better (+) or worse (-) than `before`, in percent of average FPS. */
-export function fpsChange(now: BenchmarkResult, before: BenchmarkResult | undefined): number | undefined {
-  if (!before || before.fps.avg <= 0) return undefined;
-  return ((now.fps.avg - before.fps.avg) / before.fps.avg) * 100;
-}

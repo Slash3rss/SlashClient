@@ -35,11 +35,6 @@ export function newYearOf(d = new Date()): number {
   return d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear();
 }
 
-/** Whether the day is in the Halloween season. */
-export function halloweenSeason(d = new Date()): boolean {
-  return seasonOf(d) === 'halloween';
-}
-
 interface Bat { x: number; y: number; vx: number; vy: number; size: number; phase: number; speed: number }
 /** A scrap of confetti: white or red, turning as it falls. */
 interface Scrap { x: number; y: number; vy: number; drift: number; size: number; phase: number; spin: number; red: boolean }

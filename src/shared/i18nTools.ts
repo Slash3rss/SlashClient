@@ -72,7 +72,6 @@ export const TOOLS_EN: Record<string, string> = {
   'Klawisz kombinacji debugowania': 'Debug Modifier',
 
   // download limit and dedicated GPU
-  'Pobieranie i grafika': 'Downloads and graphics',
   'Limit prędkości pobierania': 'Download speed limit',
   'mody, modpacki, assety, biblioteki i Java': 'mods, modpacks, assets, libraries and Java',
   'Bez limitu': 'No limit',

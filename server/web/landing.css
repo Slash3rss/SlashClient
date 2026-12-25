@@ -71,12 +71,6 @@ html:has(body.landing) { overflow-x: clip; }
 .float-cape.fc2 { right: max(0px, calc(50% - 600px)); top: 46%; transform: rotate(10deg); animation-delay: -3s; box-shadow: 0 20px 50px rgba(234, 88, 12, .4); }
 @keyframes float { 50% { translate: 0 -14px; } }
 
-/* ---------- numbers ---------- */
-.band { padding: 40px 0 !important; }
-.stats-band { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; border-radius: 20px; overflow: hidden; background: var(--border); border: 1px solid var(--border); }
-.stats-band div { background: rgba(12, 16, 26, .9); padding: 28px 16px; text-align: center; }
-.stats-band b { display: block; font-size: clamp(30px, 4vw, 44px); font-weight: 800; background: linear-gradient(180deg, #fff, #93c5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.stats-band span { color: var(--text-2); font-size: 14px; }
 
 /* ---------- section heads ---------- */
 .head { margin-bottom: 56px; }
@@ -167,11 +161,7 @@ html:has(body.landing) { overflow-x: clip; }
 .foot-row .push:hover { color: var(--text); }
 .foot-row .foot-link { color: var(--text-2); }
 .foot-row .foot-link:hover { color: var(--text); }
-.foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 30px; }
 .foot h4 { font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 12px; }
-.foot-grid > div:not(:first-child) { display: flex; flex-direction: column; gap: 8px; }
-.foot-grid a:not(.brand) { color: var(--text-2); }
-.foot-grid a:not(.brand):hover { color: var(--text); }
 .foot .brand { margin-bottom: 10px; }
 /* in the one-line footer the logo sits on the line with the note and the links */
 .foot-row .brand { margin-bottom: 0; }
@@ -179,9 +169,7 @@ html:has(body.landing) { overflow-x: clip; }
 @media (max-width: 900px) {
   .show { grid-template-columns: 1fr; gap: 34px; margin-bottom: 80px; }
   .show.reverse .show-text { order: 0; }
-  .stats-band { grid-template-columns: repeat(2, 1fr); }
   .float-cape { display: none; }
-  .foot-grid { grid-template-columns: 1fr 1fr; }
   .landing section { padding: 64px 0; }
 }
 @media (max-width: 600px) {
