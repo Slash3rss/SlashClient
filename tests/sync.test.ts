@@ -292,11 +292,14 @@ describe('settings changed in a game the launcher did not see close', () => {
   }
 
   it('reach the shared set at the next launch, and the set of the account played as', async () => {
-    const { pullShared, pushShared, pushLeftover, sharedDirFor, a, b, shared } = await twoProfiles();
+    const { pullShared, pushShared, pushLeftover, seedShared, sharedDirFor, a, b, shared } = await twoProfiles();
     await fs.writeFile(path.join(a, 'options.txt'), 'fov:0.0\n');
     await pushShared(a);
     await at(path.join(shared, 'options.txt'), Date.now() - 60_000);
     const alt = sharedDirFor('alt', ['alt']);
+    // copied before the game started; Linux and macOS date a copy now, Windows keeps the original's time
+    await seedShared(alt);
+    await at(path.join(alt, 'options.txt'), Date.now() - 60_000);
     await outlived(a, alt, 'fov:0.5\n', Date.now() - 30_000);
     await pushLeftover(a);
     await pullShared(b, alt);
