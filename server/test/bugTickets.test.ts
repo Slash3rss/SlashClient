@@ -73,6 +73,8 @@ describe('private bug reports', () => {
     assert.equal(bug.version, '0.9.89');
     assert.equal((await call('GET', `/v1/bugs/drafts/${draft}`)).status, 404);
     assert.equal((await call('POST', '/v1/bugs/drafts', undefined, { logId: 'nieistniej' })).body.error, 'bad_log');
+    // a big modpack's list fits too
+    assert.equal((await call('POST', '/v1/bugs/drafts', undefined, { details: { mods: Array.from({ length: 400 }, (_, i) => `Mod o całkiem długiej nazwie ${i} 1.2.3`) } })).status, 200);
     const second = (await call('POST', '/v1/bugs/drafts', undefined, { details: { cpu: 'Ryzen' } })).body.id;
     assert.deepEqual((await call('POST', '/v1/bugs', me.token, { ...report, draft: second, withDetails: false })).body.bug.details, {});
   });

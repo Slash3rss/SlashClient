@@ -345,8 +345,8 @@ export function createRanks(deps: RankDeps) {
     const choice = own !== undefined && (own === 'none' || list.some((h) => h.id === own)) ? own : store.choice(user.id);
     if (choice === 'none') return undefined;
     const picked = list.find((h) => h.id === choice);
-    // without a choice (or a picked rank gone): the most important, unless the admins set none
-    return picked ?? ((deps.setting?.('ranks.defaultBadge') ?? 'highest') === 'none' ? undefined : list[0]);
+    // without a choice (or a picked rank gone): the most important held, unless the admins set none
+    return picked ?? ((deps.setting?.('ranks.defaultBadge') ?? 'highest') === 'none' ? undefined : list.find((h) => !h.pickOnly));
   }
 
   /** The ranks that let a player wear rank cosmetics (an admin's role always counts, even with the rank switched off). */

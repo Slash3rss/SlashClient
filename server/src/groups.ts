@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS chat_group_members (group_id TEXT NOT NULL REFERENCES
 CREATE INDEX IF NOT EXISTS chat_group_members_user ON chat_group_members(uuid);
 CREATE TABLE IF NOT EXISTS chat_group_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE, from_uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, text TEXT NOT NULL, event TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(group_id, id);
+CREATE INDEX IF NOT EXISTS chat_group_messages_author ON chat_group_messages(group_id, from_uuid, id);
 `);
     // where a member's history starts: what was written before they came is not theirs
     const columns = sql.prepare('PRAGMA table_info(chat_group_members)').all() as { name: string }[];
@@ -133,8 +134,9 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(grou
 
   /** Who wrote the messages a member sees, those who left since too. */
   authors(id: string, reader: string): string[] {
-    return (this.sql.prepare(`SELECT DISTINCT from_uuid AS uuid FROM chat_group_messages WHERE group_id = ?
-      AND id > (SELECT since_id FROM chat_group_members WHERE group_id = ? AND uuid = ?)`).all(id, id, reader) as { uuid: string }[]).map((r) => r.uuid);
+    // by each author's last message, from the index alone: DISTINCT would read every message of the chat
+    return (this.sql.prepare(`SELECT from_uuid AS uuid FROM chat_group_messages WHERE group_id = ? GROUP BY from_uuid
+      HAVING MAX(id) > (SELECT since_id FROM chat_group_members WHERE group_id = ? AND uuid = ?)`).all(id, id, reader) as { uuid: string }[]).map((r) => r.uuid);
   }
 
   members(id: string): { uuid: string; joinedAt: number }[] {

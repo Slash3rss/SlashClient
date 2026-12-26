@@ -110,6 +110,8 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
   if (!columns.includes('removed_at')) sql.exec('ALTER TABLE chat_images ADD COLUMN removed_at INTEGER');
   if (!columns.includes('removed_by')) sql.exec('ALTER TABLE chat_images ADD COLUMN removed_by TEXT');
   sql.exec('CREATE INDEX IF NOT EXISTS chat_images_recipient ON chat_images (recipient, created_at)');
+  // a player's share of the day, counted at every picture sent
+  sql.exec('CREATE INDEX IF NOT EXISTS chat_images_owner ON chat_images (owner, created_at)');
   // the hourly cleanup: pictures still kept by age, and old marks of taken-down ones
   sql.exec('CREATE INDEX IF NOT EXISTS chat_images_removed ON chat_images (removed_at, created_at)');
   const fileOf = (id: string) => path.join(ctx.dir, `${id}.bin`);

@@ -1063,9 +1063,11 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
 
   /** The conversation between two players, newest last; `before` pages back by message id. */
   conversation(x: string, y: string, limit: number, before?: number): Message[] {
-    const rows = this.stmt(`SELECT ${MESSAGE_COLUMNS} FROM messages
-      WHERE ((from_uuid = ? AND to_uuid = ?) OR (from_uuid = ? AND to_uuid = ?)) AND id < ?
-      ORDER BY id DESC LIMIT ?`).all(x, y, y, x, before ?? Number.MAX_SAFE_INTEGER, limit) as unknown as MessageRow[];
+    // each way on its own, from its index: asked with OR, SQLite reads and sorts all the two ever wrote for one page
+    const way = (from: string, to: string) => `SELECT * FROM (SELECT ${MESSAGE_COLUMNS} FROM messages
+      WHERE from_uuid = ${from} AND to_uuid = ${to} AND id < ?3 ORDER BY id DESC LIMIT ?4)`;
+    const rows = this.stmt(`${way('?1', '?2')} UNION ALL ${way('?2', '?1')} ORDER BY id DESC LIMIT ?4`)
+      .all(x, y, before ?? Number.MAX_SAFE_INTEGER, limit) as unknown as MessageRow[];
     return rows.reverse().map(toMessage);
   }
 

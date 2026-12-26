@@ -18,6 +18,8 @@ const joined = new Map<string, { id: string; name: string }>();
 /** Microsoft codes the "player" has typed: device code → which user. */
 const typedCodes = new Map<string, string>();
 let deviceCodes = 0;
+/** What Microsoft answers next to "typed yet?", before it is itself again. */
+const microsoftTrouble: (() => Response)[] = [];
 
 // a fake Discord, so sign-in can be tested without the internet
 const fakeFetch: typeof fetch = async (input, init) => {
@@ -39,6 +41,8 @@ const fakeFetch: typeof fetch = async (input, init) => {
   if (url === 'https://github.com/login/oauth/access_token') return Response.json({ access_token: 'gh-token' });
   if (url === 'https://api.github.com/user') return Response.json({ id: 7, login: 'octo', name: null, avatar_url: 'https://avatars.githubusercontent.com/u/7' });
   if (url.endsWith('/oauth2/v2.0/token')) {
+    const trouble = microsoftTrouble.shift();
+    if (trouble) return trouble();
     // until the code is typed Microsoft says "pending"; then the typed code says which user signed in
     const code = typedCodes.get(new URLSearchParams(String(init?.body)).get('device_code') ?? '');
     if (!code) return Response.json({ error: 'authorization_pending' }, { status: 400 });
@@ -234,6 +238,21 @@ describe('social server', () => {
     }
     throw new Error('the sign-in did not finish');
   }
+
+  it('a bad moment of Microsoft or the network does not end the sign-in, a refusal does', async () => {
+    await signupWith([]);
+    microsoftTrouble.push(() => new Response('busy', { status: 503 }), () => new Response('{}', { status: 429 }), () => { throw new TypeError('fetch failed'); });
+    assert.equal((await microsoftLogin('chwilowy')).body.error, 'not_linked');
+    assert.equal(microsoftTrouble.length, 0);
+    const start = (await call('POST', '/v1/auth/microsoft/start')).body;
+    microsoftTrouble.push(() => Response.json({ error: 'authorization_declined' }, { status: 400 }));
+    let res = await call('GET', `/v1/auth/poll?state=${start.state}`);
+    for (let i = 0; i < 50 && res.body.pending; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      res = await call('GET', `/v1/auth/poll?state=${start.state}`);
+    }
+    assert.equal(res.body.error, 'provider_failed');
+  });
 
   it('signs in with Microsoft once linked, and keeps one Microsoft account per SlashClient account', async () => {
     await signupWith([]);

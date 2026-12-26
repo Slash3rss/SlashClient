@@ -9,6 +9,7 @@ import WebSocket from 'ws';
 import { createApp } from '../src/app.ts';
 import { Db } from '../src/db.ts';
 import { Wallet } from '../src/economy.ts';
+import { GroupStore } from '../src/groups.ts';
 import { RequestLog } from '../src/requests.ts';
 import { statements } from '../src/statements.ts';
 import { SUPPORTER_SCHEMA, setSupporterLevel } from '../src/supporterItems.ts';
@@ -442,6 +443,60 @@ describe('only what each client reads', () => {
     assert.equal(leanReady.grants, undefined);
     assert.equal(leanReady.handle, 'TrimAla');
     await new Promise((r) => setTimeout(r, 200));
+  });
+});
+
+describe('long chats', () => {
+  /** How SQLite does what `run` asks, as EXPLAIN QUERY PLAN tells it. */
+  const planOf = (sql: DatabaseSync, run: () => void) => {
+    const asked: string[] = [];
+    const prepare = sql.prepare.bind(sql);
+    sql.prepare = (text: string) => (asked.push(text), prepare(text));
+    try {
+      run();
+    } finally {
+      sql.prepare = prepare;
+    }
+    return asked.flatMap((text) => (prepare(`EXPLAIN QUERY PLAN ${text}`).all() as { detail: string }[]).map((r) => r.detail)).join('\n');
+  };
+
+  it('a page of a private chat is read from the index, in order, both ways', () => {
+    const file = path.join(dir, 'long.db');
+    const db = new Db(file);
+    const [a, b, c] = ['dlugi1', 'dlugi2', 'dlugi3'];
+    for (const u of [a, b, c]) db.sql.prepare('INSERT INTO users (uuid, handle, handle_lower, name, created_at, last_seen) VALUES (?, ?, ?, ?, 1, 1)').run(u, u, u, u);
+    const ids = Array.from({ length: 30 }, (_, i) => db.addMessage(i % 3 ? a : b, i % 3 ? b : a, `m${i}`).id);
+    db.addMessage(a, c, 'inna rozmowa');
+    let page: { id: number }[] = [];
+    const plan = planOf(db.sql, () => { page = db.conversation(a, b, 10); });
+    assert.deepEqual(page.map((m) => m.id), ids.slice(20));
+    assert.deepEqual(db.conversation(b, a, 10, ids[20]).map((m) => m.id), ids.slice(10, 20));
+    assert.deepEqual(db.conversation(a, b, 50).map((m) => m.id), ids);
+    // reading all the two ever wrote for one page stops the server for everyone
+    assert.ok(!/MULTI-INDEX OR|SCAN messages/.test(plan), plan);
+    db.close();
+  });
+
+  it('who wrote in a group is read from the index alone', async () => {
+    const ala = await login('DlugaAla');
+    const bob = await login('DlugiBob');
+    await call('POST', '/v1/friends/requests', ala.token, { handle: 'DlugiBob' });
+    await call('POST', `/v1/friends/requests/${ala.user.id}/accept`, bob.token);
+    const { group } = (await call('POST', '/v1/groups', ala.token, { name: 'Dluga', members: [bob.user.id] })).body;
+    await call('POST', `/v1/groups/${group.id}/messages`, bob.token, { text: 'hej' });
+    const store = new GroupStore(app.db.sql);
+    let authors: string[] = [];
+    const plan = planOf(app.db.sql, () => { authors = store.authors(group.id, ala.user.id); });
+    assert.ok(authors.includes(bob.user.id));
+    assert.match(plan, /COVERING INDEX chat_group_messages_author/);
+    // one who joined later sees only who wrote since
+    app.db.sql.prepare('UPDATE chat_group_members SET since_id = 1000000 WHERE uuid = ?').run(ala.user.id);
+    assert.deepEqual(store.authors(group.id, ala.user.id), []);
+  });
+
+  it('a player\'s pictures of the day are counted without reading everyone\'s', () => {
+    const plan = app.db.sql.prepare('EXPLAIN QUERY PLAN SELECT COUNT(*) AS n FROM chat_images WHERE owner = ? AND created_at > ?').all('u', 1) as { detail: string }[];
+    assert.match(plan[0].detail, /owner=\?/);
   });
 });
 

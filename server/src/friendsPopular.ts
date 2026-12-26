@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS popular_reports (
 interface Deps {
   db: Db;
   authed: (req: http.IncomingMessage) => string;
-  body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
+  body: (req: http.IncomingMessage, atLeastKb?: number) => Promise<Record<string, unknown>>;
   settings: () => PopularSettings;
   serverName: (server: string) => string | undefined;
   limitReports: (key: string) => void;
@@ -226,7 +226,8 @@ export function popularRoutes(deps: Deps) {
       const s = settings();
       if (!s.enabled) fail(403, 'disabled');
       limitReports(me);
-      const report = cleanReport(await body(req), s);
+      // a launcher sends up to 400 projects and 30 servers, about 50 KB
+      const report = cleanReport(await body(req, 64), s);
       if (sharing.get(me).mode === 'off') {
         store.forget(me);
         return { ok: true, stored: false };

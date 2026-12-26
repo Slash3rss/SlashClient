@@ -348,6 +348,19 @@ describe('ranks', () => {
     await call('POST', '/v1/me/badge', boss.token, { rank: '' });
   });
 
+  it('an admin with the admin rank switched off does not get the owner\'s badge by itself', async () => {
+    const mod = await login('Moderator');
+    app.db.setRole(mod.user.id, 'admin');
+    assert.equal((await me(mod.token)).badgeRank?.id, 'admin');
+    const enable = async (enabled: boolean) => assert.equal((await call('POST', '/v1/admin/ranks/admin', boss.token, { enabled })).status, 200);
+    await enable(false);
+    try {
+      assert.equal((await me(mod.token)).badgeRank, null);
+    } finally {
+      await enable(true);
+    }
+  });
+
   it('follows the panel settings: no badge without a choice, fewer ranks on the profile', async () => {
     const lena = await login('Lena');
     for (const r of ['support', 'partner', 'friend']) await call('POST', `/v1/admin/users/${lena.user.id}/ranks`, boss.token, { rank: r });

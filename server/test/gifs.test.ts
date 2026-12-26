@@ -23,6 +23,8 @@ const giphyItem = (id: string, title: string) => ({
   },
 });
 
+/** Slow files the server stopped fetching. */
+let cancelled = 0;
 /** GIPHY, Tenor and their CDNs as they answer the key "test-key"; one result points somewhere else and must be dropped. */
 const fakeProviders = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(String(input));
@@ -48,6 +50,10 @@ const fakeProviders = (async (input: string | URL | Request, init?: RequestInit)
     if (url.pathname.includes('redirect-out')) return new Response('', { status: 302, headers: { Location: 'https://evil.example/x.gif' } });
     if (url.pathname.includes('redirect-in')) return new Response('', { status: 302, headers: { Location: 'https://media.tenor.com/Tn1/ok.gif' } });
     if (url.pathname.includes('html')) return new Response('<html>', { headers: { 'Content-Type': 'text/html' } });
+    if (url.pathname.includes('slow')) {
+      await new Promise((r) => setTimeout(r, 300));
+      return new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(64 * 1024)), cancel: () => { cancelled++; } }), { headers: { 'Content-Type': 'image/gif' } });
+    }
     if (url.pathname.includes('huge')) return new Response(new Uint8Array(400 * 1024), { headers: { 'Content-Type': 'image/gif', 'Content-Length': String(400 * 1024) } });
     return new Response(GIF_BYTES, { headers: { 'Content-Type': 'image/gif', 'Set-Cookie': 'tracker=1' } });
   }
@@ -240,6 +246,12 @@ describe('gif media through the server', () => {
     app.settings.set({ 'gifs.mediaMaxBytes': 256 * 1024 }, 'test');
     assert.equal((await media('https://media0.giphy.com/huge.gif')).status, 415);
     app.settings.set({ 'gifs.mediaMaxBytes': null }, 'test');
+  });
+
+  it('stops fetching when the player is gone before the CDN answers', async () => {
+    await assert.rejects(media('https://media0.giphy.com/media/slow/200w.gif', { signal: AbortSignal.timeout(100) }));
+    for (let i = 0; i < 40 && !cancelled; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(cancelled, 1);
   });
 
   it('is off when the admin turns the proxy off', async () => {

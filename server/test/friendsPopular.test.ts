@@ -162,6 +162,15 @@ describe('popular among friends', () => {
     app.settings.set({ 'friendsPopular.reportsPerMinute': 600 }, 'test');
   });
 
+  it('takes the whole list of a player with many mods', async () => {
+    const content = Array.from({ length: 400 }, (_, i) => ({ source: 'modrinth', id: `mod${String(i).padStart(5, '0')}`, type: 'resourcepack', loader: 'neoforge', gameVersion: '1.21.11' }));
+    const servers = Array.from({ length: 30 }, (_, i) => recent(`serwer-numer-${i}.example.pl:25565`));
+    const res = await call('POST', '/v1/me/popular', bob.token, { content, servers });
+    assert.deepEqual([res.status, res.body.content, res.body.servers], [200, 400, 30]);
+    // an ordinary request keeps the ordinary limit
+    assert.equal((await call('POST', '/v1/me/popular-sharing', bob.token, { mode: 'all', x: 'x'.repeat(20_000) })).status, 413);
+  });
+
   it('turns off with the admin\'s switch, and shows its settings in the panel', async () => {
     app.settings.set({ 'friendsPopular.enabled': false }, 'test');
     assert.deepEqual((await call('GET', '/v1/friends/popular', me.token)).body, { enabled: false, content: [], servers: [] });

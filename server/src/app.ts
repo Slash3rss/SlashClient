@@ -814,12 +814,13 @@ export function createApp(cfg: Config) {
 
   // ---- HTTP ----
 
-  async function body(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  /** `atLeastKb`: for a request that may be longer than the admin's limit for ordinary ones. */
+  async function body(req: http.IncomingMessage, atLeastKb = 0): Promise<Record<string, unknown>> {
     let size = 0;
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > settings.num('security.bodyKb') * 1024) throw new HttpError(413, 'too_large');
+      if (size > Math.max(settings.num('security.bodyKb'), atLeastKb) * 1024) throw new HttpError(413, 'too_large');
       chunks.push(chunk);
     }
     if (!chunks.length) return {};

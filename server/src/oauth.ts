@@ -84,7 +84,9 @@ export function microsoft(app: OAuthApp): Provider {
         return { deviceCode: d.device_code, userCode: d.user_code, url: d.verification_uri, intervalMs: (d.interval ?? 5) * 1000, expiresMs: (d.expires_in ?? 900) * 1000 };
       },
       async poll(deviceCode, fetchImpl) {
-        const res = await post(`${base}/token`, { client_id: app.clientId, grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode }, fetchImpl);
+        // the player may be typing the code for minutes: one bad moment of Microsoft or the network must not end it
+        const res = await post(`${base}/token`, { client_id: app.clientId, grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode }, fetchImpl).catch(() => undefined);
+        if (!res || res.status >= 500 || res.status === 429) return 'pending';
         const body = (await res.json().catch(() => ({}))) as { id_token?: string; error?: string };
         if (body.error === 'authorization_pending') return 'pending';
         if (body.error === 'slow_down') return 'slow_down';

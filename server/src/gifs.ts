@@ -318,6 +318,8 @@ export function createGifs(opts: { settings: Settings; fetchImpl?: typeof fetch;
       at = next;
     }
     if (!upstream) return send(502, 'gifs_failed');
+    // the player is gone already: their "close" came before anything below listens for it
+    if (res.destroyed) return void await upstream.body?.cancel().catch(() => undefined);
     if (upstream.status === 404 || upstream.status === 410) {
       await upstream.body?.cancel().catch(() => undefined);
       return send(404, 'not_found');

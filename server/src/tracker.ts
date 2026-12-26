@@ -58,7 +58,7 @@ export interface TrackerContext {
   openPerPlayer: () => number;
   /** The player has an answer from the team. */
   replied: (bug: Bug) => void;
-  body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
+  body: (req: http.IncomingMessage, atLeastKb?: number) => Promise<Record<string, unknown>>;
   /** Throws (429) when this caller sent too much lately. */
   limit: (key: string) => void;
   /** The same for opening a shared log (logs.viewsPerMinute). */
@@ -204,7 +204,8 @@ export function trackerRoutes(ctx: TrackerContext): { routes: [string, RegExp, H
     // "Zgłoś błąd" in the launcher: what it knows, kept until the player has signed in on the site and written the rest
     ['POST', /^\/v1\/bugs\/drafts$/, async (req) => {
       ctx.limit(`draft:${ctx.clientIp(req)}`);
-      const b = await ctx.body(req);
+      // up to 400 mod names
+      const b = await ctx.body(req, 64);
       const logId = str(b.logId, 10);
       if (logId && (!LOG_ID.test(logId) || !db.sharedLog(logId))) ctx.fail(400, 'bad_log');
       const id = randomBytes(16).toString('base64url');
