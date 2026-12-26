@@ -378,6 +378,15 @@ export function createStreams(ctx: StreamsContext) {
     return a;
   }
 
+  /** An account about to be deleted: its links stay in the snapshot, without the webhooks (unsubscribed in the background) and what was live. */
+  function release(uuid: string) {
+    for (const a of store.accounts(uuid)) {
+      store.setSubs(uuid, a.platform, []);
+      store.forgetLive(a.platform, a.subject);
+      void unsubscribe(a);
+    }
+  }
+
   const platformOr404 = (raw: string): Platform => (PLATFORMS.includes(raw as Platform) ? (raw as Platform) : fail(404, 'not_found'));
 
   // ---------- the admin panel ----------
@@ -721,7 +730,7 @@ export function createStreams(ctx: StreamsContext) {
   }
 
   return {
-    routes, serve, store, friendView, profileView, reconcile, apply, tick,
+    routes, serve, store, friendView, profileView, reconcile, apply, tick, release,
     close: () => timer && clearInterval(timer),
   };
 }

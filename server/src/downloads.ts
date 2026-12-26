@@ -153,6 +153,8 @@ const SIGNED_MS = 60_000;
 /** Versions (and small files, and signed links) kept at most: any version can be typed into the address. */
 const MAX_KEPT = 200;
 const PER_PAGE = 100;
+/** GitHub answers within a second or fails: nobody who opens the site or looks for an update waits longer. */
+const GITHUB_MS = 5_000;
 
 /** Keeps a map at most `max` long, dropping what went in first. */
 function keep<K, V>(map: Map<K, V>, key: K, value: V, max = MAX_KEPT) {
@@ -173,15 +175,43 @@ export function createDownloads(opts: { repo: string; androidRepo?: () => string
     ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
   });
 
+  const github = (url: string, init: RequestInit): Promise<Response> => opts.fetchImpl(url, { ...init, signal: AbortSignal.timeout(GITHUB_MS) });
+
+  /** What is being asked of GitHub right now: many visitors at once wait for one answer. */
+  const asking = new Map<string, Promise<unknown>>();
+  function once<T>(key: string, ask: () => Promise<T>): Promise<T> {
+    const pending = asking.get(key) as Promise<T> | undefined;
+    if (pending) return pending;
+    const asked = ask().finally(() => asking.delete(key));
+    asking.set(key, asked);
+    return asked;
+  }
+
+  /** The answer, or while GitHub does not give one the last it gave (`hit`, asked about again in a minute). */
+  async function orLast<T extends { at: number }>(hit: T | undefined, ask: () => Promise<T>): Promise<T> {
+    try {
+      return await ask();
+    } catch (err) {
+      if (!hit) throw err;
+      console.error('wydania:', (err as Error).message);
+      hit.at = Date.now() - CACHE_MS + MISSING_MS;
+      return hit;
+    }
+  }
+
   async function assets(): Promise<Asset[]> {
     if (cached && Date.now() - cached.at < CACHE_MS) return cached.assets;
-    const res = await opts.fetchImpl(`https://api.github.com/repos/${opts.repo}/releases/latest`, { headers: headers('application/vnd.github+json') });
+    return (await once('latest', () => orLast(cached, latest))).assets;
+  }
+
+  async function latest() {
+    const res = await github(`https://api.github.com/repos/${opts.repo}/releases/latest`, { headers: headers('application/vnd.github+json') });
     if (!res.ok) throw new Error(`GitHub ${res.status}`);
     const release = (await res.json()) as GhRelease;
     // without a link of its own, the badge leads to the release's notes on the site
     cached = { at: Date.now(), assets: release.assets ?? [], news: releaseNews(release.body, changelogLinks(release.tag_name) ?? release.html_url) };
     if (cached.news.pl || cached.news.en) lastNews = cached.news;
-    return cached.assets;
+    return cached;
   }
 
   /** What the latest release with a badge says is new (empty until GitHub has answered once). */
@@ -208,7 +238,7 @@ export function createDownloads(opts: { repo: string; androidRepo?: () => string
     const hit = signedLinks.get(asset.url);
     if (hit && Date.now() - hit.at < SIGNED_MS) return hit.link;
     // a private repository: the API answers with a redirect to a signed link, valid for a few minutes
-    const res = await opts.fetchImpl(asset.url, { headers: headers('application/octet-stream'), redirect: 'manual' });
+    const res = await github(asset.url, { headers: headers('application/octet-stream'), redirect: 'manual' });
     const location = res.headers.get('location');
     if (!location) throw new Error(`GitHub ${res.status}`);
     keep(signedLinks, asset.url, { at: Date.now(), link: location });
@@ -255,13 +285,17 @@ export function createDownloads(opts: { repo: string; androidRepo?: () => string
   async function cachedText(key: string, to: () => Promise<string | undefined>): Promise<string | undefined> {
     const hit = texts.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.text;
-    const url = await to();
-    if (!url) return undefined;
-    const res = await opts.fetchImpl(url, { headers: { 'User-Agent': 'SlashClient-server' } });
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
-    const text = await res.text();
-    keep(texts, key, { at: Date.now(), text });
-    return text;
+    return once(`text ${key}`, async () => {
+      const url = await to();
+      if (!url) return undefined;
+      return (await orLast(hit, async () => {
+        const res = await github(url, { headers: { 'User-Agent': 'SlashClient-server' } });
+        if (!res.ok) throw new Error(`GitHub ${res.status}`);
+        const got = { at: Date.now(), text: await res.text() };
+        keep(texts, key, got);
+        return got;
+      })).text;
+    });
   }
   /** A small text file of the latest release (latest.yml…). */
   const fileText = (name: string) => cachedText(isAndroidFile(name) ? `${opts.androidRepo?.()}/${name}` : name, () => fileLink(name));
@@ -274,11 +308,15 @@ export function createDownloads(opts: { repo: string; androidRepo?: () => string
     const key = `${repo}/${n}`;
     const hit = pages.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.list;
-    const res = await opts.fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=${PER_PAGE}&page=${n}`, { headers: headers('application/vnd.github+json') });
-    if (!res.ok) throw new Error(`GitHub ${res.status}`);
-    const list = (await res.json()) as GhRelease[];
-    pages.set(key, { at: Date.now(), list: Array.isArray(list) ? list : [] });
-    return pages.get(key)!.list;
+    // the phone launcher's repository has its own way out of errors (androidAsset)
+    return (await once(key, () => orLast(repo === opts.repo ? hit : undefined, async () => {
+      const res = await github(`https://api.github.com/repos/${repo}/releases?per_page=${PER_PAGE}&page=${n}`, { headers: headers('application/vnd.github+json') });
+      if (!res.ok) throw new Error(`GitHub ${res.status}`);
+      const list = (await res.json()) as GhRelease[];
+      const got = { at: Date.now(), list: Array.isArray(list) ? list : [] };
+      pages.set(key, got);
+      return got;
+    }))).list;
   }
 
   /**
@@ -307,30 +345,20 @@ export function createDownloads(opts: { repo: string; androidRepo?: () => string
   }
 
   const tagged = new Map<string, { at: number; release?: GhRelease }>();
-  /** Versions being asked of GitHub right now: many visitors at once wait for one answer. */
-  const asking = new Map<string, Promise<GhRelease | undefined>>();
   /** One published release by its version (undefined: there is none, or it is a draft or a prerelease). */
   async function release(version: string): Promise<GhRelease | undefined> {
     const v = parseVersion(version)?.join('.');
     if (!v) return undefined;
     const hit = tagged.get(v);
     if (hit && Date.now() - hit.at < (hit.release ? CACHE_MS : MISSING_MS)) return hit.release;
-    const pending = asking.get(v);
-    if (pending) return pending;
-    const ask = (async () => {
-      const res = await opts.fetchImpl(`https://api.github.com/repos/${opts.repo}/releases/tags/v${v}`, { headers: headers('application/vnd.github+json') });
+    return once(`v${v}`, async () => {
+      const res = await github(`https://api.github.com/repos/${opts.repo}/releases/tags/v${v}`, { headers: headers('application/vnd.github+json') });
       if (!res.ok && res.status !== 404) throw new Error(`GitHub ${res.status}`);
       const r = res.ok ? ((await res.json()) as GhRelease) : undefined;
       const ok = r && !r.draft && !r.prerelease ? r : undefined;
       keep(tagged, v, { at: Date.now(), release: ok });
       return ok;
-    })();
-    asking.set(v, ask);
-    try {
-      return await ask;
-    } finally {
-      asking.delete(v);
-    }
+    });
   }
 
   /** One release's notes. */

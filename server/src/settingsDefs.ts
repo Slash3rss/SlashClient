@@ -303,6 +303,7 @@ export const SETTING_DEFS: SettingDef[] = [
     { key: 'partners.iconFrames', label: 'Klatki animowanej ikony', labelEn: 'Animated icon frames', description: 'Najwięcej klatek animowanej ikony serwera partnerskiego (dłuższe animacje są odrzucane).', type: 'int', default: ICON_SETTING_DEFAULTS.frames, min: 1, max: 128 },
     { key: 'partners.iconSide', label: 'Rozmiar animowanej ikony', labelEn: 'Animated icon size', description: 'Bok kwadratu, do którego serwer zmniejsza większe ikony (mniejszych nie powiększa). Gra rysuje ikonę 32×32.', type: 'int', default: ICON_SETTING_DEFAULTS.side, min: 16, max: 256, unit: 'px' },
     rate('partners.picturesPerMinute', 'Tła serwerów partnerskich na minutę', 'Partner backgrounds per minute', 240, 'Na adres IP: obrazki tła serwerów partnerskich (gra i strona zapamiętują je na długo).'),
+    rate('partners.iconsPerMinute', 'Wgrywanie animowanych ikon na minutę', 'Animated icon uploads per minute', 6, 'Na konto: rozkładanie animacji na klatki obciąża serwer.'),
     { key: 'partners.aliases', label: 'Alternatywne adresy partnera', labelEn: 'Partner alternative addresses', description: 'Najwięcej innych adresów (domen, IP) jednego serwera partnerskiego, pod którymi gra też pokazuje go jako partnera.', type: 'int', default: ALIASES_DEFAULT, min: 1, max: 100 },
   ]),
 ];

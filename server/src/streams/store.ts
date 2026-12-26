@@ -85,13 +85,17 @@ export class StreamStore {
     const a = this.account(uuid, platform);
     if (!a) return undefined;
     this.sql.prepare('DELETE FROM stream_accounts WHERE uuid = ? AND platform = ?').run(uuid, platform);
-    this.sql.prepare('DELETE FROM stream_live WHERE platform = ? AND subject = ?').run(platform, a.subject);
+    this.forgetLive(platform, a.subject);
     return a;
   }
 
   live(platform: Platform, subject: string): LiveRow | undefined {
     const r = this.sql.prepare('SELECT * FROM stream_live WHERE platform = ? AND subject = ?').get(platform, subject) as Raw | undefined;
     return r && live(r);
+  }
+
+  forgetLive(platform: Platform, subject: string) {
+    this.sql.prepare('DELETE FROM stream_live WHERE platform = ? AND subject = ?').run(platform, subject);
   }
 
   setLive(platform: Platform, info: LiveInfo, now: number, notified: boolean) {

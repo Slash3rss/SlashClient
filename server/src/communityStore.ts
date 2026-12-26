@@ -301,11 +301,18 @@ CREATE INDEX IF NOT EXISTS community_pins_channel ON community_pins(channel_id, 
 
   /** Public communities for the directory: the biggest first, or those matching `q` by name or tag. */
   directory(q: string, offset: number, limit: number): { list: CommunityRow[]; total: number } {
-    const where = q ? "visibility = 'public' AND (lower(name) LIKE ? ESCAPE '\\' OR tag_lower LIKE ? ESCAPE '\\')" : "visibility = 'public'";
+    // one nobody is left in waits for its deleted owner to be restored or goes (dropEmpty): nobody can join it
+    const where = `visibility = 'public' AND member_count > 0${q ? " AND (lower(name) LIKE ? ESCAPE '\\' OR tag_lower LIKE ? ESCAPE '\\')" : ''}`;
     const args = q ? [like(q), like(q)] : [];
     const total = (this.sql.prepare(`SELECT COUNT(*) AS n FROM communities WHERE ${where}`).get(...args) as { n: number }).n;
     const list = this.sql.prepare(`SELECT ${COLUMNS} FROM communities WHERE ${where} ORDER BY member_count DESC, created_at LIMIT ? OFFSET ?`).all(...args, limit, offset) as unknown as CommunityRow[];
     return { list, total };
+  }
+
+  /** Communities without members, unless a deleted account that may still be restored was in them. */
+  empty(): string[] {
+    return (this.sql.prepare(`SELECT id FROM communities c WHERE NOT EXISTS (SELECT 1 FROM community_members m WHERE m.community_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM deleted_accounts d WHERE instr(d.data, c.id))`).all() as { id: string }[]).map((r) => r.id);
   }
 
   /** Every community (the admin panel), matching `q` by name, tag or owner's handle. */
@@ -667,6 +674,10 @@ CREATE INDEX IF NOT EXISTS community_pins_channel ON community_pins(channel_id, 
 
   log(id: string, by: string, action: string, target = '', detail = '', now = Date.now()) {
     this.sql.prepare('INSERT INTO community_log (community_id, at, by_uuid, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)').run(id, now, by, action, target, detail.slice(0, 300));
+  }
+
+  pruneLog(maxAgeMs: number) {
+    this.sql.prepare('DELETE FROM community_log WHERE at < ?').run(Date.now() - maxAgeMs);
   }
 
   logOf(id: string, limit = 100): { id: number; at: number; by: string; action: string; target: string; detail: string }[] {

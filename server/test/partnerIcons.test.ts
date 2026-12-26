@@ -207,6 +207,8 @@ describe('animated icon conversion', () => {
     const huge = Buffer.from(ANIMATION);
     huge.writeUInt16LE(5000, 6);
     assert.equal(code(huge), 'bad_icon');
+    huge.writeUInt16LE(600, 6);
+    assert.equal(code(huge), 'bad_icon', 'over 512 px each frame costs the whole server too much');
     assert.equal(code(ANIMATION, { frames: 2, side: 128 }), 'too_many_frames');
     // a small canvas with one frame that says it is 60000 × 60000 (3.6 GB when believed)
     const frame = Buffer.from([0x2c, 0, 0, 0, 0, 0x60, 0xea, 0x60, 0xea, 0, 2, 1, 4, 0, 0x3b]);

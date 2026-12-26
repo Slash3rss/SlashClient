@@ -249,3 +249,30 @@ describe('release badge', () => {
     assert.equal(releaseNews(`<!-- nowosc: ${'a'.repeat(200)} -->`).pl?.text.length, 80);
   });
 });
+
+describe('when GitHub is slow or down', () => {
+  it('asks once for many visitors, gives up after a while and keeps the last answer', async (t) => {
+    let calls = 0, down = false;
+    const d = createDownloads({ repo: 'x/y', fetchImpl: (async (_url: string, init?: RequestInit) => {
+      calls++;
+      assert.ok(init?.signal, 'every request has a time limit');
+      await new Promise((r) => setImmediate(r));
+      if (down) throw new Error('timeout');
+      return Response.json({ tag_name: 'v0.5.0', body: '<!-- nowosc: Nowość: coś -->', assets: [{ name: 'SlashClient-Setup-0.5.0.exe', url: 'u', browser_download_url: 'https://github.com/x' }] });
+    }) as never });
+    await Promise.all(Array.from({ length: 10 }, () => d.news()));
+    assert.equal(calls, 1);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6 * 60_000 });
+    t.mock.method(console, 'error', () => undefined);
+    down = true;
+    const [first] = await Promise.all(Array.from({ length: 10 }, () => d.link('windows')));
+    assert.equal(first, 'https://github.com/x');
+    assert.equal(calls, 2);
+    // asked again after a minute, not on every visit
+    await d.link('windows');
+    assert.equal(calls, 2);
+    t.mock.timers.tick(61_000);
+    await d.link('windows');
+    assert.equal(calls, 3);
+  });
+});

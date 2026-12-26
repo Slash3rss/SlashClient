@@ -159,6 +159,12 @@ CREATE TABLE IF NOT EXISTS clan_invites (clan_id TEXT NOT NULL REFERENCES clans(
   }
 
   /** Members: the owner, officers, then the rest, each by when they came. */
+  /** Clans without members that no deleted account still in its restoring time was in. */
+  empty(): string[] {
+    return (this.sql.prepare(`SELECT id FROM clans c WHERE NOT EXISTS (SELECT 1 FROM clan_members m WHERE m.clan_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM deleted_accounts d WHERE instr(d.data, c.id))`).all() as { id: string }[]).map((r) => r.id);
+  }
+
   members(id: string): { uuid: string; role: ClanRole; joinedAt: number }[] {
     return this.sql.prepare(`SELECT uuid, role, joined_at AS joinedAt FROM clan_members WHERE clan_id = ?
       ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END, joined_at, rowid`).all(id) as never;
@@ -672,6 +678,8 @@ export function createClans(deps: Deps) {
       return m?.clan === clanId ? m.role : undefined;
     },
     logoOfClan: (id: string) => logos.version(id),
+    /** Once an hour: clans nobody is left in go (their tag is free again), unless a deleted account that may still be restored was in one. */
+    dropEmpty: () => store.empty().forEach(clanOf),
     serveLogo: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => serveLogo(logos, req, res, url),
   };
 }

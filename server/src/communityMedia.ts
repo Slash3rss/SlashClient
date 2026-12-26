@@ -282,6 +282,11 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
     this.sql.prepare('DELETE FROM community_images WHERE id = ?').run(id);
   }
 
+  /** A deleted account's pictures whose files are gone: nothing about them is kept. */
+  forgetOwner(owner: string) {
+    this.sql.prepare('DELETE FROM community_images WHERE owner = ? AND gone = 1').run(owner);
+  }
+
   /** Every picture's id kept (to find files nobody needs any more). */
   imageIds(): Set<string> {
     return new Set((this.sql.prepare('SELECT id FROM community_images WHERE gone = 0').all() as { id: string }[]).map((r) => r.id));

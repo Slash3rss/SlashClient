@@ -67,6 +67,8 @@ export interface PartnerContext {
   fail: (status: number, code: string, detail?: Record<string, string | number>) => never;
   /** A number from the admin panel's settings (the icon's limits, how many other addresses). */
   setting: (key: string) => number;
+  /** Icons sent by one account per minute (each is decoded frame by frame, on the server's only thread). */
+  limitIcons: (key: string) => void;
 }
 
 /** The animated icon's limits, from the admin panel ("Lista serwerów"). */
@@ -140,6 +142,7 @@ export function partnerRoutes(ctx: PartnerContext): {
 
   /** Turns the upload into the sprite sheet once, so neither the mod nor the pages decode GIFs. */
   async function setIcon(req: http.IncomingMessage, p: Partner, who: string, owner?: string) {
+    ctx.limitIcons(who);
     const limits = iconLimits();
     const data = await rawBody(req, ctx.fail, limits.bytes);
     let made: Icon;

@@ -188,6 +188,20 @@ describe('challenges: counting and paying', () => {
     assert.equal((await call('GET', '/v1/challenges')).status, 401);
   });
 
+  it('finds a player\'s own by the player, not through everyone\'s of the day', () => {
+    const plan = app.db.sql.prepare('EXPLAIN QUERY PLAN SELECT id, data, at, done_at FROM challenge_assigned WHERE uuid = ? AND period = ? ORDER BY +rowid').all('u', 'p') as { detail: string }[];
+    assert.match(plan[0].detail, /uuid=\?/);
+    let seen = '';
+    const prepare = app.db.sql.prepare.bind(app.db.sql);
+    app.db.sql.prepare = (q: string) => { seen = q; return prepare(q); };
+    try {
+      app.challenges.store.assigned('u', 'p');
+    } finally {
+      app.db.sql.prepare = prepare;
+    }
+    assert.match((prepare(`EXPLAIN QUERY PLAN ${seen}`).all('u', 'p') as { detail: string }[])[0].detail, /uuid=\?/);
+  });
+
   it('counts only from the start of the day and the week, and pays once', () => {
     only({ d_play_30: {}, w_play_300: { target: 40 } }, 1, 1);
     app.settings.set({ 'challenges.dailyBonus': 7, 'challenges.weeklyBonus': 9 }, 'test');

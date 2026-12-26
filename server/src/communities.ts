@@ -1168,6 +1168,8 @@ export function createCommunities(deps: Deps) {
     /** The chat's pictures (JPEG, members only), and their hourly cleanup. */
     serveImage: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => media.serve(req, res, url),
     cleanupImages: (now?: number) => media.cleanup(now),
+    /** Once an hour: the ones nobody is left in go (their tag and logo are free again). */
+    dropEmpty: () => store.empty().forEach(communityOf),
     media,
     /** What a profile shows: public communities the player left on (never private ones). */
     onProfile: (uuid: string) => store.onProfile(uuid).map((c) => ({

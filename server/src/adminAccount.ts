@@ -35,6 +35,8 @@ export interface AccountContext {
   supporterLevel: (userId: string) => number;
   /** The phones that get the account's notifications (push.ts). */
   phones?: { of: (uuid: string) => { id: string; label: string; lang: string; createdAt: number; usedAt: number }[]; remove: (id: string) => void };
+  /** Before the account goes: Twitch and Kick stop telling us about its channels, whether they are live is forgotten (streams.ts). */
+  releaseStreams?: (userId: string) => void;
   /** Files the account left (chat pictures, shared profiles and logs, screenshots, cloud profiles): removed after the rows. */
   removeFiles?: (userId: string) => Promise<void>;
   /** A community's members changed under it: its count and the list its live messages go to are read again (communityStore.ts). */
@@ -125,6 +127,8 @@ export function createAccountAdmin(ctx: AccountContext) {
    */
   async function remove(id: string, by: string) {
     const u = userOr404(id);
+    // before the snapshot: a restored account subscribes to its channels anew
+    ctx.releaseStreams?.(id);
     const rows = collectRows(sql, id, 'snapshot');
     const communities = new Set((rows.community_members ?? []).map((r) => String(r.community_id)));
     ctx.kick(id);

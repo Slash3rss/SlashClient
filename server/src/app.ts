@@ -973,7 +973,7 @@ export function createApp(cfg: Config) {
 
   type Handler = (req: http.IncomingMessage, params: string[], url: URL) => Promise<unknown> | unknown;
   const partners = partnerRoutes({
-    db, authed, admin, body, dir: path.join(path.dirname(cfg.dbFile), 'partners'), setting: (key) => settings.num(key),
+    db, authed, admin, body, dir: path.join(path.dirname(cfg.dbFile), 'partners'), setting: (key) => settings.num(key), limitIcons: limiter('partners.iconsPerMinute'),
     fail: (status, code, detail) => {
       throw new HttpError(status, code, undefined, detail);
     },
@@ -1490,9 +1490,11 @@ export function createApp(cfg: Config) {
     },
     phones: phones && { of: (uuid) => phones!.store.of(uuid), remove: (pid) => phones!.store.remove(pid) },
     recountCommunity: (id) => communities.store.recount(id),
+    releaseStreams: (id) => streams.release(id),
     removeFiles: async (id) => {
       // the account's community messages went with it, their pictures go now too (first: nothing async can stop it)
       communities.media.dropDetached();
+      communities.media.store.forgetOwner(id);
       await images.removeOf(id);
       await shares.removeOwner(id);
       await tracker.removeOwner(id);
@@ -3203,11 +3205,7 @@ export function createApp(cfg: Config) {
     // an uncaught error here would end the whole server
     achievements.tick().catch((err) => console.error('osiągnięcia:', (err as Error).message));
     // launchers left on past midnight count the new day too
-    try {
-      for (const uuid of sockets.keys()) challenges.online(uuid);
-    } catch (err) {
-      console.error('wyzwania:', (err as Error).message);
-    }
+    challenges.onlineAll([...sockets.keys()], (uuid) => sockets.has(uuid)).catch((err) => console.error('wyzwania:', (err as Error).message));
   }, TICK_MS);
   // bans past their end are lifted, deleted accounts past their time go for good (adminAccount.ts)
   const accountTick = setInterval(() => {
@@ -3264,6 +3262,14 @@ export function createApp(cfg: Config) {
     } catch (err) {
       console.error('dziennik administracyjny:', (err as Error).message);
     }
+    try {
+      communities.store.pruneLog(settings.num('moderation.adminLogDays') * 86_400_000);
+      // nobody opens a clan or community without members, so nothing else would free its tag
+      clans.dropEmpty();
+      communities.dropEmpty();
+    } catch (err) {
+      console.error('klany i społeczności:', (err as Error).message);
+    }
     void tracker.cleanup().catch((err) => console.error('logi:', (err as Error).message));
     try {
       transcripts.cleanup();
@@ -3319,6 +3325,7 @@ export function createApp(cfg: Config) {
     support,
     /** For tests: the communities' data. */
     communities,
+    clans,
     /** For tests: the admin panel's settings. */
     settings,
     /** For tests: the ranks given. */

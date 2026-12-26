@@ -292,7 +292,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS sparks_ledger_challenge ON sparks_ledger(uuid,
   }
 
   assigned(uuid: string, period: string): Assigned[] {
-    return this.sql.prepare('SELECT id, data, at, done_at FROM challenge_assigned WHERE uuid = ? AND period = ? ORDER BY rowid').all(uuid, period) as unknown as Assigned[];
+    // "+rowid": by the player (the primary key), not through every player's challenges of the period to save the sort
+    return this.sql.prepare('SELECT id, data, at, done_at FROM challenge_assigned WHERE uuid = ? AND period = ? ORDER BY +rowid').all(uuid, period) as unknown as Assigned[];
   }
 
   assign(uuid: string, period: string, list: Challenge[], at: number) {
@@ -489,6 +490,15 @@ export function createChallenges(deps: Deps) {
   /** Adds to a counter in today's and this week's periods. */
   function add(uuid: string, counter: string, n: number, now: number) {
     for (const key of keys(now)) store.add(uuid, key, counter, n);
+  }
+
+  /** Once a minute: launchers left on past midnight count the new day too. In batches, so the draw at midnight does not stop the server. */
+  async function onlineAll(uuids: string[], connected: (uuid: string) => boolean) {
+    let n = 0;
+    for (const uuid of uuids) {
+      if (++n % TICK_BATCH === 0) await breather();
+      if (connected(uuid)) online(uuid);
+    }
   }
 
   /** Once per tick (achievements.ts): the play time of everyone in a game, in batches like the tick. */
@@ -690,5 +700,5 @@ export function createChallenges(deps: Deps) {
     return { label: pl || id || ref, labelEn: c ? render(c.nameEn || c.name, c) : pl || id || ref };
   }
 
-  return { routes, check, played, online, message, after, list, label, store, registry };
+  return { routes, check, played, online, onlineAll, message, after, list, label, store, registry };
 }

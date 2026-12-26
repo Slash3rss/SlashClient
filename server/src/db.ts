@@ -694,6 +694,10 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
     for (const table of ['stats_active_days', 'stats_clients']) {
       if (this.stmt("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)) this.stmt(`DELETE FROM ${table} WHERE uuid = ?`).run(uuid);
     }
+    // the copies of the account's community messages kept in reports others made about them
+    if (this.stmt("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'community_reports'").get()) {
+      this.stmt('DELETE FROM community_reports WHERE message_id IN (SELECT id FROM community_messages WHERE from_uuid = ?)').run(uuid);
+    }
     this.stmt('DELETE FROM users WHERE uuid = ?').run(uuid);
   }
 

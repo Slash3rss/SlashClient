@@ -277,3 +277,52 @@ describe('admin: export, delete and restore', () => {
     assert.equal((await call('POST', `/v1/admin/deleted-accounts/${stary.id}/restore`, boss.token)).status, 404);
   });
 });
+
+describe('what a deleted account leaves', () => {
+  it('takes the copies of its reported messages, its pictures\' rows and what its channels were streaming', async () => {
+    const boss = await login('Szef');
+    const a = await login('Odchodzacy');
+    const b = await login('Zglaszajacy');
+    const { sql } = app.db;
+    const c = (await call('POST', '/v1/communities', b.token, { name: 'Zgłoszenia', tag: 'ZGL' })).body.community;
+    const channel = (sql.prepare('SELECT id FROM community_channels WHERE community_id = ?').get(c.id) as { id: string }).id;
+    const mid = Number(sql.prepare("INSERT INTO community_messages (community_id, channel_id, from_uuid, text, created_at) VALUES (?, ?, ?, 'coś brzydkiego', 1)").run(c.id, channel, a.user.id).lastInsertRowid);
+    sql.prepare("INSERT INTO community_reports (community_id, message_id, reporter, text, created_at) VALUES (?, ?, ?, 'coś brzydkiego', 1)").run(c.id, mid, b.user.id);
+    sql.prepare('INSERT INTO community_images (id, community_id, channel_id, owner, size, width, height, created_at, message_id) VALUES (?, ?, ?, ?, 1, 1, 1, 1, ?)').run('obrazek', c.id, channel, a.user.id, mid);
+    app.streams.store.link({ uuid: a.user.id, platform: 'twitch', subject: '77', login: 'odchodzacy', name: 'Odchodzacy', linkedAt: 1 });
+    app.streams.store.setSubs(a.user.id, 'twitch', ['sub-1']);
+    app.streams.store.setLive('twitch', { subject: '77', title: 'Gram', category: 'Minecraft', categoryId: '', viewers: 1, startedAt: 1, thumbnail: '' } as never, 1, false);
+
+    assert.equal((await call('DELETE', `/v1/admin/users/${a.user.id}`, boss.token)).status, 200);
+    const left = (table: string) => (sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+    assert.deepEqual(['community_reports', 'community_images', 'stream_live', 'stream_accounts'].map(left), [0, 0, 0, 0]);
+
+    // restored: the link is back, without the webhooks that are gone
+    const row = (await call('GET', '/v1/admin/deleted-accounts', boss.token)).body.accounts.find((x: any) => x.handle === 'Odchodzacy');
+    assert.equal((await call('POST', `/v1/admin/deleted-accounts/${row.id}/restore`, boss.token)).status, 200);
+    assert.deepEqual(app.streams.store.account(a.user.id, 'twitch')?.subs, []);
+  });
+
+  it('frees the tag of a clan and hides a community nobody is left in, once the account cannot be restored', async () => {
+    const boss = await login('Szef');
+    const a = await login('Samotny');
+    const b = await login('Nastepny');
+    assert.equal((await call('POST', '/v1/clans', a.token, { name: 'Samotnicy', tag: 'SAM' })).status, 200);
+    const c = (await call('POST', '/v1/communities', a.token, { name: 'Pustelnia', tag: 'PUST' })).body.community;
+    const listed = async () => (await call('GET', '/v1/communities/discover', b.token)).body.communities.some((x: any) => x.id === c.id);
+    assert.equal(await listed(), true);
+    await call('DELETE', `/v1/admin/users/${a.user.id}`, boss.token);
+    assert.equal(await listed(), false);
+    app.clans.dropEmpty();
+    app.communities.dropEmpty();
+    assert.equal((await call('POST', '/v1/clans', b.token, { name: 'Nowi', tag: 'SAM' })).status, 409, 'the owner may still come back');
+    assert.ok(app.communities.store.community(c.id));
+
+    app.db.sql.prepare('UPDATE deleted_accounts SET deleted_at = 1 WHERE uuid = ?').run(a.user.id);
+    app.accounts.tick();
+    app.clans.dropEmpty();
+    app.communities.dropEmpty();
+    assert.equal((await call('POST', '/v1/clans', b.token, { name: 'Nowi', tag: 'SAM' })).status, 200);
+    assert.equal(app.communities.store.community(c.id), undefined);
+  });
+});

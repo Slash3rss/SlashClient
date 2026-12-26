@@ -17,7 +17,7 @@ export class IconError extends Error {}
 
 // a decompression bomb guard: a tiny file may claim a huge canvas, and every frame is drawn on a
 // full canvas; refused before any frame is decoded
-const MAX_CANVAS = 1024;
+const MAX_CANVAS = 512;
 // a GPU texture is at most 16384 pixels tall on many cards; the mod uploads the sheet as one texture
 const MAX_SHEET_HEIGHT = 16384;
 
