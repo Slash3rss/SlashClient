@@ -409,7 +409,7 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
     const known = this.owner(provider, subject);
     if (known) {
       if (wanted.avatar) this.stmt('UPDATE users SET avatar = ? WHERE uuid = ?').run(wanted.avatar, known);
-      this.stmt('UPDATE users SET last_seen = ? WHERE uuid = ?').run(now, known);
+      // not "last seen": friends would learn that an invisible player is here (their session notes when it was used)
       if (label) this.stmt('UPDATE identities SET label = ? WHERE provider = ? AND subject = ?').run(label, provider, subject);
       return this.user(known)!;
     }
@@ -741,7 +741,7 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
     return {
       users: n('SELECT COUNT(*) AS n FROM users'),
       newUsers: n('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?', since),
-      activeUsers: n('SELECT COUNT(*) AS n FROM users WHERE last_seen >= ?', since),
+      activeUsers: n('SELECT COUNT(*) AS n FROM (SELECT uuid FROM users WHERE last_seen >= ?1 UNION SELECT uuid FROM sessions WHERE last_used >= ?1)', since),
       banned: n('SELECT COUNT(*) AS n FROM users WHERE banned = 1'),
       friendships: n('SELECT COUNT(*) AS n FROM friendships'),
       messages: n('SELECT COUNT(*) AS n FROM messages'),

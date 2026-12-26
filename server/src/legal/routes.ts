@@ -95,7 +95,7 @@ export function legalRoutes(ctx: LegalContext) {
       const notices = Object.entries(DOCS).flatMap(([doc, m]) => {
         const major = store.lastMajor(doc);
         if (!major || major.at <= since || store.acked(me, doc) >= major.id) return [];
-        return [{ doc, version: major.id, at: major.at, note: major.note, name: m.name, pl: m.pl, en: m.en }];
+        return [{ doc, version: major.id, at: major.at, note: major.notes.pl || major.notes.en || '', noteEn: major.notes.en || '', name: m.name, pl: m.pl, en: m.en }];
       });
       return { notices };
     }],

@@ -109,6 +109,9 @@ export function storageAdminRoutes(ctx: StorageAdminContext): [string, RegExp, H
     return { row, keyId, secret };
   }
 
+  /** Whether files are being moved from or to this backend right now. */
+  const moving = (id: string) => !!storage.move?.running && (storage.move.from === id || storage.move.to === id);
+
   /** Two backends on the same folder or the same bucket and prefix would clean each other's files away. */
   function overlaps(r: BackendRow): boolean {
     const nsDirs = (x: BackendRow) => (x.id === BUILTIN ? Object.values(storage.localDirs) : ['media', 'cloud'].map((ns) => path.join(x.dir, ns))).map((d) => path.resolve(d).toLowerCase());
@@ -221,7 +224,10 @@ export function storageAdminRoutes(ctx: StorageAdminContext): [string, RegExp, H
       const { row, keyId, secret } = fromBody(b, was);
       // with files there, where they are may not change (they would be lost); the address and keys may
       const files = storage.usage().get(id)?.files ?? 0;
-      if (files && (row.type !== was.type || row.bucket !== was.bucket || row.prefix !== was.prefix || row.dir !== was.dir)) ctx.fail(409, 'storage_in_use');
+      const elsewhere = row.type !== was.type || row.bucket !== was.bucket || row.prefix !== was.prefix || row.dir !== was.dir;
+      // while files move to or from it, the ones on their way would land in the old place and be looked for in the new one
+      if ((elsewhere || row.endpoint !== was.endpoint) && moving(id)) ctx.fail(409, 'storage_moving');
+      if (files && elsewhere) ctx.fail(409, 'storage_in_use');
       if (overlaps(row)) ctx.fail(409, 'storage_duplicate');
       seal(row, keyId, secret);
       storage.save(row);
@@ -235,7 +241,7 @@ export function storageAdminRoutes(ctx: StorageAdminContext): [string, RegExp, H
       if (id === BUILTIN) ctx.fail(400, 'storage_builtin');
       // its files would be lost: switch it off (no new files) or move them first
       if (storage.usage().get(id)?.files) ctx.fail(409, 'storage_in_use');
-      if (storage.move?.running && (storage.move.from === id || storage.move.to === id)) ctx.fail(409, 'storage_moving');
+      if (moving(id)) ctx.fail(409, 'storage_moving');
       storage.removeRow(id);
       ctx.audit(me, 'storage_remove', r.name, TYPE_NAMES[r.type]);
       return { ok: true };

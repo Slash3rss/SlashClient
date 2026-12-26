@@ -267,16 +267,13 @@ export function createClans(deps: Deps) {
 
   /**
    * The clan with an owner who is still in it: an owner whose account is gone is followed by the
-   * longest-standing officer, else member; a clan nobody is left in goes away.
+   * longest-standing officer, else member. One nobody is left in is not shown; dropEmpty takes it away.
    */
   function clanOf(id: string): ClanRow | undefined {
     const c = store.clan(id);
     if (!c) return undefined;
     const members = store.members(id);
-    if (!members.length) {
-      removeClan(c);
-      return undefined;
-    }
+    if (!members.length) return undefined;
     if (!members.some((m) => m.role === 'owner')) {
       const next = members.find((m) => m.role === 'officer') ?? members[0];
       store.setRole(next.uuid, 'owner');
@@ -679,7 +676,7 @@ export function createClans(deps: Deps) {
     },
     logoOfClan: (id: string) => logos.version(id),
     /** Once an hour: clans nobody is left in go (their tag is free again), unless a deleted account that may still be restored was in one. */
-    dropEmpty: () => store.empty().forEach(clanOf),
+    dropEmpty: () => store.empty().forEach((id) => removeClan(store.clan(id)!)),
     serveLogo: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => serveLogo(logos, req, res, url),
   };
 }

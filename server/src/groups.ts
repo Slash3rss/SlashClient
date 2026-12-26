@@ -98,6 +98,12 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(grou
     this.sql.prepare('DELETE FROM chat_groups WHERE id = ?').run(id);
   }
 
+  /** Groups nobody is left in (a clan's chat goes with its clan), unless a deleted account that may still be restored was in one. */
+  empty(): string[] {
+    return (this.sql.prepare(`SELECT id FROM chat_groups g WHERE clan = '' AND NOT EXISTS (SELECT 1 FROM chat_group_members m WHERE m.group_id = g.id)
+      AND NOT EXISTS (SELECT 1 FROM deleted_accounts d WHERE instr(d.data, g.id))`).all() as { id: string }[]).map((r) => r.id);
+  }
+
   rename(id: string, name: string) {
     this.sql.prepare('UPDATE chat_groups SET name = ? WHERE id = ?').run(name, id);
   }
@@ -354,15 +360,17 @@ export function createGroups(deps: Deps) {
     return ids;
   }
 
+  /** The group with its messages and pictures. */
+  function removeGroup(id: string) {
+    store.remove(id);
+    void deps.images?.().removeChat?.(id).catch((err) => console.error('obrazy czatu:', (err as Error).message));
+  }
+
   /** Someone leaves (or is taken out): the group goes when it is empty, the owner's role passes on. */
   function dropMember(id: string, uuid: string) {
     store.removeMember(id, uuid);
     const left = store.memberIds(id);
-    if (!left.length) {
-      store.remove(id);
-      void deps.images?.().removeChat?.(id).catch((err) => console.error('obrazy czatu:', (err as Error).message));
-      return;
-    }
+    if (!left.length) return removeGroup(id);
     if (store.group(id)?.owner === uuid) store.setOwner(id, left[0]);
   }
 
@@ -553,6 +561,8 @@ export function createGroups(deps: Deps) {
     mayModerate,
     manages,
     sinceOf,
+    /** Once an hour: groups whose members all deleted their accounts. */
+    dropEmpty: () => store.empty().forEach(removeGroup),
     /** For clans.ts: the clan's chat follows its members and name. */
     clanChat: {
       create: (clanId: string, name: string, owner: string) => {
@@ -587,8 +597,7 @@ export function createGroups(deps: Deps) {
       },
       remove: (id: string) => {
         const members = store.memberIds(id);
-        store.remove(id);
-        void deps.images?.().removeChat?.(id).catch((err) => console.error('obrazy czatu:', (err as Error).message));
+        removeGroup(id);
         for (const m of members) push(m, { type: 'groups', id });
       },
       /** Pushes a fresh list (the clan's tag changed). */

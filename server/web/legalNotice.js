@@ -26,7 +26,7 @@ export async function legalNotices() {
       el('div', { class: 'row' }, icon('fa-solid fa-scale-balanced'),
         el('b', { class: 'grow', textContent: L(`Zaktualizowaliśmy ${n.doc === 'privacy' ? 'politykę prywatności' : n.doc === 'support-terms' ? 'regulamin wsparcia' : 'regulamin'}`,
           `We have updated the ${n.doc === 'privacy' ? 'Privacy Policy' : n.doc === 'support-terms' ? 'Support Terms' : 'Terms of Service'}`) })),
-      n.note ? el('p', { class: 'muted small', textContent: n.note }) : '',
+      n.note ? el('p', { class: 'muted small', textContent: (english() && n.noteEn) || n.note }) : '',
       el('div', { class: 'row' },
         // the English document when there is one (an older server sends only the Polish one)
         el('a', { class: 'btn primary', href: english() && n.en?.path ? n.en.path : n.pl.path, onclick: () => void ack() }, icon('fa-solid fa-arrow-up-right-from-square'), L('Zobacz zmiany', 'See the changes')),

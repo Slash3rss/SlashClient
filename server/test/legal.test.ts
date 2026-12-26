@@ -244,6 +244,7 @@ describe('legal documents in the admin panel', () => {
   it('tells signed-in players once about an important change', async () => {
     const boss = await site.login('Szef');
     const player = await site.login('Czytelnik');
+    const other = await site.login('Czytelniczka');
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual((await site.call('GET', '/v1/me/legal-notices', player)).body.notices, []);
     const body = (await site.call('GET', '/v1/admin/legal/privacy/pl', boss)).body.published.body;
@@ -255,6 +256,15 @@ describe('legal documents in the admin panel', () => {
     assert.equal(notices[0].pl.path, '/polityka-prywatnosci');
     assert.equal((await site.call('POST', '/v1/me/legal-notices/ack', player, { doc: 'privacy', version: notices[0].version })).status, 200);
     assert.deepEqual((await site.call('GET', '/v1/me/legal-notices', player)).body.notices, []);
+    // the English version of the same change, published after it: the same notice, not a second one
+    const english = (await site.call('GET', '/v1/admin/legal/privacy/en', boss)).body.published.body;
+    await site.call('POST', '/v1/admin/legal/privacy/en/publish', boss, { body: english, major: true, note: 'New data recipients' });
+    assert.deepEqual((await site.call('GET', '/v1/me/legal-notices', player)).body.notices, []);
+    const [late] = (await site.call('GET', '/v1/me/legal-notices', other)).body.notices;
+    assert.deepEqual([late.note, late.noteEn, late.version], ['Nowi odbiorcy danych', 'New data recipients', notices[0].version]);
+    // the next change is told again
+    await site.call('POST', '/v1/admin/legal/privacy/pl/publish', boss, { body, major: true, note: 'Druga zmiana' });
+    assert.equal((await site.call('GET', '/v1/me/legal-notices', player)).body.notices[0].note, 'Druga zmiana');
     // an account made after the change is not told about it
     const later = await site.login('Nowy');
     assert.deepEqual((await site.call('GET', '/v1/me/legal-notices', later)).body.notices, []);

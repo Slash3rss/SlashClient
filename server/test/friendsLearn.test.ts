@@ -102,6 +102,10 @@ describe('what friends learn', () => {
     await wait(150);
     assert.equal(ofAnia().length, before);
     assert.equal(app.db.lastSeen(ania.user.id), longAgo);
+    // nor does signing in, on the site or anew in the launcher; the panel still counts them as active
+    await login('AniaNiew');
+    assert.equal(app.db.lastSeen(ania.user.id), longAgo);
+    assert.equal(app.db.sql.prepare('SELECT COUNT(*) AS n FROM users').get()!.n, app.db.stats(Date.now() - 60_000).activeUsers);
 
     // someone visible still is "last seen now" once they leave
     const open = await connect(ania.token);

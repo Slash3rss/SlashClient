@@ -407,6 +407,20 @@ describe('Stripe webhooks', () => {
     assert.equal((await mySupport(spornik.token)).payments.find((p: any) => p.id === c2.payment)?.status, 'paid');
   });
 
+  it('a refund while the payment is disputed is final: closing the dispute gives nothing back', async () => {
+    const zwrotny = await login('ZwrotSpor');
+    const c = await stripeCheckout(zwrotny.token);
+    await sendStripe(paidSession(c.session, c.payment, 1500));
+    const inquiry = (status: string) => ({ id: 'dp_refunded', object: 'dispute', payment_intent: `pi_${c.session}`, status });
+    await sendStripe(stripeEvent('charge.dispute.created', inquiry('warning_needs_response')));
+    await sendStripe(stripeEvent('charge.refunded', { id: 'ch_disputed', object: 'charge', payment_intent: `pi_${c.session}`, amount: 1500, refunded: true, amount_refunded: 1500 }));
+    assert.equal((await mySupport(zwrotny.token)).payments[0].status, 'refunded');
+    await sendStripe(stripeEvent('charge.dispute.closed', inquiry('warning_closed')));
+    const mine = await mySupport(zwrotny.token);
+    assert.equal(mine.payments[0].status, 'refunded');
+    assert.equal(mine.supporter, null);
+  });
+
   it('opens one subscription checkout for a double click', async () => {
     const quick = await login('Szybki');
     const monthly = { tier: 'supporter_plus', kind: 'monthly', provider: 'stripe', terms: true, consent: true };

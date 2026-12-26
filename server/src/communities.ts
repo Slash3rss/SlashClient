@@ -185,17 +185,15 @@ export function createCommunities(deps: Deps) {
 
   /**
    * The community with an owner still in it: an owner whose account is gone is followed by the
-   * highest role that has been there longest; a community nobody is left in goes away.
+   * highest role that has been there longest. One nobody is left in is not shown; dropEmpty takes it
+   * away once no deleted account that may still be restored was in it.
    */
   function communityOf(id: string): CommunityRow | undefined {
     const c = store.community(id);
     if (!c) return undefined;
     if (store.roleOf(id, c.owner) === 'owner') return c;
     const heir = store.heir(id);
-    if (!heir) {
-      remove(c, '');
-      return undefined;
-    }
+    if (!heir) return undefined;
     store.setRole(id, heir.uuid, 'owner');
     store.setOwner(id, heir.uuid);
     store.log(id, heir.uuid, 'heir', heir.uuid);
@@ -1195,7 +1193,7 @@ export function createCommunities(deps: Deps) {
     serveImage: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => media.serve(req, res, url),
     cleanupImages: (now?: number) => media.cleanup(now),
     /** Once an hour: the ones nobody is left in go (their tag and logo are free again). */
-    dropEmpty: () => store.empty().forEach(communityOf),
+    dropEmpty: () => store.empty().forEach((id) => remove(store.community(id)!, '')),
     media,
     /** What a profile shows: public communities the player left on (never private ones). */
     onProfile: (uuid: string) => store.onProfile(uuid).map((c) => ({

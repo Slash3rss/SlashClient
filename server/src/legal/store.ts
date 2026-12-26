@@ -138,10 +138,19 @@ CREATE TABLE IF NOT EXISTS legal_acks (uuid TEXT NOT NULL REFERENCES users(uuid)
       .run(key, value, this.now());
   }
 
-  /** The newest published change marked "important" of a document (any language). */
-  lastMajor(doc: string): { id: number; at: number; note: string } | undefined {
-    return this.sql.prepare('SELECT id, published_at AS at, note FROM legal_versions WHERE doc = ? AND major = 1 AND published_at > 0 ORDER BY published_at DESC, id DESC LIMIT 1')
-      .get(doc) as { id: number; at: number; note: string } | undefined;
+  /**
+   * The newest published change marked "important" of a document. Its Polish and English versions, published
+   * within a day of each other, are one change (players are told once), each language with its own note.
+   */
+  lastMajor(doc: string): { id: number; at: number; notes: Partial<Record<Lang, string>> } | undefined {
+    const rows = this.sql.prepare('SELECT id, lang, published_at AS at, note FROM legal_versions WHERE doc = ? AND major = 1 AND published_at > 0 ORDER BY published_at, id')
+      .all(doc) as { id: number; lang: Lang; at: number; note: string }[];
+    let change: { id: number; at: number; notes: Partial<Record<Lang, string>> } | undefined;
+    for (const r of rows) {
+      if (change && change.notes[r.lang] === undefined && r.at - change.at < 86_400_000) change.notes[r.lang] = r.note;
+      else change = { id: r.id, at: r.at, notes: { [r.lang]: r.note } };
+    }
+    return change;
   }
 
   acked(uuid: string, doc: string): number {

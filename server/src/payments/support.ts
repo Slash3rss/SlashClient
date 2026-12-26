@@ -261,6 +261,12 @@ export function supportRoutes(ctx: SupportContext) {
 
   /** A refund or a chargeback takes back what that payment gave. */
   function takeBack(p: Payment, status: 'refunded' | 'disputed') {
+    // refunded while disputed: the dispute already took what it gave, but its end must not give that back
+    if (p.status === 'disputed' && status === 'refunded') {
+      store.updatePayment(p.id, { status, refundedAt: now() });
+      refunds.refunded(p);
+      return true;
+    }
     if (p.status !== 'paid' && p.status !== 'mismatch') return false;
     store.updatePayment(p.id, { status, refundedAt: now() });
     if (status === 'refunded') refunds.refunded(p);

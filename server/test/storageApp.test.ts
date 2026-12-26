@@ -296,6 +296,8 @@ describe('storage in the admin panel', () => {
     const local = readdirSync(mediaDir).length;
     const start = await call('POST', `/v1/admin/storage/local/move`, admin, { to: r2 });
     assert.equal(start.status, 200);
+    // meanwhile neither end may be pointed elsewhere, or the files on their way would be lost
+    assert.equal((await call('POST', `/v1/admin/storage/${r2}`, admin, { prefix: 'elsewhere' })).body.error, 'storage_moving');
     let state = start.body.move;
     while (state.running) {
       await new Promise((r) => setTimeout(r, 20));

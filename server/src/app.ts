@@ -3285,6 +3285,7 @@ export function createApp(cfg: Config) {
       // nobody opens a clan or community without members, so nothing else would free its tag
       clans.dropEmpty();
       communities.dropEmpty();
+      groups.dropEmpty();
     } catch (err) {
       console.error('klany i społeczności:', (err as Error).message);
     }
@@ -3344,6 +3345,7 @@ export function createApp(cfg: Config) {
     /** For tests: the communities' data. */
     communities,
     clans,
+    groups,
     /** For tests: the admin panel's settings. */
     settings,
     /** For tests: the ranks given. */

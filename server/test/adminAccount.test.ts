@@ -325,6 +325,10 @@ describe('what a deleted account leaves', () => {
     assert.equal(await listed(), true);
     await call('DELETE', `/v1/admin/users/${a.user.id}`, boss.token);
     assert.equal(await listed(), false);
+    // looked at while empty (its public page, the panel): not there, but not lost either
+    assert.equal((await call('GET', '/v1/public/communities/PUST')).status, 404);
+    const clan = (app.db.sql.prepare("SELECT id FROM clans WHERE tag = 'SAM'").get() as { id: string }).id;
+    assert.equal((await call('GET', `/v1/admin/clans/${clan}`, boss.token)).status, 404);
     app.clans.dropEmpty();
     app.communities.dropEmpty();
     assert.equal((await call('POST', '/v1/clans', b.token, { name: 'Nowi', tag: 'SAM' })).status, 409, 'the owner may still come back');
@@ -336,5 +340,25 @@ describe('what a deleted account leaves', () => {
     app.communities.dropEmpty();
     assert.equal((await call('POST', '/v1/clans', b.token, { name: 'Nowi', tag: 'SAM' })).status, 200);
     assert.equal(app.communities.store.community(c.id), undefined);
+  });
+
+  it('takes away a group chat whose members all deleted their accounts, once none can be restored', async () => {
+    const boss = await login('Szef');
+    const a = await login('GrupowyA');
+    const b = await login('GrupowyB');
+    await call('POST', '/v1/friends/requests', a.token, { handle: b.user.handle });
+    await call('POST', `/v1/friends/requests/${a.user.id}/accept`, b.token);
+    const made = await call('POST', '/v1/groups', a.token, { name: 'Zostanie pusta', members: [b.user.id] });
+    assert.equal(made.status, 200);
+    const left = () => app.db.sql.prepare("SELECT COUNT(*) AS n FROM chat_groups WHERE name = 'Zostanie pusta'").get()!.n;
+    app.groups.dropEmpty();
+    assert.equal(left(), 1);
+    for (const p of [a, b]) await call('DELETE', `/v1/admin/users/${p.user.id}`, boss.token);
+    app.groups.dropEmpty();
+    assert.equal(left(), 1, 'they may still come back');
+    app.db.sql.prepare('UPDATE deleted_accounts SET deleted_at = 1').run();
+    app.accounts.tick();
+    app.groups.dropEmpty();
+    assert.equal(left(), 0);
   });
 });
