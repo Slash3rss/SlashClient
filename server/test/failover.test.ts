@@ -320,8 +320,12 @@ describe('the copies the spare restores from', () => {
       }
       assert.ok([...fake.objects.keys()].some((k) => k.endsWith('logs/ab/log1.gz')));
       assert.deepEqual(await replica.copyFiles(), { sent: 0, removed: 0 });
-      // stopping: the last copy of the database goes out even with nothing changed
+      // stopping: the last copy of the database goes out even with nothing changed, and the files from the last minute
+      await fs.writeFile(path.join(mainDir, 'ostatni.txt'), 'tuż przed zatrzymaniem');
       assert.equal(await replica.final(), true);
+      assert.ok([...fake.objects.keys()].some((k) => k.endsWith('ostatni.txt')));
+      await fs.rm(path.join(mainDir, 'ostatni.txt'));
+      assert.deepEqual(await replica.copyFiles(), { sent: 0, removed: 1 });
 
       // the spare: an old database of its own is kept aside, the copy put in its place
       const spareDir = tmp();

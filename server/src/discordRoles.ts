@@ -1,5 +1,6 @@
 import type http from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
+import { breather } from './achievements.ts';
 import type { RankUser } from './ranks.ts';
 import type { SettingDef, Settings } from './settings.ts';
 
@@ -263,7 +264,12 @@ CREATE TABLE IF NOT EXISTS discord_role_members (
         listed = false;
       }
       const all = managed();
-      for (const id of ids) await reconcile(id, listed ? found.get(id) : await member(id), stats, all);
+      let n = 0;
+      for (const id of ids) {
+        // with nothing to change no player waits for Discord: without a rest, chat and the site would stop until the last one
+        if (++n % 25 === 0) await breather();
+        await reconcile(id, listed ? found.get(id) : await member(id), stats, all);
+      }
       // a pass with nothing refused: the roles no rank has any more are forgotten
       if (!stats.errors) {
         sql.prepare('DELETE FROM discord_retired_roles WHERE at <= ?').run(stats.at);

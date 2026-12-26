@@ -60,6 +60,8 @@ const fakeTwitch = http.createServer(async (req, res) => {
   }
   if (req.headers.authorization !== 'Bearer app-twitch') return send(401, {});
   if (url.pathname === '/helix/streams') return send(200, { data: url.searchParams.getAll('user_id').filter((id) => twitchLive.has(id)).map((id) => twitchLive.get(id)) });
+  // a channel deleted on Twitch
+  if (url.pathname === '/helix/eventsub/subscriptions' && req.method === 'POST' && raw.includes('"666"')) return send(400, { message: 'user not found' });
   if (url.pathname === '/helix/eventsub/subscriptions' && req.method === 'POST') return send(202, { data: [{ id: `sub-${++twitchSubs}` }] });
   if (url.pathname === '/helix/eventsub/subscriptions' && req.method === 'DELETE') return send(204);
   send(404, {});
@@ -688,5 +690,24 @@ describe('the feature switch and the admin\'s tools', () => {
     const mine = await call('DELETE', '/v1/me/streams/kick', dan.token);
     assert.deepEqual(mine.body.accounts, []);
     assert.equal((await call('DELETE', '/v1/me/streams/kick', dan.token)).status, 404);
+  });
+
+  it('one channel Twitch refuses does not keep the others without webhooks', async () => {
+    const put = app.db.sql.prepare("INSERT INTO stream_accounts (uuid, platform, subject, login, name, linked_at, subs) VALUES (?, 'twitch', ?, ?, ?, ?, ?)");
+    put.run(ala.user.id, '666', 'gone', 'gone', 1, '');
+    put.run(bob.user.id, '101', 'fine', 'fine', 2, '');
+    // one of its three was taken away by Twitch
+    put.run(cid.user.id, '102', 'missing', 'missing', 3, 'old-1,old-2');
+    const subs = () => Object.fromEntries((app.db.sql.prepare("SELECT login, subs FROM stream_accounts WHERE platform = 'twitch'").all() as { login: string; subs: string }[]).map((r) => [r.login, r.subs ? r.subs.split(',') : []]));
+    const r = await call('POST', '/v1/admin/streams/reconcile', admin.token);
+    assert.equal(r.status, 200);
+    assert.match(JSON.stringify(r.body.result.twitch), /gone/);
+    assert.equal(subs().gone.length, 0);
+    assert.equal(subs().fine.length, 3);
+    assert.ok(subs().missing.length >= 3 && subs().missing.includes('old-1'));
+    // nothing more to ask for but the refused one
+    const before = twitchSubs;
+    await call('POST', '/v1/admin/streams/reconcile', admin.token);
+    assert.equal(twitchSubs, before);
   });
 });

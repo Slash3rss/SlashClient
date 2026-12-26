@@ -24,8 +24,10 @@ export function proxyList(ranges: string[]): net.BlockList {
     const kind = net.isIPv4(addr) ? 'ipv4' : net.isIPv6(addr) ? 'ipv6' : undefined;
     if (!kind) continue;
     const max = kind === 'ipv4' ? 32 : 128;
+    // ("1.2.3.4/" is a slip, not a /0 that would trust everyone)
+    if (bits !== undefined && !/^\d+$/.test(bits)) continue;
     const prefix = bits === undefined ? max : Number(bits);
-    if (!Number.isInteger(prefix) || prefix < 0 || prefix > max) continue;
+    if (prefix > max) continue;
     list.addSubnet(addr, prefix, kind);
   }
   return list;

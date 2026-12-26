@@ -113,12 +113,12 @@ if (failover && leader) {
   replica = new Replica({ node: failover.node, store: failover.store, db: db.sql, dbFile, dataDir: path.dirname(dbFile), leader, log: (m) => console.error(m) });
   replica.start();
 }
-// stopped by systemd (a restart, a deploy): a last copy of the database first, so the spare has everything
+// stopped by systemd (a restart, a deploy): a last copy of the database and the files first, so the spare has everything
 process.once('SIGTERM', async () => {
   leader?.stop();
   // after the copy going on, not alongside it (they share one snapshot file); said in the log when it fails
   await Promise.race([replica?.final(), new Promise((r) => setTimeout(r, 10_000))])
-    .catch((err) => console.error(`Awaryjność: ostatnia kopia bazy nie wyszła: ${(err as Error).message}`));
+    .catch((err) => console.error(`Awaryjność: ostatnia kopia bazy i plików nie wyszła: ${(err as Error).message}`));
   await close().catch(() => undefined);
   process.exit(0);
 });

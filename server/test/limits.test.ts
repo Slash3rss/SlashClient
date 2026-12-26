@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createApp } from '../src/app.ts';
+import { proxyList } from '../src/proxies.ts';
 import { limitAddress } from '../src/requests.ts';
 
 // The limits from the security review: each is an admin panel setting, answers 429 { error: 'rate_limited' }
@@ -267,4 +268,11 @@ describe('LAN joins', () => {
     one.ws.close();
     hostWs.ws.close();
   });
+});
+
+it('a slip in the list of trusted proxies does not trust everyone', () => {
+  const list = proxyList(['1.2.3.4/', '5.6.7.8/x', '10.0.0.0/8', '9.9.9.9']);
+  assert.equal(list.check('8.8.8.8'), false);
+  assert.equal(list.check('10.1.2.3'), true);
+  assert.equal(list.check('9.9.9.9'), true);
 });

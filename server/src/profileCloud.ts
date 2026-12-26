@@ -220,7 +220,8 @@ export function profileCloudRoutes(ctx: CloudContext) {
         // a new file each time, on a backend with room (storage.ts): a download running now keeps reading the old one
         const file = randomBytes(16).toString('hex');
         await storage.place([{ key: keyOf(file), data, type: 'application/x-modrinth-modpack+zip' }], (where) => store.put(me, {
-          id, file, size: data.length, revision: (now?.revision ?? 0) + 1, updatedAt: Date.now(),
+          // above what this launcher saw too: after a copy deleted in the panel, another computer's old number must not fit the new one
+          id, file, size: data.length, revision: Math.max(now?.revision ?? 0, base > 0 && base < 1e9 ? Math.floor(base) : 0) + 1, updatedAt: Date.now(),
           name: text(url.searchParams.get('name'), 60), gameVersion: text(url.searchParams.get('game'), 40),
           loader: text(url.searchParams.get('loader'), 20), device: text(url.searchParams.get('device'), 60), store: where,
         }));

@@ -39,15 +39,21 @@ log "Serwer działa. Kieruję $CF_RECORD w Cloudflare na ten serwer."
 cf() { curl -fsS -H "Authorization: Bearer $CF_API_TOKEN" -H 'Content-Type: application/json' "$@"; }
 ids() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const r of JSON.parse(s).result)console.log(r.id)})'; }
 api="https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records"
-for id in $(cf "$api?type=A&name=$CF_RECORD" | ids); do
-  cf -X PATCH "$api/$id" --data "{\"content\":\"$SELF_IP\"}" > /dev/null
+# nothing tries again once the server runs here, so whoever reads the log has to point the address by hand
+refused() { log "UWAGA: serwer działa tutaj, ale Cloudflare nie zmienił $CF_RECORD ($1). Gracze trafiają na stary adres – ustaw w panelu Cloudflare rekord A na $SELF_IP i usuń AAAA starego serwera."; exit 1; }
+# (into variables first: a failed command inside `for … in $(…)` would go unnoticed)
+a=$(cf "$api?type=A&name=$CF_RECORD" | ids) || refused "lista rekordów"
+aaaa=$(cf "$api?type=AAAA&name=$CF_RECORD" | ids) || refused "lista rekordów"
+[ -n "$a" ] || refused "nie ma rekordu A"
+for id in $a; do
+  cf -X PATCH "$api/$id" --data "{\"content\":\"$SELF_IP\"}" > /dev/null || refused "rekord A"
 done
-for id in $(cf "$api?type=AAAA&name=$CF_RECORD" | ids); do
+for id in $aaaa; do
   if [ -n "${SELF_IPV6:-}" ]; then
-    cf -X PATCH "$api/$id" --data "{\"content\":\"$SELF_IPV6\"}" > /dev/null
+    cf -X PATCH "$api/$id" --data "{\"content\":\"$SELF_IPV6\"}" > /dev/null || refused "rekord AAAA"
   else
     # an IPv6 address of the main server left in place would send part of the players to it
-    cf -X DELETE "$api/$id" > /dev/null
+    cf -X DELETE "$api/$id" > /dev/null || refused "rekord AAAA"
     log "Usunięto rekord AAAA (ten serwer nie ma IPv6) – przy powrocie na główny dodaj go z powrotem."
   fi
 done

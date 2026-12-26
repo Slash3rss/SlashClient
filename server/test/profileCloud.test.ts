@@ -152,6 +152,21 @@ describe('profiles on the account', () => {
     assert.equal(readdirSync(cloudDir).filter((f) => f.endsWith('.mrpack')).length, 1);
   });
 
+  it('an old number of another computer does not fit a copy sent anew after the old one was deleted', async () => {
+    const owner = await login('Kasowany');
+    for (let i = 0; i < 3; i++) await call('PUT', `/v1/cloud-profiles/${ID}?base=${i}`, owner.token, pack('a'));
+    // deleted in the panel; the first computer, which last saw 3, sends its own again
+    await call('DELETE', `/v1/cloud-profiles/${ID}`, owner.token);
+    const again = await call('PUT', `/v1/cloud-profiles/${ID}?base=3`, owner.token, pack('b'));
+    assert.equal(again.body.profile.revision, 4);
+    // the second one stayed at 1: a conflict, not an overwrite
+    assert.equal((await call('PUT', `/v1/cloud-profiles/${ID}?base=1`, owner.token, pack('c'))).body.error, 'cloud_conflict');
+    assert.deepEqual((await call('GET', `/v1/cloud-profiles/${ID}/file`, owner.token)).buf, pack('b'));
+    // a made-up number does not spoil the counter
+    await call('DELETE', `/v1/cloud-profiles/${ID}`, owner.token);
+    assert.equal((await call('PUT', `/v1/cloud-profiles/${ID}?base=1e300`, owner.token, pack('d'))).body.profile.revision, 1);
+  });
+
   it('refuses what is not a pack, too big packs, too many profiles and more than the quota', async () => {
     const p = await login('Limitowany');
     assert.equal((await call('PUT', `/v1/cloud-profiles/${ID}`, p.token, Buffer.from('hello'))).body.error, 'not_a_pack');

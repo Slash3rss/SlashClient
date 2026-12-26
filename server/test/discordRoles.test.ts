@@ -263,4 +263,22 @@ describe('discord roles', () => {
     assert.deepEqual(roles(D2), []);
     assert.deepEqual(roles(D1), [R.other]);
   });
+
+  it('lets the rest of the server go on during a pass over many players', async () => {
+    const cols = app.db.sql.prepare('SELECT * FROM users WHERE uuid = ?').get(p1.user.id) as Record<string, string>;
+    const keys = Object.keys(cols);
+    const add = app.db.sql.prepare(`INSERT INTO users (${keys.join()}) VALUES (${keys.map(() => '?').join()})`);
+    app.db.sql.exec('BEGIN');
+    for (let i = 0; i < 2500; i++) {
+      add.run(...keys.map((k) => (k === 'uuid' || k === 'handle' || k === 'handle_lower' ? `many${i}` : cols[k])));
+      app.db.link('discord', String(3000000000000000000n + BigInt(i)), `many${i}`);
+    }
+    app.db.sql.exec('COMMIT');
+    let turns = 0, going = true;
+    const count = () => { turns++; if (going) setImmediate(count); };
+    setImmediate(count);
+    await app.discordRoles.syncNow();
+    going = false;
+    assert.ok(turns >= 100, `${turns} turns for 2500 players`);
+  });
 });

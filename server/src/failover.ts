@@ -286,13 +286,18 @@ export class Replica {
     await this.running;
   }
 
-  /** Stopping (a deploy): the copy going on finishes, then a last one of the database, never both at once. */
+  /**
+   * Stopping (a deploy, a planned switch): the copy going on finishes, then a last one of the database and of the files
+   * from the last minute, never two at once. The database first: the time to stop is short.
+   */
   async final(): Promise<boolean> {
     this.stop();
     await this.running;
     this.busy = true;
     try {
-      return await this.copyDb(true);
+      const copied = await this.copyDb(true);
+      await this.copyFiles();
+      return copied;
     } finally {
       this.busy = false;
     }

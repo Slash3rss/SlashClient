@@ -229,16 +229,23 @@ export function createStreams(ctx: StreamsContext) {
   const callbackFor = (p: Platform) => hookUrl(p);
   const webhooksPossible = () => base.startsWith('https://');
 
+  const TWITCH_EVENTS = ['stream.online', 'stream.offline', 'channel.update'] as const;
+  /** Webhooks missing: Kick has one for all of a channel's events, Twitch one for each (or the 409's marker). */
+  const unsubscribed = (a: StreamAccount) => (a.platform === 'twitch' ? a.subs.length < TWITCH_EVENTS.length && !a.subs.includes('existing') : !a.subs.length);
+  /** Channels whose webhooks the platform refused (deleted there): asked for again after everyone else's. */
+  const refused = new Set<string>();
+
   async function subscribeTwitch(a: StreamAccount, c: TwitchClient): Promise<void> {
     const secret = keysOf('twitch').hookSecret;
     if (!secret || !ctx.settings.bool('streams.twitchEventSub') || !webhooksPossible()) return;
     const ids: string[] = [];
-    for (const type of ['stream.online', 'stream.offline', 'channel.update'] as const) {
+    for (const type of TWITCH_EVENTS) {
       const id = await c.subscribe(type, a.subject, callbackFor('twitch'), secret);
       if (id) ids.push(id);
     }
-    // a 409 (already there) leaves a marker, so the reconcile does not ask again every round
-    store.setSubs(a.uuid, 'twitch', ids.length ? ids : ['existing']);
+    // the ones it still had count too; a 409 (already there) leaves a marker, so the reconcile does not ask again every round
+    const all = [...new Set([...a.subs, ...ids])];
+    store.setSubs(a.uuid, 'twitch', all.length >= TWITCH_EVENTS.length ? all : [...all, 'existing']);
   }
 
   async function subscribeKick(a: StreamAccount, c: KickClient): Promise<void> {
@@ -278,14 +285,22 @@ export function createStreams(ctx: StreamsContext) {
         }
         checked += batch.length;
       }
-      // webhooks for channels that have none yet (a few per round, within the budget)
+      // webhooks for channels that miss some (a few per round, within the budget)
       if (!only) {
-        let made = 0;
-        for (const a of accounts) {
-          if (a.subs.length || made >= 10) continue;
-          made++;
-          if (p === 'twitch') await subscribeTwitch(a, c as TwitchClient);
-          else await subscribeKick(a, c as KickClient);
+        const late = (a: StreamAccount) => Number(refused.has(`${p}:${a.subject}`));
+        for (const a of accounts.filter(unsubscribed).sort((x, y) => late(x) - late(y)).slice(0, 10)) {
+          const key = `${p}:${a.subject}`;
+          try {
+            if (p === 'twitch') await subscribeTwitch(a, c as TwitchClient);
+            else await subscribeKick(a, c as KickClient);
+            refused.delete(key);
+          } catch (err) {
+            if (err instanceof RateLimited) throw err;
+            // one channel refused does not keep the others without theirs; said in the log once
+            message = `${a.login}: ${(err as Error).message}`;
+            if (!refused.has(key)) console.error(`streamy: subskrypcja ${NAMES[p]}: ${message}`);
+            refused.add(key);
+          }
         }
       }
     } catch (err) {
@@ -358,7 +373,7 @@ export function createStreams(ctx: StreamsContext) {
     // its webhooks and whether it is live already, in the background
     const a = store.account(link.uuid, p)!;
     void (async () => {
-      if (!a.subs.length) {
+      if (unsubscribed(a)) {
         if (p === 'twitch') await subscribeTwitch(a, c as TwitchClient);
         else await subscribeKick(a, c as KickClient);
       }
@@ -680,7 +695,7 @@ export function createStreams(ctx: StreamsContext) {
       if (check.type === 'revocation') {
         // the subscription is gone (the user was banned, the app's access was revoked): the reconcile makes it again
         const a = store.bySubject('twitch', subject);
-        if (a) store.setSubs(a.uuid, 'twitch', a.subs.filter((s) => s !== msg.subscription?.id));
+        if (a) store.setSubs(a.uuid, 'twitch', a.subs.filter((s) => s !== msg.subscription?.id && s !== 'existing'));
         return true;
       }
       if (check.type !== 'notification' || !subject) return true;
