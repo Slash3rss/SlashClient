@@ -370,14 +370,19 @@ export function openMediaPanel(src: MediaSource, deps: { api?: Api; toast: (mess
       ok: t('Usuń'), danger: true,
     });
     if (!ok) return false;
-    let res: Awaited<ReturnType<MediaSource['remove']>>;
+    const res: { removed: number[]; refused: number[] } = { removed: [], refused: [] };
     try {
-      res = await src.remove(ids);
+      // the server takes at most 100 at once
+      for (let i = 0; i < ids.length; i += 100) {
+        const part = await src.remove(ids.slice(i, i + 100));
+        if (!part) break;
+        res.removed.push(...part.removed);
+        res.refused.push(...part.refused);
+      }
     } catch (err) {
       deps.toast(deps.errorText(err), true);
-      return false;
     }
-    if (!res) return false;
+    if (!res.removed.length && !res.refused.length) return false;
     const gone = new Set(res.removed);
     items = items.filter((i) => !gone.has(i.id));
     for (const id of gone) selected.delete(id);

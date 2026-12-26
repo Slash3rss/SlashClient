@@ -97,7 +97,10 @@ export function registerMaintenance(deps: MaintenanceDeps): void {
       const java = gameVersion ? await javaOf(gameVersion).catch(() => undefined) : undefined;
       // another vendor's Java the profile plays on stays too (Mojang's as well: it is the fallback)
       const vendor = playedVendor(effectiveJavaVendor(p.javaVendor, deps.defaultJavaVendor?.()), deps.noMojangJava);
-      const javaDir = java && vendor !== 'mojang' && !p.javaPath ? vendorDirName(vendor, java.major) : undefined;
+      // (and one of ours picked by hand as the profile's own Java)
+      const picked = p.javaPath ? path.relative(paths.runtimes, p.javaPath) : '';
+      const ours = picked && !path.isAbsolute(picked) ? picked.split(/[\\/]/)[0] : '..';
+      const javaDir = ours !== '..' ? ours : java && vendor !== 'mojang' && !p.javaPath ? vendorDirName(vendor, java.major) : undefined;
       return { id: p.id, name: p.name, gameDir: profileGameDir(p), gameVersion: gameVersion || undefined, javaComponent: java?.component, javaDir, running: deps.running(p.id) };
     }));
     const report = await scanDisk(layout(), profiles, days);

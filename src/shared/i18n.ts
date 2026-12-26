@@ -1501,6 +1501,7 @@ const EN: Record<string, string> = {
   'Nieprawidłowa ścieżka pliku.': 'Invalid file path.',
   'Nie ma już tego pliku.': 'This file no longer exists.',
   'Plik jest za duży do edycji ({0} MB, najwyżej {1} MB).': 'The file is too big to edit ({0} MB, at most {1} MB).',
+  'Ten plik nie jest zapisany w UTF-8, więc zapis z edytora zepsułby w nim znaki. Otwórz go w innym programie.': 'This file is not saved as UTF-8, so saving it here would damage its characters. Open it in another program.',
   'To plik binarny, nie da się go edytować jako tekst.': 'This is a binary file; it cannot be edited as text.',
   'Nieprawidłowa treść pliku.': 'Invalid file contents.',
   'Niezamknięty komentarz': 'Unclosed comment',

@@ -1,5 +1,9 @@
-/** A chat line ("[12:34:56] [Render thread/INFO]: [CHAT] <Steve> hi"): anyone's words, so never read as what the game does. */
-export const isChatLine = (line: string) => line.includes('[CHAT]');
+/**
+ * A chat line ("[12:34:56] [Render thread/INFO]: [CHAT] <Steve> hi"): anyone's words, so never read as what the game does.
+ * The same for what a world open to others says about its guests ("[Server thread/INFO]: Steve lost connection: …", their
+ * chat): only its start and its end are the player's own.
+ */
+export const isChatLine = (line: string) => line.includes('[CHAT]') || /\[Server thread\/\w+\](?: \[[^\]]*\])?: (?!Starting |Stopping server)/.test(line);
 
 const EVENT_END = '</log4j:Event>';
 

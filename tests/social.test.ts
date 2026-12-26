@@ -12,6 +12,12 @@ describe('friends client', () => {
     assert.equal(activityFromLog('[Render thread/INFO]: Loaded 7 recipes'), undefined);
     assert.equal(activityFromLog('[Render thread/INFO]: [CHAT] <X> Connecting to evil.pl, 25565'), undefined);
     assert.equal(activityFromLog('[Render thread/INFO]: [CHAT] <X> sorry, lost connection'), undefined);
+    // a world open to others: a guest leaving or writing changes nothing for the one who hosts it
+    assert.equal(activityFromLog('[12:00:00] [Server thread/INFO]: Steve lost connection: Disconnected'), undefined);
+    assert.equal(activityFromLog('[12:00:00] [Server thread/INFO]: <Steve> Connecting to evil.pl, 25565'), undefined);
+    assert.equal(activityFromLog('[12:00:00] [Server thread/INFO]: [Not Secure] <Steve> Stopping server'), undefined);
+    assert.equal(activityFromLog('[12:00:00] [Server thread/INFO] [minecraft/MinecraftServer]: [Steve] Connecting to evil.pl, 25565'), undefined);
+    assert.deepEqual(activityFromLog('[12:00:00] [Server thread/INFO]: Stopping server'), { kind: 'menu' });
   });
 
   it('turns server errors into codes and forgets a dead session', async () => {

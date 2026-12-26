@@ -122,6 +122,10 @@ describe('session summary: files', () => {
     assert.equal(list[0].start, START + 11 * 3 * H);
     assert.equal(list.at(-1)!.start, START + 2 * 3 * H);
     assert.deepEqual(await readSummaries(path.join(path.dirname(file), 'missing.json')), []);
+    // two games closed at the same moment: both stay
+    const both = path.join(path.dirname(file), 'both.json');
+    await Promise.all([appendSummary(make(1), both), appendSummary(make(2), both)]);
+    assert.equal((await readSummaries(both)).length, 2);
     // one deleted from the list; the totals add up the time of the rest
     await removeSummary(list[0].id, file);
     const left = await readSummaries(file);

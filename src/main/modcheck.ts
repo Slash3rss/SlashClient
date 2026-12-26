@@ -344,6 +344,11 @@ function usableLoaders(mods: ModMeta[], profileLoader: string) {
   return { usable, connector };
 }
 
+/** The version a jar gives an id in: its own, or of a mod packed inside. */
+const versionIn = (m: ModMeta, id: string) => m.versions[id] || m.version;
+/** Whether `m` has a newer `id` than `other`: with the same library in several jars the loader takes the newest. */
+const newerIn = (id: string, m: ModMeta, other: ModMeta) => compare(versionIn(m, id), versionIn(other, id)) === 1;
+
 export function checkMods(mods: ModMeta[], profileLoader: string, gameVersion: string): ModProblem[] {
   const problems: ModProblem[] = [];
   if (!mods.length) return problems;
@@ -363,7 +368,8 @@ export function checkMods(mods: ModMeta[], profileLoader: string, gameVersion: s
 
   const provided = new Map<string, ModMeta>();
   for (const m of active) for (const id of m.ids) {
-    if (!provided.has(id)) provided.set(id, m);
+    const other = provided.get(id);
+    if (!other || newerIn(id, m, other)) provided.set(id, m);
     if (connector && !provided.has(connectorId(id))) provided.set(connectorId(id), m);
   }
   const versionOf = (id: string) => provided.get(id)?.versions[id] || provided.get(id)?.version || '';
@@ -503,7 +509,7 @@ export function buildModGraph(mods: { meta: ModMeta; enabled: boolean; origin: M
     library: !!meta.library || meta.ids.slice(0, 1).some((id) => KNOWN_LIBRARIES.has(id)), origin, requires: [],
   }));
   const providers = (id: string) => mods.map((m, i) => ({ m, n: nodes[i] })).filter(({ n }) => n.ids.includes(id))
-    .sort((a, b) => Number(b.n.enabled) - Number(a.n.enabled));
+    .sort((a, b) => Number(b.n.enabled) - Number(a.n.enabled) || Number(newerIn(id, b.m.meta, a.m.meta)) - Number(newerIn(id, a.m.meta, b.m.meta)));
   mods.forEach(({ meta }, i) => {
     const by = readBy(meta, usable);
     if (!by) return;

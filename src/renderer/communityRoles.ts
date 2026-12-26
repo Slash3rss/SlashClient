@@ -328,14 +328,17 @@ export function logWindow(d: ManageDeps, c: Community) {
   const row = (e: LogEntry) => el('div', { className: 'fr-com-log' },
     el('small', { className: 'muted', textContent: time.format(e.at) }),
     el('span', {}, el('b', { textContent: e.byName || t('Administracja') }), ` ${logActionText(e.action) ?? d.logName?.(e.action) ?? t('(administracja) {0}', e.action)} `, el('b', { textContent: e.targetName }), e.detail ? ` (${e.detail})` : ''));
+  // an answer that came after a newer question (another kind picked) is left out
+  let asked = 0;
   const load = async (reset: boolean) => {
+    const turn = ++asked;
     if (reset) {
       last = undefined;
       rows.replaceChildren(el('div', { className: 'fr-placeholder' }, el('span', { className: 'spinner' })));
     }
     const q = `limit=50${last ? `&before=${last}` : ''}${filter.value ? `&group=${filter.value}` : ''}`;
     const res = await d.act(() => d.api.socialApi('GET', `/v1/communities/${c.id}/log?${q}`));
-    if (!res) return;
+    if (!res || turn !== asked) return;
     if (reset) rows.replaceChildren();
     const log = res.log as LogEntry[];
     rows.append(...log.map(row));

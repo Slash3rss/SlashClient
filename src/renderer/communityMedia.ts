@@ -93,6 +93,9 @@ export function createCommunityMedia(deps: { api: Api; toast: (message: string, 
     return card;
   }
 
+  /** Votes on their way, by message: a quick second click counts from the first one's answer, not from the card as it was. */
+  const voting = new Map<number, Promise<Poll>>();
+
   /**
    * A poll: the question, each option as a bar with its share (mine marked; a click votes while it
    * is open and I may), how many voted and when it ends; its author and moderators close it early.
@@ -102,13 +105,20 @@ export function createCommunityMedia(deps: { api: Api; toast: (message: string, 
     const open = pollOpen(p);
     const percents = pollPercents(p);
     const mine = new Set(p.mine ?? []);
-    const vote = async (option: number) => {
-      try {
-        const res = await api.socialApi('POST', `/v1/communities/${m.community}/channels/${m.channel}/messages/${m.id}/vote`, { options: nextVote(p, option) });
-        if (res?.message?.poll) opts.changed(res.message.poll);
-      } catch (err) {
-        deps.toast(deps.errorText(err), true);
-      }
+    const vote = (option: number) => {
+      const run = (voting.get(m.id) ?? Promise.resolve(p)).then(async (now) => {
+        try {
+          const res = await api.socialApi('POST', `/v1/communities/${m.community}/channels/${m.channel}/messages/${m.id}/vote`, { options: nextVote(now, option) });
+          if (!res?.message?.poll) return now;
+          opts.changed(res.message.poll);
+          return res.message.poll as Poll;
+        } catch (err) {
+          deps.toast(deps.errorText(err), true);
+          return now;
+        }
+      });
+      voting.set(m.id, run);
+      void run.then(() => voting.get(m.id) === run && voting.delete(m.id));
     };
     const bar = (pct: number) => {
       const b = el('span', { className: 'fr-poll-bar' });
@@ -124,7 +134,7 @@ export function createCommunityMedia(deps: { api: Api; toast: (message: string, 
         el('b', { className: 'fr-poll-pct', textContent: `${percents[i]}%` }),
         el('small', { className: 'muted', textContent: String(o.votes) }));
       b.title = votesText(o.votes);
-      b.addEventListener('click', () => void vote(i));
+      b.addEventListener('click', () => vote(i));
       return b;
     });
     const foot = el('div', { className: 'fr-poll-foot' },

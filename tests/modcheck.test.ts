@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { checkMods, parseModsToml, PresentMods, readModMeta, satisfies, type ModMeta } from '../src/main/modcheck';
+import { buildModGraph, checkMods, parseModsToml, PresentMods, readModMeta, satisfies, type ModMeta } from '../src/main/modcheck';
 import { setLang } from '../src/shared/i18n';
 
 function jar(files: Record<string, string | Buffer>): Buffer {
@@ -107,6 +107,19 @@ versionRange="[1,)"
     assert.deepEqual(checkMods([meta], 'forge', '1.20.1'), []);
     // on NeoForge its NeoForge list counts
     assert.deepEqual(checkMods([meta], 'neoforge', '1.20.1').map((p) => p.kind), ['minecraft']);
+  });
+
+  it('counts the newest of a library that several jars bring, whichever comes first', () => {
+    const lib = (version: string) => jar({ 'fabric.mod.json': JSON.stringify({ id: 'lib', version }) });
+    const old = fabric('a', { jars: [{ file: 'META-INF/jars/lib.jar' }] }, { 'META-INF/jars/lib.jar': lib('1.0.0') });
+    const fresh = fabric('b', { jars: [{ file: 'META-INF/jars/lib.jar' }] }, { 'META-INF/jars/lib.jar': lib('2.0.0') });
+    const user = fabric('c', { depends: { lib: '>=2.0.0' } });
+    for (const mods of [[old, fresh, user], [fresh, old, user]]) {
+      assert.deepEqual(checkMods(mods, 'fabric', '1.21.4'), []);
+      const nodes = buildModGraph(mods.map((meta) => ({ meta, enabled: true, origin: 'direct' as const })), 'fabric');
+      assert.deepEqual(nodes[2].requires.map((r) => [r.provider, r.state]), [['b.jar', 'ok']]);
+    }
+    assert.deepEqual(checkMods([old, user], 'fabric', '1.21.4').map((p) => p.kind), ['version']);
   });
 
   it('runs Fabric mods through Sinytra Connector on Forge, with Forgified Fabric API for fabric-api', () => {

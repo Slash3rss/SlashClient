@@ -103,6 +103,8 @@ export async function readConfigFile(gameDir: string, rel: string): Promise<Conf
   const data = await fs.readFile(file);
   if (looksBinary(data)) throw new Error(t('To plik binarny, nie da się go edytować jako tekst.'));
   let text = data.toString('utf8');
+  // bytes that are not UTF-8 (an old mod's Windows-1250) come out as "�": a save would put that in their place for good
+  if (!Buffer.from(text).equals(data)) throw new Error(t('Ten plik nie jest zapisany w UTF-8, więc zapis z edytora zepsułby w nim znaki. Otwórz go w innym programie.'));
   const bom = text.charCodeAt(0) === 0xfeff;
   if (bom) text = text.slice(1);
   const crlf = /\r\n/.test(text);

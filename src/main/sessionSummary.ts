@@ -244,15 +244,25 @@ async function writeSummaries(list: SessionSummary[], file: string): Promise<voi
   await fs.rename(`${file}.tmp`, file);
 }
 
+/** One after another: two games closed at the same moment would each write a list without the other's summary. */
+let writing: Promise<void> = Promise.resolve();
+function inTurn(work: () => Promise<void>): Promise<void> {
+  const run = writing.then(work);
+  writing = run.catch(() => {});
+  return run;
+}
+
 /** Keeps the summary among the last ones (newest first). */
 export async function appendSummary(summary: SessionSummary, file = summariesFile(), max = MAX_HISTORY): Promise<void> {
   if (summary.end - summary.start < MIN_SESSION_MS) return;
-  await writeSummaries([summary, ...(await readSummaries(file)).filter((s) => s.id !== summary.id)].slice(0, max), file);
+  await inTurn(async () => writeSummaries([summary, ...(await readSummaries(file)).filter((s) => s.id !== summary.id)].slice(0, max), file));
 }
 
 /** A summary the player deleted from the list. */
-export async function removeSummary(id: string, file = summariesFile()): Promise<void> {
-  const list = await readSummaries(file);
-  const left = list.filter((s) => s.id !== id);
-  if (left.length !== list.length) await writeSummaries(left, file);
+export function removeSummary(id: string, file = summariesFile()): Promise<void> {
+  return inTurn(async () => {
+    const list = await readSummaries(file);
+    const left = list.filter((s) => s.id !== id);
+    if (left.length !== list.length) await writeSummaries(left, file);
+  });
 }

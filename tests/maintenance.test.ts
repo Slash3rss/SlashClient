@@ -162,6 +162,9 @@ describe('config files', () => {
     await put(path.join(dir, 'config', 'data.dat'), Buffer.from([1, 0, 2]));
     await assert.rejects(readConfigFile(dir, 'big.json'));
     await assert.rejects(readConfigFile(dir, 'data.dat'));
+    // "zażółć" in Windows-1250: a save from the editor would spoil it
+    await put(path.join(dir, 'config', 'old.cfg'), Buffer.from([0x7a, 0x61, 0xbf, 0xf3, 0xb3, 0xe6]));
+    await assert.rejects(readConfigFile(dir, 'old.cfg'), /UTF-8/);
     await assert.rejects(readConfigFile(dir, 'missing.json'));
   });
 
@@ -269,17 +272,20 @@ describe('disk cleanup', () => {
   it('keeps Temurin where Mojang has no Java and the game plays on it (Linux on ARM)', async () => {
     await put(path.join(paths.runtimes, 'temurin-21', 'jdk', 'java'));
     await put(paths.versionJson('1.21.4'), JSON.stringify({ id: '1.21.4', libraries: [], javaVersion: { component: 'java-runtime-delta', majorVersion: 21 } }));
-    const offered = async (noMojangJava: boolean) => {
+    const offered = async (noMojangJava: boolean, javaPath = '') => {
       const handlers = new Map<string, (...args: any[]) => any>();
       registerMaintenance({
         handle: (channel, fn) => void handlers.set(channel, fn as (...args: any[]) => any), noMojangJava,
-        profiles: () => [newProfile({ versionId: '1.21.4', loader: 'vanilla' })], running: () => false, anyRunning: () => false,
+        profiles: () => [{ ...newProfile({ versionId: '1.21.4', loader: 'vanilla' }), javaPath }], running: () => false, anyRunning: () => false,
         trash: async () => {}, openPath: async () => {},
       });
       return ((await handlers.get('disk:scan')!(30)).items as { id: string; group: string }[]).filter((i) => i.group === 'runtimes').map((i) => i.id);
     };
     assert.deepEqual(await offered(true), []);
     assert.deepEqual(await offered(false), ['runtime:temurin-21']);
+    // picked by hand for the profile: it plays on it; a Java from outside our folder keeps nothing here
+    assert.deepEqual(await offered(false, path.join(paths.runtimes, 'temurin-21', 'jdk', 'java')), []);
+    assert.deepEqual(await offered(false, path.join(path.dirname(paths.runtimes), 'java')), ['runtime:temurin-21']);
   });
 
   it('removes to the trash, never outside the allowed folders', async () => {

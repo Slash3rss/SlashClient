@@ -1153,13 +1153,16 @@ export function createCommunities(deps: Deps) {
     const more = el('button', { type: 'button', className: 'hidden' }, t('Pokaż więcej'));
     let offset = 0;
     let q = '';
+    // an answer that came after a newer question (typing in the search) is left out
+    let asked = 0;
     const load = async (reset: boolean) => {
+      const turn = ++asked;
       if (reset) {
         offset = 0;
         results.replaceChildren(el('div', { className: 'fr-placeholder' }, el('span', { className: 'spinner' })));
       }
       const res = await act(() => api.socialApi('GET', `/v1/communities/discover?q=${encodeURIComponent(q)}&offset=${offset}&limit=20`));
-      if (!res) return;
+      if (!res || turn !== asked) return;
       if (reset) results.replaceChildren();
       for (const c of res.communities as CommunitySummary[]) results.append(directoryRow(c, () => void load(true), () => close()));
       offset += res.communities.length;
@@ -1275,10 +1278,13 @@ export function createCommunities(deps: Deps) {
           m.mutedUntil ? el('small', { className: 'fr-muted-line' }, icon('fa-comment-slash'), ` ${t('Wyciszony do {0}', new Date(m.mutedUntil).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' }))}`) : ''),
         ...buttons);
     };
+    // an answer that came after a newer question (typing in the search) is left out
+    let asked = 0;
     const load = async (reset: boolean) => {
+      const turn = ++asked;
       if (reset) offset = 0;
       const res = await act(() => api.socialApi('GET', `/v1/communities/${c.id}/members?offset=${offset}&limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`));
-      if (!res) return;
+      if (!res || turn !== asked) return;
       if (reset) rows.replaceChildren();
       for (const m of res.members as Member[]) rows.append(memberRow(m));
       offset += res.members.length;
