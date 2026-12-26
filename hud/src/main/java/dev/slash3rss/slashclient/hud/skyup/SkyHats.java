@@ -44,6 +44,9 @@ public final class SkyHats {
 		}
 	}
 
+	/** The most memory reading one hat may take: any server can send such an item, and a few KB of gzip can unpack to gigabytes. */
+	private static final long HAT_MAX = 2 << 20;
+
 	private static final Map<String, ItemStack> decoded = new HashMap<>();
 
 	public static void register() {
@@ -93,7 +96,7 @@ public final class SkyHats {
 		try {
 			int dash = saved.indexOf('-', saved.indexOf('-') + 1);
 			byte[] raw = Base64.getDecoder().decode(saved.substring(dash + 1).trim());
-			CompoundTag tag = NbtIo.readCompressed(new ByteArrayInputStream(raw), NbtAccounter.unlimitedHeap());
+			CompoundTag tag = NbtIo.readCompressed(new ByteArrayInputStream(raw), NbtAccounter.create(HAT_MAX));
 			s = ItemStack.CODEC.parse(mc.level.registryAccess().createSerializationContext(NbtOps.INSTANCE), tag).result().orElse(ItemStack.EMPTY);
 		} catch (Exception e) {
 			SlashHud.LOG.debug("SlashClient: a hat inside: {}", e.toString());

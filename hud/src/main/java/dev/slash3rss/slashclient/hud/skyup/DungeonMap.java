@@ -566,12 +566,18 @@ public final class DungeonMap implements HudModule {
 		return null;
 	}
 
-	/** The boss bars' texts, colours left out. */
+	/** Longer than any bar SkyUp shows: what reads the bars would take seconds on a server's very long name. */
+	private static final int BAR_MAX = 200;
+
+	/** The boss bars' texts, colours left out; one too long to be SkyUp's is not among them. */
 	static java.util.List<String> bossBarTexts(Minecraft mc) {
 		java.util.List<String> out = new java.util.ArrayList<>();
 		var overlay = Compat.bossOverlay(mc);
 		if (overlay == null) return out;
-		for (var event : ((dev.slash3rss.slashclient.hud.mixin.BossHealthOverlayAccessor) overlay).slashclient$events().values()) out.add(uncoloured(event.getName().getString()));
+		for (var event : ((dev.slash3rss.slashclient.hud.mixin.BossHealthOverlayAccessor) overlay).slashclient$events().values()) {
+			String text = uncoloured(event.getName().getString());
+			if (text.length() <= BAR_MAX) out.add(text);
+		}
 		return out;
 	}
 

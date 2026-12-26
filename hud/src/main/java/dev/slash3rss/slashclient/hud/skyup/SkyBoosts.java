@@ -8,7 +8,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -80,15 +79,6 @@ public final class SkyBoosts {
 		return any ? ms : -1;
 	}
 
-	private static List<String> barTexts(Minecraft mc) {
-		List<String> out = new ArrayList<>();
-		var overlay = dev.slash3rss.slashclient.hud.Compat.bossOverlay(mc);
-		if (overlay == null) return out;
-		for (var event : ((dev.slash3rss.slashclient.hud.mixin.BossHealthOverlayAccessor) overlay).slashclient$events().values())
-			out.add(DungeonMap.uncoloured(event.getName().getString()));
-		return out;
-	}
-
 	public static void tick(Minecraft mc) {
 		HudConfig c = SlashHud.config;
 		if (c == null || !c.skyAlerts || mc.level == null || mc.player == null || !onSkyUp(mc)) {
@@ -101,7 +91,7 @@ public final class SkyBoosts {
 		long now = System.currentTimeMillis();
 		long passed = countedAt < 0 ? 0 : now - countedAt;
 		countedAt = now;
-		for (String bar : barTexts(mc)) {
+		for (String bar : DungeonMap.bossBarTexts(mc)) {
 			Matcher b = BOOST.matcher(bar);
 			if (b.find()) {
 				long left = parse(b.group(2));

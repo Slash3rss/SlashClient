@@ -581,9 +581,7 @@ public final class SkyCounters {
 	private static final java.util.regex.Pattern JOB_BAR = java.util.regex.Pattern.compile("^\\s*(\\p{L}[\\p{L} ]*?)\\s*\\(poziom\\s+(\\d+)\\)");
 
 	static void readBossBar(Minecraft mc) {
-		var overlay = dev.slash3rss.slashclient.hud.Compat.bossOverlay(mc);
-		if (overlay == null) return;
-		for (var event : ((dev.slash3rss.slashclient.hud.mixin.BossHealthOverlayAccessor) overlay).slashclient$events().values()) jobBar(event.getName().getString());
+		for (String bar : DungeonMap.bossBarTexts(mc)) jobBar(bar);
 	}
 
 	/** One boss bar's text: a job's level when it is a job's bar. */

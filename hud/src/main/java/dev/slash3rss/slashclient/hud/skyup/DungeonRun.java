@@ -216,9 +216,10 @@ public final class DungeonRun {
 		return out;
 	}
 
-	/** A job's boss bar: "Górnik (poziom 2) 744/3 599 xp (+3 xp)" (spaces in the numbers, a comma for the decimals). */
+	/** A job's boss bar: "Górnik (poziom 2) 744/3 599 xp (+3 xp)" (spaces in the numbers, a comma for the decimals).
+	 *  The numbers are taken whole, spaces and all, never tried again shorter: this is read every tick, on any server. */
 	static final java.util.regex.Pattern JOB_BAR = java.util.regex.Pattern.compile(
-		"^\\s*(\\p{L}[\\p{L} ]*?)\\s*\\(poziom\\s+(\\d+)\\)\\s*([\\d\\s\u00a0\u202f.,]+?)\\s*/\\s*([\\d\\s\u00a0\u202f.,]+?)\\s*xp");
+		"^\\s*(\\p{L}[\\p{L} ]*?)\\s*\\(poziom\\s+(\\d+)\\)([\\d\\s\u00a0\u202f.,]++)/([\\d\\s\u00a0\u202f.,]++)xp");
 
 	static double number(String s) {
 		return Double.parseDouble(s.replaceAll("[\\s\u00a0\u202f]", "").replace(',', '.'));

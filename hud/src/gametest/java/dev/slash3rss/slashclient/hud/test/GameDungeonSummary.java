@@ -118,6 +118,16 @@ public class GameDungeonSummary implements FabricClientGameTest {
 			if (!unfolded.equals(whole) || context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.SlashHud.config.placement("dungeonxp").folded)) throw new AssertionError("Unfolded: " + whole + " -> " + unfolded);
 			context.setScreen(() -> null);
 			server.runCommand("bossbar remove job");
+			// a server's bar with a very long name (reading one could take seconds each tick) is left out
+			String spaces = " ".repeat(300);
+			server.runCommand("bossbar add long \"Rybak (poziom 1) 1/9 xp" + spaces + "\"");
+			server.runCommand("bossbar set long players @a");
+			context.waitTicks(15);
+			server.runCommand("bossbar set long name \"Rybak (poziom 1) 5/9 xp" + spaces + "\"");
+			context.waitTicks(15);
+			server.runCommand("bossbar remove long");
+			eta = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.LevelEta.linesForTest());
+			if (eta.contains("Rybak")) throw new AssertionError("A very long boss bar was read: " + eta);
 			// a level up on the way: all of level 2 (225, from an empty bar) and a tenth of level 3's 314 (130·3 − 81 + 27/5)
 			server.runCommand("bossbar set dungeon name \"Dungeon poz. 3\"");
 			server.runCommand("bossbar set dungeon value 10");

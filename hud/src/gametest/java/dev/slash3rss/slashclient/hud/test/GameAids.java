@@ -41,6 +41,33 @@ public class GameAids implements FabricClientGameTest {
 			// a sword needs a second Q, dirt does not
 			String guarded = context.computeOnClient(mc -> TestHooks.dropGuarded());
 			if (!guarded.equals("true,false")) throw new AssertionError("Drop protection picked wrong items: " + guarded);
+			// Q held: its repeats (also one that came just before it was let go) do not drop the sword; let go and pressed again does
+			world.getServer().runCommand("item replace entity @p weapon.mainhand with minecraft:diamond_sword");
+			context.waitTicks(5);
+			var dropKey = com.mojang.blaze3d.platform.InputConstants.getKey("key.keyboard.q");
+			context.getInput().holdKey(o -> o.keyDrop);
+			for (int i = 0; i < 5; i++) {
+				context.waitTicks(2);
+				context.runOnClient(mc -> net.minecraft.client.KeyMapping.click(dropKey));
+			}
+			context.getInput().releaseKey(o -> o.keyDrop);
+			context.waitTicks(5);
+			String held = context.computeOnClient(mc -> TestHooks.handItem());
+			if (!held.equals("minecraft:diamond_sword x1")) throw new AssertionError("Holding Q dropped the sword: " + held);
+			context.getInput().pressKey(o -> o.keyDrop);
+			context.waitTicks(5);
+			held = context.computeOnClient(mc -> TestHooks.handItem());
+			if (!held.equals("minecraft:air x0")) throw new AssertionError("Q pressed again did not drop the sword: " + held);
+			// and by two quick presses
+			world.getServer().runCommand("item replace entity @p weapon.mainhand with minecraft:diamond_sword");
+			context.waitTicks(35);
+			for (String want : new String[] { "minecraft:diamond_sword x1", "minecraft:air x0" }) {
+				context.getInput().pressKey(o -> o.keyDrop);
+				context.waitTicks(3);
+				held = context.computeOnClient(mc -> TestHooks.handItem());
+				if (!held.equals(want)) throw new AssertionError("Q pressed twice: " + held + " instead of " + want);
+			}
+			world.getServer().runCommand("kill @e[type=item]");
 			// a scrollbar follows the mouse: dragged 70 of 133 px of track, then clicked at its very end
 			String bar = context.computeOnClient(mc -> TestHooks.scrollbarDrag());
 			String[] parts = bar.split(",");

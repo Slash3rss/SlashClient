@@ -69,6 +69,25 @@ public class GameSkyHats implements FabricClientGameTest {
 			});
 			String want = "▪ Hats inside:\n  Kask Górnika x30 · 899 955 / 900 000 xp\n  Czapka Drwala · 29 906 / 30 000 xp « worn\n--\n▪ XP left: 29 900 / 30 000 xp";
 			if (!got.equals(want)) throw new AssertionError("The hat's lines:\n" + got);
+			// a hat that unpacks to far more than any hat has (a server's, to use up the memory) is not read
+			String big = context.computeOnClient(mc -> {
+				try {
+					ItemStack inner = hat("Kask Górnika", 1, 0);
+					CompoundTag data = inner.get(DataComponents.CUSTOM_DATA).copyTag();
+					data.putByteArray("x", new byte[4 << 20]);
+					inner.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
+					CompoundTag b = new CompoundTag();
+					b.putString("kjobs:universal_hat_data_items", "{\"1\":\"" + SkyHats.encodeForTest(inner) + "\"}");
+					CompoundTag root = new CompoundTag();
+					root.put("PublicBukkitValues", b);
+					ItemStack outer = new ItemStack(Items.PAPER);
+					outer.set(DataComponents.CUSTOM_DATA, CustomData.of(root));
+					return SkyHats.linesForTest(outer);
+				} catch (java.io.IOException e) {
+					throw new RuntimeException(e);
+				}
+			});
+			if (!big.isEmpty()) throw new AssertionError("A hat of 4 MB was read: " + big);
 		}
 		//#endif
 	}
