@@ -28,6 +28,15 @@ abstract class PropArmsMixin {
 		dev.slash3rss.slashclient.hud.cosmetics.Emotes.pose(entity, self.head, self.body, self.rightArm, self.leftArm, self.rightLeg, self.leftLeg);
 	}
 	//#else
+	//$ // the game never sets these two itself: an emote's tilt would stay on the model all players share (before the
+	//$ // game's own pose, which the hat and the jacket copy)
+	//$ @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("HEAD"))
+	//$ private void slashclient$straighten(net.minecraft.world.entity.LivingEntity entity, float limbSwing, float limbSwingAmount, float age, float headYaw, float headPitch, CallbackInfo ci) {
+	//$ 	PlayerModel<?> self = (PlayerModel<?>) (Object) this;
+	//$ 	self.head.zRot = 0;
+	//$ 	self.body.zRot = 0;
+	//$ }
+	//$
 	//$ @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
 	//$ private void slashclient$holdProp(net.minecraft.world.entity.LivingEntity entity, float limbSwing, float limbSwingAmount, float age, float headYaw, float headPitch, CallbackInfo ci) {
 	//$ 	PlayerModel<?> self = (PlayerModel<?>) (Object) this;

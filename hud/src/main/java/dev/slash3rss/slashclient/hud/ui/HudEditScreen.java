@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Locale;
 import dev.slash3rss.slashclient.hud.chat.ChatLook;
 import dev.slash3rss.slashclient.hud.chat.ChatTabs;
-import dev.slash3rss.slashclient.hud.chat.ChatTabsScreen;
 import dev.slash3rss.slashclient.hud.config.HudPresets;
 import dev.slash3rss.slashclient.hud.servers.ServerLayouts;
 import dev.slash3rss.slashclient.hud.servers.ServerLayoutsPanel;
@@ -228,10 +227,10 @@ public class HudEditScreen extends Screen {
 			patterns.setBordered(false);
 			patterns.setTextColor(Ui.TEXT);
 			patterns.setMaxLength(256);
-			patterns.setValue(ChatTabsScreen.joined(tab));
+			patterns.setValue(ChatTabs.joined(tab));
 			fitHint(patterns, Ui.tr(tab.regex ? "slashclient-hud.chat.hint.regex" : "slashclient-hud.chat.hint.text"));
 			patterns.setResponder(v -> {
-				ChatTabsScreen.setPatterns(tab, v);
+				ChatTabs.setPatterns(tab, v);
 				tabsChanged();
 				typed();
 			});
@@ -239,10 +238,10 @@ public class HudEditScreen extends Screen {
 			excludes.setBordered(false);
 			excludes.setTextColor(Ui.TEXT);
 			excludes.setMaxLength(256);
-			excludes.setValue(ChatTabsScreen.joinedExcludes(tab));
+			excludes.setValue(ChatTabs.joinedExcludes(tab));
 			fitHint(excludes, Ui.tr("slashclient-hud.chat.hint.excludes"));
 			excludes.setResponder(v -> {
-				ChatTabsScreen.setExcludes(tab, v);
+				ChatTabs.setExcludes(tab, v);
 				tabsChanged();
 				typed();
 			});
@@ -360,8 +359,8 @@ public class HudEditScreen extends Screen {
 			hits.add(new Hit(bx, ry, mw, 18, () -> {
 				String current = patterns.getValue(), currentEx = excludes.getValue();
 				tab.regex = !tab.regex;
-				ChatTabsScreen.setPatterns(tab, current);
-				ChatTabsScreen.setExcludes(tab, currentEx);
+				ChatTabs.setPatterns(tab, current);
+				ChatTabs.setExcludes(tab, currentEx);
 				tabsChanged();
 				reopen();
 			}));

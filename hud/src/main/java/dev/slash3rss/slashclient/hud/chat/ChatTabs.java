@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -371,6 +372,30 @@ public final class ChatTabs {
 		} catch (PatternSyntaxException e) {
 			return e.getDescription();
 		}
+	}
+
+	/** A tab's patterns as one line for the editor: separated by commas, or the one regular expression. */
+	public static String joined(HudConfig.ChatTab t) {
+		return t.regex ? (t.patterns.isEmpty() ? "" : t.patterns.get(0)) : String.join(", ", t.patterns);
+	}
+
+	public static String joinedExcludes(HudConfig.ChatTab t) {
+		List<String> ex = t.excludes();
+		return t.regex ? (ex.isEmpty() ? "" : ex.get(0)) : String.join(", ", ex);
+	}
+
+	public static void setExcludes(HudConfig.ChatTab t, String value) {
+		List<String> ex = t.excludes();
+		ex.clear();
+		if (t.regex) {
+			if (!value.isBlank()) ex.add(value);
+		} else Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).forEach(ex::add);
+	}
+
+	public static void setPatterns(HudConfig.ChatTab t, String value) {
+		t.patterns.clear();
+		if (t.regex) t.patterns.add(value);
+		else Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).forEach(t.patterns::add);
 	}
 
 	/** After tabs were edited: counts belong to positions, so they start over. */

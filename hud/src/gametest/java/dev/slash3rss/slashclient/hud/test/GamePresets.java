@@ -21,7 +21,7 @@ import java.util.List;
  * a name comes back from its card, "Back to my layout" brings back exactly the modules from before
  * the first preset, and a saved one is forgotten with two clicks on its ×. A friend's pasted code
  * leaves the player's own automatic helpers as they were, and the dark windows it switches (as undo and
- * the reset do) have their textures loaded again.
+ * the reset do) have their textures loaded again. A code that could not be saved again is refused.
  */
 public class GamePresets implements FabricClientGameTest {
 	/** A click on a place of the Share page, scrolled to first in the low test window (the point is asked again after each step). */
@@ -90,6 +90,16 @@ public class GamePresets implements FabricClientGameTest {
 	private static void paste(ClientGameTestContext context, String code) {
 		context.runOnClient(mc -> mc.keyboardHandler.setClipboard(code));
 		click(context, () -> HudEditScreen.pasteAt, "Paste");
+	}
+
+	/** Codes with a number too big for its field (a module's or a pulled-out tab's place 1e40), which no save could write: refused. */
+	private static void refusesInfinity(ClientGameTestContext context) {
+		String before = context.computeOnClient(mc -> ShareCode.encode(SlashHud.config));
+		if (context.computeOnClient(mc -> ShareCode.decodeTabs("SCTABS1:BcFBCoAgEEDRu_y1i4JWc4egvbgwnEVQU5ihIN6993zH4qUI24rjiaVothfxNIKjHpbuinTU4n5qQkr-1BEbMusyjRF-") != null))
+			throw new AssertionError("A tabs code with a number too big was taken");
+		sharePage(context);
+		paste(context, "SCHUD1:q1bKzU8pzUktVrKqVkorAFOpeYlJOakpSlYlRaWpOkqJFUpWhqkmBrW1tQA");
+		if (!context.computeOnClient(mc -> ShareCode.encode(SlashHud.config)).equals(before)) throw new AssertionError("A HUD code with a number too big was taken");
 	}
 
 	/** A code with the dark windows, one with their other shade, undo and the reset: each time the textures follow; the same code again loads nothing. */
@@ -195,6 +205,7 @@ public class GamePresets implements FabricClientGameTest {
 			same(context.computeOnClient(mc -> PresetTestHooks.modules()), original, "Deleting a saved preset");
 			context.runOnClient(mc -> TestHooks.closeScreen());
 			context.runOnClient(mc -> pasteKeepsHelpers());
+			refusesInfinity(context);
 			windowLooks(context);
 			context.runOnClient(mc -> PresetTestHooks.reset());
 		}

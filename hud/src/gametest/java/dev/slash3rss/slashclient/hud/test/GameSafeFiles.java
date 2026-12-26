@@ -13,14 +13,17 @@ public class GameSafeFiles implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		if (TestFilter.skip(context, getClass())) return;
-		String config = context.computeOnClient(mc -> {
-			try {
-				return HudConfig.unreadableForTest();
-			} catch (Exception e) {
-				return e.toString();
-			}
-		});
-		if (!config.equals("true,1,{\"modules\": {,true,false")) throw new AssertionError("A broken settings file not kept aside: " + config);
+		// cut short, and with a number too big for its field (read as infinity, which no save can write)
+		for (String broken : new String[] { "{\"modules\": {", "{\"modules\": {\"fps\": {\"ax\": 1e40}}}" }) {
+			String config = context.computeOnClient(mc -> {
+				try {
+					return HudConfig.unreadableForTest(broken);
+				} catch (Exception e) {
+					return e.toString();
+				}
+			});
+			if (!config.equals("true,1," + broken + ",true,false")) throw new AssertionError("A broken settings file not kept aside: " + config);
+		}
 		String pack = context.computeOnClient(mc -> {
 			try {
 				java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("slash-packs");

@@ -177,9 +177,16 @@ public final class ServerLayouts {
 		HudConfig cfg = SlashHud.config;
 		JsonObject all = GSON.toJsonTree(cfg).getAsJsonObject();
 		for (String key : KEYS) if (layout.has(key)) all.add(key, layout.get(key).deepCopy());
-		HudConfig merged = GSON.fromJson(all, HudConfig.class);
-		if (merged == null) return;
-		cfg.copyFrom(HudConfig.fillMissing(merged));
+		try {
+			HudConfig merged = GSON.fromJson(all, HudConfig.class);
+			if (merged == null) return;
+			cfg.copyFrom(HudConfig.fillMissing(merged));
+		} catch (IllegalArgumentException e) {
+			// a layout that could not be saved again (a number too big): the HUD stays as it is, the file is kept aside
+			SlashHud.LOG.warn("Zły układ w {}: {}", FILE, e.toString());
+			dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
+			return;
+		}
 		ChatTabs.changed();
 		Minecraft mc = Minecraft.getInstance();
 		if (mc != null && mc.options != null) {

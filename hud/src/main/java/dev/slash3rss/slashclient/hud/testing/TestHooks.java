@@ -38,7 +38,6 @@ import dev.slash3rss.slashclient.hud.chat.ChatExtras;
 import dev.slash3rss.slashclient.hud.chat.ChatLook;
 import dev.slash3rss.slashclient.hud.chat.ChatTabInput;
 import dev.slash3rss.slashclient.hud.chat.ChatTabs;
-import dev.slash3rss.slashclient.hud.chat.ChatTabsScreen;
 import dev.slash3rss.slashclient.hud.chat.ChatWindows;
 import dev.slash3rss.slashclient.hud.cosmetics.Clothing;
 import dev.slash3rss.slashclient.hud.cosmetics.Cosmetics;
@@ -2738,8 +2737,8 @@ public final class TestHooks {
 	/** Whether a tab with these words (comma separated) and exclusions would catch the line. */
 	public static boolean tabCatches(String patterns, String excludes, String line) {
 		var tab = new HudConfig.ChatTab("test", false);
-		ChatTabsScreen.setPatterns(tab, patterns);
-		ChatTabsScreen.setExcludes(tab, excludes);
+		ChatTabs.setPatterns(tab, patterns);
+		ChatTabs.setExcludes(tab, excludes);
 		return ChatTabs.matches(tab, line);
 	}
 

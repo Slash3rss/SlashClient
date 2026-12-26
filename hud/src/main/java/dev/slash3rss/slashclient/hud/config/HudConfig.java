@@ -891,15 +891,15 @@ public final class HudConfig {
 	}
 
 	/**
-	 * For the test: the settings file broken (cut short) and read: the defaults come back and the broken file is kept
+	 * For the test: the settings file broken (`broken` in its place) and read: the defaults come back and the broken file is kept
 	 * aside; then the real file back. "<defaults>,<kept aside>,<its text>".
 	 */
-	public static String unreadableForTest() throws IOException {
+	public static String unreadableForTest(String broken) throws IOException {
 		String was = Files.readString(FILE);
 		try (var old = Files.list(FILE.getParent())) {
 			for (Path p : old.filter(p -> p.getFileName().toString().startsWith("slashclient-hud-unreadable-")).toList()) Files.delete(p);
 		}
-		Files.writeString(FILE, "{\"modules\": {");
+		Files.writeString(FILE, broken);
 		HudConfig read = load();
 		List<Path> kept;
 		try (var aside = Files.list(FILE.getParent())) {
@@ -920,7 +920,7 @@ public final class HudConfig {
 			}
 			HudConfig read = GSON.fromJson(Files.readString(FILE), HudConfig.class);
 			return read == null ? defaults : fillMissing(read);
-		} catch (IOException | JsonSyntaxException e) {
+		} catch (IOException | JsonSyntaxException | IllegalArgumentException e) {
 			SlashHud.LOG.warn("Nie udało się wczytać {}: {}", FILE, e.toString());
 			// a file that cannot be read is kept aside, not written over with the defaults at the next save
 			try {
@@ -941,7 +941,10 @@ public final class HudConfig {
 		c.skyXpGenerators = c.skyXpUnbreaking = null;
 	}
 
-	/** Settings from an older version or a share code: whatever is missing gets its default. */
+	/**
+	 * Settings from an older version or a share code: whatever is missing gets its default. Throws
+	 * IllegalArgumentException for ones that could not be saved again.
+	 */
 	public static HudConfig fillMissing(HudConfig read) {
 		HudConfig defaults = defaults();
 		if (read.modules == null) read.modules = new LinkedHashMap<>();
@@ -976,6 +979,8 @@ public final class HudConfig {
 		read.kickChat = read.kickChat == null ? defaults.kickChat : read.kickChat.checked();
 		read.spotify = read.spotify == null ? defaults.spotify : read.spotify.checked();
 		skyXpOld(read);
+		// a number too big for its field is read as infinity, which cannot be written: every later save would close the game
+		GSON.toJson(read);
 		return read;
 	}
 

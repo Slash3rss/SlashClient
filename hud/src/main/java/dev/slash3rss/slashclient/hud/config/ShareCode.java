@@ -38,6 +38,8 @@ public final class ShareCode {
 			String json = unpack(s.substring(TABS_PREFIX.length()));
 			HudConfig.ChatTab[] read = GSON.fromJson(json, HudConfig.ChatTab[].class);
 			if (read == null) return null;
+			// refused when it cannot be written again, as in HudConfig.fillMissing
+			GSON.toJson(read);
 			return HudConfig.cleanTabs(java.util.Arrays.asList(read));
 		} catch (IllegalArgumentException | DataFormatException | com.google.gson.JsonParseException e) {
 			return null;

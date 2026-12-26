@@ -74,10 +74,12 @@ public final class HudPresets {
 					if (read.saved == null) read.saved = new ArrayList<>();
 					read.saved.removeIf(p -> p == null || p.name == null || p.name.isBlank() || p.modules == null);
 					read.own.values().removeIf(m -> m == null);
+					// refused when it cannot be written again, as in HudConfig.fillMissing
+					GSON.toJson(read);
 					store = read;
 				}
 			}
-		} catch (IOException | JsonParseException e) {
+		} catch (IOException | JsonParseException | IllegalArgumentException e) {
 			SlashHud.LOG.warn("Nie udało się wczytać {}: {}", FILE, e.toString());
 			SafeFiles.keepAside(FILE);
 		}
