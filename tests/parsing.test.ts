@@ -53,6 +53,14 @@ describe('crash analysis', () => {
     // the ids the launcher offers to install
     assert.deepEqual(a.missing, ['fabric-api']);
   });
+  it('a mod for another game version is not a missing mod called minecraft', async () => {
+    const a = await run(['Incompatible mods found!',
+      " - Mod 'Sodium' (sodium) 0.6.5+mc1.21.1 requires version 1.21.1 of 'Minecraft' (minecraft), but only the wrong version is present: 1.21.4!",
+      " - Mod 'X' (x) 1.8 requires version 0.17 or later of 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.16!",
+      " - Mod 'Y' (y) 1.8 requires version 21 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 17!"]);
+    assert.deepEqual(a.missing, []);
+    assert.match(a.fix!, /Zaktualizuj mody/);
+  });
   it('recognises out of memory', async () => {
     assert.equal((await run(['java.lang.OutOfMemoryError: Java heap space'])).title, 'Grze zabrakło pamięci RAM');
   });

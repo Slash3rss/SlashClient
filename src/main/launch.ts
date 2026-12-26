@@ -15,7 +15,7 @@ import { rulesAllow, type Features } from './rules';
 import { PACK_FOLDER, sharedPacksRoot, sharesPacks } from './sharedPacks';
 import { profileGameDir, type Account, type Profile } from './store';
 import { resolveAddress } from './servers';
-import { getManifest, type Argument } from './versions';
+import { getManifest, type Argument, type VersionJson } from './versions';
 import { t } from '../shared/i18n';
 import type { JavaVendor } from '../shared/javaVendors';
 
@@ -87,6 +87,17 @@ export interface LaunchOptions {
   niceness?: number;
 }
 
+/** The arguments a version describes, with their ${…} placeholders. */
+export function versionArgs(version: VersionJson, features: Features): { jvmArgs: string[]; gameArgs: string[] } {
+  if (version.arguments?.jvm?.length) return { jvmArgs: expandArgs(version.arguments.jvm, features), gameArgs: expandArgs(version.arguments.game ?? [], features) };
+  // Pre-1.13 versions only describe game arguments; JVM arguments are implied. No -XstartOnFirstThread on a Mac:
+  // only LWJGL 3 (1.13+, whose JSON has it) needs it, LWJGL 2 opens its window through AWT, which hangs with it.
+  return {
+    jvmArgs: ['-Djava.library.path=${natives_directory}', '-cp', '${classpath}'],
+    gameArgs: [...(version.minecraftArguments ?? '').split(' ').filter(Boolean), '--width', '${resolution_width}', '--height', '${resolution_height}'],
+  };
+}
+
 export async function launch({ profile, account, onStage, onLog, server, world, extraJvmArgs = [], extraMods = [], extraEnv, prepareJava, javaVendor = 'mojang', onNotice, onJava, niceness }: LaunchOptions): Promise<ChildProcess> {
   const gameVersion = await resolveVersionId(profile.versionId);
   const gameDir = profileGameDir(profile);
@@ -141,21 +152,7 @@ export async function launch({ profile, account, onStage, onLog, server, world, 
     classpath,
   };
 
-  let jvmArgs: string[];
-  let gameArgs: string[];
-  if (version.arguments?.jvm?.length) {
-    jvmArgs = expandArgs(version.arguments.jvm, features);
-    gameArgs = expandArgs(version.arguments.game ?? [], features);
-  } else {
-    // Pre-1.13 versions only describe game arguments; JVM arguments are implied.
-    jvmArgs = [
-      ...(osName === 'osx' ? ['-XstartOnFirstThread'] : []),
-      '-Djava.library.path=${natives_directory}',
-      '-cp',
-      '${classpath}',
-    ];
-    gameArgs = [...(version.minecraftArguments ?? '').split(' ').filter(Boolean), '--width', '${resolution_width}', '--height', '${resolution_height}'];
-  }
+  const { jvmArgs, gameArgs } = versionArgs(version, features);
 
   if (server && !quickPlay) {
     // old clients don't follow SRV records, so resolve the real host and port here

@@ -488,16 +488,20 @@ export function registerCloudProfiles(deps: CloudDeps) {
     if (deps.running(profileId)) throw new Error(t('Zamknij grę tego profilu przed synchronizacją.'));
     const session = deps.session();
     return locked(profileId, async () => {
-      const link = (await links.get(profileId)) ?? { cloudId: newCloudId(), revision: 0, syncedAt: 0, settingsHash: '', auto: true };
+      const known = await links.get(profileId);
+      const link = known ?? { cloudId: newCloudId(), revision: 0, syncedAt: 0, settingsHash: '', auto: true };
       const task = deps.startTask(t('Zapisywanie na koncie: {0}', profile.name));
       const file = await tempFile();
       // changes made while packing count as newer than this copy
       const startedAt = Date.now();
+      const sentSettings = settingsHash(profile);
       try {
         const { gameVersion } = await deps.pack(profile, file, CLOUD_PARTS, task.progress);
         task.progress(t('Wysyłanie na serwer'), 0, 1);
         const saved = await uploadCloud({ ...session, id: link.cloudId, file, name: profile.name, gameVersion, loader: profile.loader, base: link.revision, force });
-        await links.set(profileId, { ...link, revision: saved.revision, syncedAt: startedAt, settingsHash: settingsHash(profile) });
+        // the link as it is now: automatic sync may have been turned off meanwhile, and a link removed stays removed
+        const now = known ? await links.get(profileId) : link;
+        if (now) await links.set(profileId, { ...now, revision: saved.revision, syncedAt: startedAt, settingsHash: sentSettings });
         task.finish(true, t('Profil {0} jest zapisany na koncie.', profile.name));
         return { profile: saved };
       } catch (err) {
@@ -536,8 +540,11 @@ export function registerCloudProfiles(deps: CloudDeps) {
         replacing = await deps.snapshot(profile, t('Przed pobraniem z konta'));
         await installInto(profile, deps.gameDir(profile), file, task.progress);
         replacing = undefined;
+        // taken before saving: what the player changes from now on counts as newer
+        const synced = { revision, syncedAt: Date.now(), settingsHash: settingsHash(profile) };
         await deps.persist();
-        await links.set(profileId, { ...link, revision, syncedAt: Date.now(), settingsHash: settingsHash(profile) });
+        const now = await links.get(profileId);
+        if (now) await links.set(profileId, { ...now, ...synced });
         task.finish(true, t('Profil {0} ma teraz wersję z konta.', profile.name), profile.id);
       } catch (err) {
         // the old mods were already deleted when a download failed: the snapshot puts them back

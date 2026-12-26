@@ -225,9 +225,11 @@ export function createWizard(deps: WizardDeps) {
     primary.addEventListener('click', async () => {
       if (primary.disabled) return;
       primary.disabled = true;
+      const [at, shown] = [step, root];
       try {
         const stay = await next.run?.(primary);
-        if (stay !== true && root) go(step + 1);
+        // the player may have gone to another step (or closed the wizard) while this ran: they stay there
+        if (stay !== true && root && root === shown && step === at) go(step + 1);
       } catch (err) {
         deps.toast(deps.errorText(err), true);
       } finally {
@@ -361,7 +363,19 @@ export function createWizard(deps: WizardDeps) {
       run: async (btn) => {
         if (!chosen.size) return;
         btn.replaceChildren(el('span', { className: 'spinner' }), ' Importuję…');
-        const created = ((await api.importInstances([...chosen])) as string[]) ?? [];
+        // unticked at once: coming back here, also while it runs, must not import the same profiles again
+        const keys = [...chosen];
+        chosen.clear();
+        let created: string[] = [];
+        try {
+          created = ((await api.importInstances(keys)) as string[]) ?? [];
+        } finally {
+          // nothing came over: ticked again, to try once more
+          if (!created.length) {
+            for (const key of keys) chosen.add(key);
+            if (current() === 'import') render();
+          }
+        }
         imported = created;
         if (created.length) {
           profileId = created[0];

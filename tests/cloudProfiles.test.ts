@@ -316,6 +316,89 @@ describe('downloading the account copy', () => {
     }
   });
 
+  it('what the player changes during an upload stays: automatic sync off, the skip list as newer, a removed link', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-cloudup-'));
+    await fs.mkdir(path.join(dir, 'game'));
+    let during: () => unknown = () => {};
+    const server = http.createServer(async (req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.method !== 'PUT') return void res.end(JSON.stringify({ profiles: [], limits: { maxBytes: 1e9 } }));
+      for await (const _ of req);
+      await during();
+      res.end(JSON.stringify({ profile: { revision: 2 } }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const linksFile = path.join(dir, 'links.json');
+    await new CloudLinks(linksFile).set('p1', link(1));
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' });
+    profile.id = 'p1';
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    registerCloudProfiles({
+      handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => unknown),
+      profiles: () => [profile], gameDir: () => path.join(dir, 'game'), running: () => false,
+      persist: async () => {}, startTask: () => ({ progress: () => {}, finish: () => {} }) as never,
+      session: () => ({ server: `http://127.0.0.1:${port}`, token: 't' }), signedIn: () => true,
+      pack: async (_p, out) => { await fs.writeFile(out, 'x'); return { gameVersion: '1.21.4' }; }, snapshot: async () => ({ id: 's' }), restore: async () => {},
+      defaults: () => ({}), add: () => {}, linksFile, tempDir: path.join(dir, 'tmp'),
+    });
+    const saved = async () => (await new CloudLinks(linksFile).all()).p1 as CloudLink | undefined;
+    try {
+      during = async () => {
+        await handlers.get('cloud:setAuto')!('p1', false);
+        await handlers.get('cloud:setSkip')!('p1', ['mods/big.jar']);
+      };
+      await handlers.get('cloud:upload')!('p1');
+      const after = (await saved())!;
+      assert.deepEqual([after.revision, after.auto], [2, false]);
+      assert.equal(await changedSince(path.join(dir, 'game'), profile, after), true);
+      during = () => handlers.get('cloud:delete')!(after.cloudId);
+      await handlers.get('cloud:upload')!('p1');
+      assert.equal(await saved(), undefined);
+      // the first upload of a profile still makes its link
+      during = () => {};
+      await handlers.get('cloud:upload')!('p1');
+      const first = (await saved())!;
+      assert.equal(first.revision, 2);
+      assert.equal(await changedSince(path.join(dir, 'game'), profile, first), false);
+    } finally {
+      server.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('automatic sync turned off during a download stays off', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-clouddl-'));
+    await fs.mkdir(path.join(dir, 'game'));
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'P', dependencies: { minecraft: '1.21.4', 'fabric-loader': '0.16.9' }, files: [] })));
+    const server = http.createServer((_req, res) => res.writeHead(200, { 'x-cloud-revision': '2' }).end(zip.toBuffer()));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const linksFile = path.join(dir, 'links.json');
+    await new CloudLinks(linksFile).set('p1', link(1));
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' });
+    profile.id = 'p1';
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    registerCloudProfiles({
+      handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => unknown),
+      profiles: () => [profile], gameDir: () => path.join(dir, 'game'), running: () => false,
+      persist: async () => {}, startTask: () => ({ progress: () => {}, finish: () => {} }) as never,
+      session: () => ({ server: `http://127.0.0.1:${port}`, token: 't' }), signedIn: () => true,
+      pack: async () => ({ gameVersion: '1.21.4' }),
+      snapshot: async () => { await handlers.get('cloud:setAuto')!('p1', false); return { id: 's' }; }, restore: async () => {},
+      defaults: () => ({}), add: () => {}, linksFile, tempDir: path.join(dir, 'tmp'),
+    });
+    try {
+      await handlers.get('cloud:download')!('p1');
+      const after = (await new CloudLinks(linksFile).get('p1'))!;
+      assert.deepEqual([after.revision, after.auto], [2, false]);
+    } finally {
+      server.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('a profile taken from the account that fails to install leaves no half folder behind', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-cloudnew-'));
     const zip = new AdmZip();

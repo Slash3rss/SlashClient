@@ -106,6 +106,11 @@ async function installRuntime(home: string, manifestUrl: string, onProgress?: Pr
  */
 export function javaWorks(java: string): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile(java, ['-version'], { timeout: 20_000 }, (err) => resolve(!err));
+    try {
+      execFile(java, ['-version'], { timeout: 20_000 }, (err) => resolve(!err));
+    } catch {
+      // Windows throws at once for a damaged .exe instead of telling the callback
+      resolve(false);
+    }
   });
 }

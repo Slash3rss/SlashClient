@@ -8,7 +8,7 @@ import { resolveVersionId } from './launch';
 import { paths } from './paths';
 import { profileGameDir, type Profile } from './store';
 import { getManifest, type VersionJson } from './versions';
-import { vendorDirName } from './javaVendors';
+import { playedVendor, vendorDirName } from './javaVendors';
 import { effectiveJavaVendor } from '../shared/javaVendors';
 import { t } from '../shared/i18n';
 
@@ -29,6 +29,8 @@ export interface MaintenanceDeps {
   openPath: (dir: string) => Promise<unknown>;
   /** The default Java vendor from Settings. */
   defaultJavaVendor?: () => string | undefined;
+  /** Whether Mojang has no Java for this computer (Linux on ARM). */
+  noMojangJava?: boolean;
 }
 
 /** The Java runtime (and its version) a game version wants, from its JSON on disk or Mojang's manifest (nothing is written). */
@@ -94,7 +96,7 @@ export function registerMaintenance(deps: MaintenanceDeps): void {
       const gameVersion = await resolveVersionId(p.versionId).catch(() => undefined);
       const java = gameVersion ? await javaOf(gameVersion).catch(() => undefined) : undefined;
       // another vendor's Java the profile plays on stays too (Mojang's as well: it is the fallback)
-      const vendor = effectiveJavaVendor(p.javaVendor, deps.defaultJavaVendor?.());
+      const vendor = playedVendor(effectiveJavaVendor(p.javaVendor, deps.defaultJavaVendor?.()), deps.noMojangJava);
       const javaDir = java && vendor !== 'mojang' && !p.javaPath ? vendorDirName(vendor, java.major) : undefined;
       return { id: p.id, name: p.name, gameDir: profileGameDir(p), gameVersion: gameVersion || undefined, javaComponent: java?.component, javaDir, running: deps.running(p.id) };
     }));

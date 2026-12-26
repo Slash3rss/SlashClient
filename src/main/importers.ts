@@ -57,12 +57,12 @@ async function countMods(gameDir: string, skipFiles: string[] = []): Promise<num
 /** Dawn's and Feather's client mods, which only run in their own launcher. */
 export const isClientMod = (file: string) => /^(dawn|feather)[-_]?client.*\.jar$/i.test(file);
 
-/** key=value files (instance.cfg, prismlauncher.cfg). */
+/** key=value files (instance.cfg, prismlauncher.cfg); Prism puts values with commas and the like in quotes. */
 export function parseCfg(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
     const m = /^([^=#[]+)=(.*)$/.exec(line);
-    if (m) out[m[1].trim()] = m[2].trim();
+    if (m) out[m[1].trim()] = m[2].trim().replace(/^"(.*)"$/, '$1').replace(/\\(["\\])/g, '$1');
   }
   return out;
 }
@@ -175,16 +175,28 @@ async function modrinthApp(root: string): Promise<ForeignInstance[]> {
 
 // ---------- official Minecraft Launcher ----------
 
-/** "fabric-loader-0.16.9-1.21.4", "1.20.1-forge-47.3.0", "neoforge-21.1.77", "1.21.4" → game version and loader. */
+/**
+ * "fabric-loader-0.16.9-1.21.4", "1.20.1-forge-47.3.0", "neoforge-21.1.77", "1.21.4" → game version and loader.
+ * Old Forge wrote "1.12.2-forge1.12.2-14.23.5.2847" and "1.7.10-Forge10.13.4.1614-1.7.10".
+ */
 export function fromLauncherVersion(id: string, inheritsFrom?: string) {
-  let m = /^(fabric|quilt)-loader-([^-]+)-(.+)$/.exec(id);
-  if (m) return { versionId: m[3], loader: m[1] as Profile['loader'], loaderVersion: m[2] };
-  m = /^(.+?)-forge-(.+)$/.exec(id);
-  if (m) return { versionId: m[1], loader: 'forge' as const, loaderVersion: m[2] };
+  // a loader's test version has a dash of its own ("0.29.0-beta.3"): the game version is known best from inheritsFrom
+  let m = inheritsFrom && id.endsWith(`-${inheritsFrom}`) ? /^(fabric|quilt)-loader-(.+)$/.exec(id.slice(0, -inheritsFrom.length - 1)) : null;
+  if (m) return { versionId: inheritsFrom!, loader: m[1] as Profile['loader'], loaderVersion: m[2] };
+  m = /^(fabric|quilt)-loader-([^-]+(?:-(?:alpha|beta|pre|rc)[\w.]*)?)-(.+)$/.exec(id);
+  if (m) return { versionId: inheritsFrom ?? m[3], loader: m[1] as Profile['loader'], loaderVersion: m[2] };
+  m = /^(.+?)-forge-?(\d.*)$/i.exec(id);
+  if (m) return { versionId: m[1], loader: 'forge' as const, loaderVersion: m[2].startsWith(`${m[1]}-`) ? m[2].slice(m[1].length + 1) : m[2] };
   m = /^neoforge-(.+)$/.exec(id);
   if (m) return { versionId: inheritsFrom ?? '', loader: 'neoforge' as const, loaderVersion: m[1] };
   return { versionId: inheritsFrom ?? id, loader: 'vanilla' as const, loaderVersion: '' };
 }
+
+/** One folder written two ways ("C:\Users\A\.minecraft\" and "c:/users/a/.minecraft" on Windows). */
+const sameDir = (a: string, b: string) => {
+  const key = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  return key(a) === key(b);
+};
 
 async function official(root: string): Promise<ForeignInstance[]> {
   const text = await readText(path.join(root, 'launcher_profiles.json'));
@@ -204,7 +216,7 @@ async function official(root: string): Promise<ForeignInstance[]> {
     if (!info.versionId) continue;
     const gameDir = p.gameDir || root;
     const name = p.name || (p.type === 'latest-release' ? 'Minecraft' : p.type === 'latest-snapshot' ? 'Minecraft Snapshot' : p.lastVersionId);
-    out.push({ source: 'official', name, ...info, gameDir, sharedDir: !p.gameDir, mods: await countMods(gameDir) });
+    out.push({ source: 'official', name, ...info, gameDir, sharedDir: sameDir(gameDir, root), mods: await countMods(gameDir) });
   }
   return out;
 }

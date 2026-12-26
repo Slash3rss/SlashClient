@@ -278,7 +278,8 @@ export async function findJavaIn(root: string, exe = javaName(), depth = 3): Pro
 
 /**
  * Makes sure the vendor's newest build of Java `major` is installed and returns its java. Without
- * an answer from the vendor, the copy already on disk is used; a vendor without such a build throws NoJavaBuild.
+ * an answer from the vendor, or when the newer build cannot be installed, the copy already on disk
+ * is used; a vendor without such a build throws NoJavaBuild.
  */
 export async function ensureVendorJava(vendor: Exclude<JavaVendor, 'mojang'>, major: number, onProgress?: ProgressFn, deps: VendorDeps = realDeps): Promise<{ java: string; release: string }> {
   const want = vendorMajor(major);
@@ -302,23 +303,31 @@ export async function ensureVendorJava(vendor: Exclude<JavaVendor, 'mojang'>, ma
     const id = randomBytes(4).toString('hex');
     const archive = path.join(dir, `download-${id}.${build.archive}`);
     const staging = path.join(dir, `unpack-${id}`);
-    const folder = build.release.replace(/[^\w.+-]/g, '_');
+    // a folder already there may be the copy in use (a release built anew under the same name): it stays until the new one works
+    const release = build.release.replace(/[^\w.+-]/g, '_');
+    const folder = existsSync(path.join(dir, release)) ? `${release}-${id}` : release;
     const target = path.join(dir, folder);
     try {
       await downloadChecked(build, archive, onProgress);
       await unpack(archive, staging, build.archive);
       const found = await findJavaIn(staging);
       if (!found) throw new Error(t('W pobranym archiwum nie ma Javy.'));
-      await fs.rm(target, { recursive: true, force: true });
       await fs.rename(staging, target);
       const java = path.join(target, path.relative(staging, found));
-      if (!(await javaWorks(java))) throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', build.release, dir));
+      if (!(await javaWorks(java))) {
+        await fs.rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+        throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', build.release, dir));
+      }
       await fs.writeFile(path.join(dir, MARKER), JSON.stringify({ release: build.release, sha256: build.sha256, java: path.relative(dir, java) } satisfies Installed, null, 2));
       // older releases of the same Java go (one still used by a running game stays until next time)
       for (const e of await fs.readdir(dir, { withFileTypes: true })) {
         if (e.isDirectory() && e.name !== folder) await fs.rm(path.join(dir, e.name), { recursive: true, force: true }).catch(() => {});
       }
       return { java, release: build.release };
+    } catch (err) {
+      // the update failed: the copy on disk still plays, the next launch tries again
+      if (installedJava && (await javaWorks(installedJava))) return { java: installedJava, release: installed.release };
+      throw err;
     } finally {
       await fs.rm(archive, { force: true }).catch(() => {});
       await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
@@ -345,13 +354,16 @@ export interface ResolveDeps {
 /** Linux on ARM: Mojang gives no Java for it, so the game plays on Eclipse Temurin's. */
 export const NO_MOJANG_JAVA = process.platform === 'linux' && process.arch === 'arm64';
 
+/** The vendor a profile really plays on, also what the disk cleanup must keep. */
+export const playedVendor = (vendor: JavaVendor, noMojangJava = NO_MOJANG_JAVA): JavaVendor => (vendor === 'mojang' && noMojangJava ? 'temurin' : vendor);
+
 /**
  * The Java for a launch: the chosen vendor's, or Mojang's when that is the choice, the vendor has no
  * build for this version and computer, or the download fails (`onNotice` tells the player why).
  */
 export async function resolveJava(vendor: JavaVendor, version: VersionJson, onProgress: ProgressFn | undefined, onNotice: (message: string) => void,
   deps: ResolveDeps = { vendorJava: ensureVendorJava, mojangJava: ensureJava }): Promise<JavaChoice> {
-  if (vendor === 'mojang' && (deps.noMojangJava ?? NO_MOJANG_JAVA)) vendor = 'temurin';
+  vendor = playedVendor(vendor, deps.noMojangJava);
   if (vendor !== 'mojang') {
     try {
       const { java, release } = await deps.vendorJava(vendor, javaMajorOf(version), onProgress);

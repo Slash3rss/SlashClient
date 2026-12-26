@@ -22,11 +22,14 @@ interface Rule {
   explain: (m: RegExpMatchArray, text: string) => Omit<CrashAnalysis, 'crashReport'>;
 }
 
+/** What a mod can require that is no mod: the game, Java and the loaders themselves cannot be installed as missing mods. */
+const NOT_MODS = new Set(['minecraft', 'java', 'fabricloader', 'fabric-loader', 'quilt_loader', 'forge', 'neoforge']);
+
 /** Mod names Fabric/Quilt list as missing dependencies, e.g. "requires any version of fabric-api". */
 export function missingDependencies(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/requires (?:any version|version [^\n]*?) of (?:mod )?'?([\w\- ]+?)'?(?: \(([\w\-]+)\))?(?:,|\n| which is missing)/g)) out.add(m[2] ?? m[1].trim());
-  return [...out].slice(0, 8);
+  return [...out].filter((id) => !NOT_MODS.has(id.toLowerCase())).slice(0, 8);
 }
 
 const RULES: Rule[] = [

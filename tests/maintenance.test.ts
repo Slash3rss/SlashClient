@@ -5,6 +5,9 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { formatOf, highlight, validateConfig } from '../src/shared/configFormats';
 import { CHANGED_ON_DISK, listConfigFiles, readConfigFile, resolveConfigPath, restoreDefaultConfig, writeConfigFile } from '../src/main/configFiles';
+import { registerMaintenance } from '../src/main/maintenance';
+import { paths } from '../src/main/paths';
+import { newProfile } from '../src/main/store';
 import { removeItems, scanDisk, type CleanupProfile, type DiskLayout } from '../src/main/diskUsage';
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-test-'));
@@ -261,6 +264,22 @@ describe('disk cleanup', () => {
     assert.ok(!ids.includes('version:1.16.5'));
     assert.ok(!ids.includes('runtime:jre-legacy'));
     assert.deepEqual(report.items.find((i) => i.id === 'libraries')!.paths, [path.join(layout.libraries, 'com')]);
+  });
+
+  it('keeps Temurin where Mojang has no Java and the game plays on it (Linux on ARM)', async () => {
+    await put(path.join(paths.runtimes, 'temurin-21', 'jdk', 'java'));
+    await put(paths.versionJson('1.21.4'), JSON.stringify({ id: '1.21.4', libraries: [], javaVersion: { component: 'java-runtime-delta', majorVersion: 21 } }));
+    const offered = async (noMojangJava: boolean) => {
+      const handlers = new Map<string, (...args: any[]) => any>();
+      registerMaintenance({
+        handle: (channel, fn) => void handlers.set(channel, fn as (...args: any[]) => any), noMojangJava,
+        profiles: () => [newProfile({ versionId: '1.21.4', loader: 'vanilla' })], running: () => false, anyRunning: () => false,
+        trash: async () => {}, openPath: async () => {},
+      });
+      return ((await handlers.get('disk:scan')!(30)).items as { id: string; group: string }[]).filter((i) => i.group === 'runtimes').map((i) => i.id);
+    };
+    assert.deepEqual(await offered(true), []);
+    assert.deepEqual(await offered(false), ['runtime:temurin-21']);
   });
 
   it('removes to the trash, never outside the allowed folders', async () => {

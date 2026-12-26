@@ -1,13 +1,17 @@
+import AdmZip from 'adm-zip';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  adoptiumUrl, downloadChecked, findBuild, findJavaIn, GRAAL_RELEASES_URL, hostPlatform, javaMajorOf, NoJavaBuild, parseAdoptium, parseSha256File, parseZuluPackage,
+  adoptiumUrl, downloadChecked, ensureVendorJava, findBuild, findJavaIn, GRAAL_RELEASES_URL, hostPlatform, javaMajorOf, NoJavaBuild, parseAdoptium, parseSha256File, parseZuluPackage,
   pickGraal, pickZulu, resolveJava, vendorDirName, vendorMajor, zuluListUrl, zuluPackageUrl, type VendorDeps,
 } from '../src/main/javaVendors';
+import { paths } from '../src/main/paths';
 import { compareRuns, type CompareRun } from '../src/main/javaCompare';
 import { scanDisk, type DiskLayout } from '../src/main/diskUsage';
 import type { VersionJson } from '../src/main/versions';
@@ -228,6 +232,49 @@ describe('falling back to Mojang\'s Java', () => {
     });
     assert.equal(c.vendor, 'temurin');
     assert.equal(c.java, '/java/temurin');
+  });
+});
+
+describe('a newer vendor Java that cannot be installed', () => {
+  // a program that answers "-version" without an error, in place of the Java on disk
+  const fakeJava = async (file: string) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    if (process.platform === 'win32') await fs.copyFile(path.join(process.env.SystemRoot!, 'System32', 'attrib.exe'), file);
+    else await fs.writeFile(file, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  };
+  const exe = process.platform === 'win32' ? 'javaw.exe' : 'java';
+
+  it('the copy on disk still plays: the download fails, or the new one does not run', async (t) => {
+    const dir = path.join(paths.runtimes, 'temurin-21');
+    // the vendor built the same release anew: the new one would go into the folder of the old one
+    const old = path.join(dir, 'jdk-21', 'bin', exe);
+    await fakeJava(old);
+    await fs.writeFile(path.join(dir, 'installed.json'), JSON.stringify({ release: 'jdk-21', sha256: SHA('a'), java: path.relative(dir, old) }));
+    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-java-'));
+    await fs.mkdir(path.join(work, 'jre', 'bin'), { recursive: true });
+    await fs.writeFile(path.join(work, 'jre', 'bin', exe), 'broken');
+    const ext = process.platform === 'win32' ? 'zip' : 'tar.gz';
+    const archive = path.join(work, `new.${ext}`);
+    if (ext === 'zip') {
+      const zip = new AdmZip();
+      zip.addLocalFolder(path.join(work, 'jre'), 'jre');
+      zip.writeZip(archive);
+    } else execFileSync('tar', ['-czf', archive, '-C', work, 'jre']);
+    const bytes = await fs.readFile(archive);
+    const deps: VendorDeps = {
+      getText: async () => '',
+      getJson: async () => [{ release_name: 'jdk-21', binary: { package: { link: `https://github.com/x/new.${ext}`, checksum: createHash('sha256').update(bytes).digest('hex'), size: bytes.length } } }] as never,
+    };
+    for (const answer of [() => new Response('gone', { status: 404 }), () => new Response(bytes)]) {
+      t.mock.method(globalThis, 'fetch', async () => answer());
+      assert.deepEqual(await ensureVendorJava('temurin', 21, undefined, deps), { java: old, release: 'jdk-21' });
+      // nothing of the failed one is left
+      assert.deepEqual((await fs.readdir(dir)).sort(), ['installed.json', 'jdk-21']);
+    }
+    // without a copy on disk the failure is told
+    await fs.rm(dir, { recursive: true, force: true });
+    await assert.rejects(ensureVendorJava('temurin', 21, undefined, deps));
+    await fs.rm(work, { recursive: true, force: true });
   });
 });
 

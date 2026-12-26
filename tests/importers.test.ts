@@ -27,6 +27,27 @@ describe('importing other launchers', () => {
     assert.deepEqual(fromLauncherVersion('neoforge-21.1.77', '1.21.1'), { versionId: '1.21.1', loader: 'neoforge', loaderVersion: '21.1.77' });
     assert.deepEqual(fromLauncherVersion('latest-release'), { versionId: 'latest-release', loader: 'vanilla', loaderVersion: '' });
   });
+  it('reads test versions of a loader and old Forge ids', () => {
+    const quilt = { versionId: '1.21.4', loader: 'quilt', loaderVersion: '0.29.0-beta.3' };
+    assert.deepEqual(fromLauncherVersion('quilt-loader-0.29.0-beta.3-1.21.4', '1.21.4'), quilt);
+    assert.deepEqual(fromLauncherVersion('quilt-loader-0.29.0-beta.3-1.21.4'), quilt);
+    assert.equal(fromLauncherVersion('quilt-loader-0.30.0-nightly-1.21.4', '1.21.4').loaderVersion, '0.30.0-nightly');
+    assert.deepEqual(fromLauncherVersion('fabric-loader-0.16.9-1.21.4-pre1'), { versionId: '1.21.4-pre1', loader: 'fabric', loaderVersion: '0.16.9' });
+    // the version as Forge's own list has it (after the game version)
+    assert.deepEqual(fromLauncherVersion('1.12.2-forge1.12.2-14.23.5.2847', '1.12.2'), { versionId: '1.12.2', loader: 'forge', loaderVersion: '14.23.5.2847' });
+    assert.deepEqual(fromLauncherVersion('1.7.10-Forge10.13.4.1614-1.7.10', '1.7.10'), { versionId: '1.7.10', loader: 'forge', loaderVersion: '10.13.4.1614-1.7.10' });
+  });
+  it('unwraps the quoted values Prism writes', () => {
+    assert.equal(parseCfg('name="Sodium, \\"Iris\\" i C:\\\\gry"').name, 'Sodium, "Iris" i C:\\gry');
+  });
+  it('a profile whose folder is .minecraft itself shares it too', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'official-'));
+    const same = process.platform === 'win32' ? dir.toUpperCase() : dir;
+    await fs.writeFile(path.join(dir, 'launcher_profiles.json'), JSON.stringify({ profiles: {
+      a: { name: 'Same', lastVersionId: '1.21.4', gameDir: same + path.sep }, b: { name: 'Own', lastVersionId: '1.21.4', gameDir: path.join(dir, 'own') }, c: { name: 'Default', lastVersionId: '1.21.4' } } }));
+    assert.deepEqual((await instanceFromFolder(dir)).map((i) => [i.name, i.sharedDir]), [['Same', true], ['Own', false], ['Default', true]]);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
   it('shows the official launcher\'s profiles when one version file is damaged', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'official-'));
     const bad = 'fabric-loader-0.16.9-1.21.4';
