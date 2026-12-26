@@ -361,7 +361,9 @@ async function onEvent(e) {
       if (!f) return;
       f.presence = e.presence;
       if (currentChat()?.kind === 'dm' && currentChat().id === e.id) setSubtitle(statusLine(f.presence));
-      return rerender();
+      // only the friends' list shows it: any other screen would lose what is open on it for nothing
+      if ($('.tab.active')?.dataset.tab === 'friends') rerender();
+      return;
     }
     case 'read': {
       // read on another device of ours (the launcher, the game): no longer unread here

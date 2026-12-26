@@ -314,6 +314,31 @@ describe('the phone app: its key', () => {
     e2e.groupsChanged();
   });
 
+  it('keys that never come hold up only their own message, and not for good', async () => {
+    const real = g.fetch;
+    const timeout = AbortSignal.timeout;
+    const eve = await crypto_.newDeviceKey(false);
+    const text = await crypto_.encrypt('hej', eve, [{ device: phoneKey.device, pub: phoneKey.publicKey }], crypto_.groupAad('g1', 'nowy'));
+    const view = root();
+    pages['/v1/groups/g1/messages'] = [];
+    await chat.openChat(view, 'group', 'g1', undefined, info());
+    e2e.groupsChanged();
+    AbortSignal.timeout = () => timeout.call(AbortSignal, 100);
+    g.fetch = (at: string, init: { method: string; signal?: AbortSignal }) => (at.endsWith('/g1/keys')
+      ? new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal!.reason))) : real(at, init));
+    const slept = (ms: number) => new Promise((r) => setTimeout(r, ms, 'stuck'));
+    try {
+      const own = chat.onEvent({ type: 'group-message', message: { id: 2, group: 'g1', from: 'nowy', at: 2, text } });
+      const other = chat.onEvent({ type: 'message', message: { id: 50, from: 'ala', to: 'me', at: 3, text: 'hej' } });
+      assert.equal(await Promise.race([other, slept(50)]), false, 'counted as unread at once');
+      assert.equal(await Promise.race([own, slept(3000)]), true);
+      assert.match(view.textContent, /hej/);
+    } finally {
+      g.fetch = real;
+      AbortSignal.timeout = timeout;
+    }
+  });
+
   it('a storage that fails for a moment does not cost the kept key', async () => {
     now.readFails = 1;
     await e2e.startKeys('me');

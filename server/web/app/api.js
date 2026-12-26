@@ -59,10 +59,17 @@ async function request(method, path, init) {
 
 export async function api(method, path, body) {
   const res = await request(method, path, {
+    // a phone that lost its connection may never hear back, and a question can simply be asked again; something sent
+    // may have got there, so it waits as long as it takes
+    ...(method === 'GET' ? { signal: AbortSignal.timeout(15_000) } : {}),
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return res.json().catch(() => ({}));
+  return res.json().catch(() => {
+    // an answer cut off halfway is no answer
+    if (method === 'GET') throw new ApiError('offline', 0);
+    return {};
+  });
 }
 
 /** Bytes from the server (an encrypted chat picture). */

@@ -190,12 +190,17 @@ async function post(text, c) {
 }
 
 let events = Promise.resolve();
+/** Whether a message event belongs to the conversation `c`. */
+const isOf = (c, { type, message: m }) => !!c && (
+  c.kind === 'dm' ? /^message(-|$)/.test(type) && (m.from === c.id || m.to === c.id)
+    : c.kind === 'group' ? type.startsWith('group-message') && m.group === c.id
+      : type.startsWith('community-message') && m.channel === c.channel);
 /**
- * A live event for the open conversation; true when it was its. Messages go one after another: one may wait
- * for its sender's keys, and an answer or its own deletion must not get ahead of it.
+ * A live event for the open conversation; true when it was its. Its messages go one after another: one may wait
+ * for its sender's keys, and an answer or its own deletion must not get ahead of it. Those of other chats wait for nothing.
  */
 export function onEvent(e) {
-  if (!e.message) return take(e);
+  if (!e.message || !isOf(chat, e)) return take(e);
   const done = events.then(() => take(e));
   events = done.catch(() => {});
   return done;

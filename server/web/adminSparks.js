@@ -33,6 +33,9 @@ export function walletSection(userId) {
   return box;
 }
 
+/** Asked before an item leaves the shop: whoever wears it from then on keeps it, also once it has a price again. */
+export const offSale = (name) => ({ title: `Zdjąć „${name}” ze sprzedaży?`, text: 'Przedmiot stanie się dostępny za darmo (chyba że jest ekskluzywny). Kupione zostają u kupujących.', ok: 'Zdejmij' });
+
 /** The shop's items with their prices (changeable) and how many bought each; loads itself. */
 export function shopSection() {
   const box = el('div', { class: 'glass card shop-admin' }, el('h3', { textContent: 'Sklep za Iskry' }));
@@ -44,8 +47,14 @@ export function shopSection() {
       el('div', { class: 'shop-admin-grid' }, ...res.items.map((i) => {
         const price = el('input', { type: 'number', min: 1, step: 1, value: i.price, title: i.defaultPrice ? `Domyślnie ${i.defaultPrice}` : 'Wystawiony w panelu' });
         const save = async () => {
+          // letters read as an empty field, which must not count as "back to the default"
+          if (price.validity.badInput) return toast('To nie jest liczba.', true);
           const empty = price.value.trim() === '';
           if (!empty && Number(price.value) === i.price) return;
+          if (empty && i.defaultPrice === null && !await confirmModal(offSale(i.name))) {
+            price.value = i.price;
+            return;
+          }
           if (await guard(() => api('POST', `/v1/admin/shop/${i.id}`, empty ? { reset: true } : { price: Number(price.value) }))) { toast('Cena zapisana.'); load(); }
         };
         price.addEventListener('change', save);

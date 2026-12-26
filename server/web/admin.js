@@ -402,9 +402,13 @@ async function openUser(id) {
         icon(u.banned ? 'fa-solid fa-unlock' : 'fa-solid fa-ban'), u.banned ? 'Odblokuj' : 'Zablokuj'),
       el('a', { class: 'btn', href: `/u/${encodeURIComponent(u.handle)}`, target: '_blank', rel: 'noopener' }, icon('fa-solid fa-id-card'), 'Profil publiczny'),
       profileHideButton(u, again),
-      el('button', { onclick: async () => { if (await guard(() => api('POST', `/v1/admin/users/${id}/logout`))) { toast('Wylogowano ze wszystkich urządzeń.'); again(); } } },
+      el('button', { onclick: async () => { if (await confirmModal({ title: `Wylogować @${u.handle} ze wszystkich urządzeń?`, ok: 'Wyloguj' }) && await guard(() => api('POST', `/v1/admin/users/${id}/logout`))) { toast('Wylogowano ze wszystkich urządzeń.'); again(); } } },
         icon('fa-solid fa-right-from-bracket'), 'Wyloguj wszędzie'),
-      el('button', { disabled: self || u.configAdmin, title: u.configAdmin ? 'Admin z konfiguracji serwera (ADMIN_HANDLES)' : '', onclick: () => update({ role: u.role === 'admin' ? '' : 'admin' }, u.role === 'admin' ? 'Odebrano uprawnienia admina.' : 'Nadano uprawnienia admina.') },
+      el('button', { disabled: self || u.configAdmin, title: u.configAdmin ? 'Admin z konfiguracji serwera (ADMIN_HANDLES)' : '', onclick: async () => {
+        const admin = u.role === 'admin';
+        if (await confirmModal(admin ? { title: `Odebrać @${u.handle} uprawnienia admina?`, ok: 'Odbierz', danger: true }
+          : { title: `Nadać @${u.handle} uprawnienia admina?`, text: 'Dostęp do całego panelu: konta graczy, płatności, ustawienia i klucze.', ok: 'Nadaj', danger: true })) update({ role: admin ? '' : 'admin' }, admin ? 'Odebrano uprawnienia admina.' : 'Nadano uprawnienia admina.');
+      } },
         icon('fa-solid fa-shield-halved'), u.role === 'admin' || u.configAdmin ? 'Odbierz admina' : 'Nadaj admina'),
       // with a copy kept for a while, restorable in "Usunięte konta" (adminAccount.js)
       el('button', { class: 'danger', disabled: self || u.configAdmin, onclick: () => M.account.deleteAccount(u, () => { if (drawerOf === id) closeDrawer(); loadUsers(); }) },
@@ -456,7 +460,7 @@ function priceEditor(c, o, done) {
   input.addEventListener('change', () => {
     const v = input.value.trim();
     if (v === '') {
-      return o.price === null ? undefined : send({ price: null }, { title: `Zdjąć „${c.name}” ze sprzedaży?`, text: 'Przedmiot stanie się dostępny za darmo (chyba że jest ekskluzywny). Kupione zostają u kupujących.', ok: 'Zdejmij' });
+      return o.price === null ? undefined : send({ price: null }, M.sparks.offSale(c.name));
     }
     const n = Number(v);
     if (n === o.price) return;
@@ -464,7 +468,7 @@ function priceEditor(c, o, done) {
   });
   return el('label', { class: 'opt', title: 'Cena w sklepie za Iskry' }, el('span', {}, el('span', { class: 'spark-sign', textContent: '✦' }), ' Sklep'),
     el('span', { class: 'row' }, input,
-      o.price !== o.defaultPrice ? el('button', { type: 'button', class: 'icon-btn', title: `Przywróć domyślną (${o.defaultPrice ?? 'poza sklepem'})`, onclick: () => send({ reset: true }) }, icon('fa-solid fa-rotate-left')) : ''));
+      o.price !== o.defaultPrice ? el('button', { type: 'button', class: 'icon-btn', title: `Przywróć domyślną (${o.defaultPrice ?? 'poza sklepem'})`, onclick: () => send({ reset: true }, o.defaultPrice === null ? M.sparks.offSale(c.name) : null) }, icon('fa-solid fa-rotate-left')) : ''));
 }
 
 const cosmeticsLoad = () => Promise.all([guard(() => api('GET', '/v1/admin/cosmetics')), api('GET', '/v1/admin/cosmetics/obtain').catch(() => undefined)]);
