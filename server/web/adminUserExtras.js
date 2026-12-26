@@ -68,7 +68,13 @@ function section(userId, key, title, cls, draw) {
       body.replaceChildren(empty('Nie udało się pokazać tej części.'));
     }
   };
-  const load = async () => show(await call('GET', `/v1/admin/users/${userId}/extras/${key}`));
+  const load = async () => {
+    const res = await call('GET', `/v1/admin/users/${userId}/extras/${key}`);
+    if (res) return show(res);
+    // asked again the next time it is opened
+    delete box.dataset.loaded;
+    if (!count.textContent) body.replaceChildren(empty('Nie udało się wczytać. Zwiń i rozwiń, żeby spróbować ponownie.'));
+  };
   box.addEventListener('toggle', () => { if (box.open && !box.dataset.loaded) { box.dataset.loaded = '1'; load(); } });
   box.reload = load;
   return { box, show, load };

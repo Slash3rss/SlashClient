@@ -1,18 +1,22 @@
 // The admin panel's invites (referrals.ts on the server): the program's settings, who invited most,
 // the latest codes typed in with how far each friend got, and rejecting an invite that was cheated
 // (a second account of one's own…). The server checks everything again; this only asks.
-import { $, api, confirmModal, el, fmtDate, guard, icon, promptModal, redraw, toast } from './common.js';
+import { $, api, changedFrom, confirmModal, el, fmtDate, guard, icon, promptModal, redraw, toast } from './common.js';
 import { sparks } from './sparks.js';
 
 let data;
 const filter = { q: '', status: '' };
 const STATUS = { pending: ['czeka', 'chip'], counted: ['policzone', 'chip green'], rejected: ['odrzucone', 'chip red'] };
 
+let asked = 0;
+/** The list for the filter as it is now; an answer that comes after a newer question is left out (undefined). */
 async function load() {
+  const turn = ++asked;
   const qs = new URLSearchParams();
   if (filter.q) qs.set('q', filter.q);
   if (filter.status) qs.set('status', filter.status);
   const res = await guard(() => api('GET', `/v1/admin/referrals${qs.size ? `?${qs}` : ''}`));
+  if (turn !== asked) return undefined;
   if (res) data = res;
   return res;
 }
@@ -35,16 +39,21 @@ function settingsCard(main) {
   const invitee = num(s.inviteeSparks, 0, 10000);
   const cap = num(s.monthlyCap, 1, 1000);
   const field = (label, input, hint) => el('label', { class: 'field' }, el('span', { textContent: label }), input, hint ? el('small', { class: 'muted', textContent: hint }) : '');
+  const read = () => ({
+    'referrals.enabled': enabled.checked, 'referrals.redeemDays': Number(days.value), 'referrals.hoursGoal': Number(hours.value), 'referrals.daysGoal': Number(playDays.value),
+    'referrals.inviterSparks': Number(inviter.value), 'referrals.inviteeSparks': Number(invitee.value), 'referrals.monthlyCap': Number(cap.value),
+  });
+  const first = read();
   const save = async (e) => {
     e.preventDefault();
+    // only what was changed here: another admin may have changed the rest meanwhile
+    const values = changedFrom(first, read());
+    if (!Object.keys(values).length) return toast('Bez zmian.');
     if (s.enabled && !enabled.checked && !await confirmModal({
       title: 'Wyłączyć zaproszenia?', warning: 'Launcher schowa zaproszenia, kodów nie da się wpisać, a oczekujące zaproszenia nie będą się liczyć, dopóki ich nie włączysz.',
       ok: 'Wyłącz', danger: true, icon: 'fa-solid fa-user-plus',
     })) return;
-    const res = await guard(() => api('POST', '/v1/admin/settings', { values: {
-      'referrals.enabled': enabled.checked, 'referrals.redeemDays': Number(days.value), 'referrals.hoursGoal': Number(hours.value), 'referrals.daysGoal': Number(playDays.value),
-      'referrals.inviterSparks': Number(inviter.value), 'referrals.inviteeSparks': Number(invitee.value), 'referrals.monthlyCap': Number(cap.value),
-    } }));
+    const res = await guard(() => api('POST', '/v1/admin/settings', { values }));
     if (!res) return;
     toast(res.changed?.length ? 'Zapisano.' : 'Bez zmian.');
     referralsPage(main, 'settings');

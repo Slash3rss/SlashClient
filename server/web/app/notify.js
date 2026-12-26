@@ -89,7 +89,11 @@ export async function active() {
   return permission() === 'granted' && !!(await current());
 }
 
-export async function setPref(kind, on) {
+/** The choice being saved: the next one waits for it, so it does not send the kinds as they were before. */
+let saving = Promise.resolve();
+export const setPref = (kind, on) => (saving = saving.catch(() => {}).then(() => applyPref(kind, on)));
+
+async function applyPref(kind, on) {
   const sub = await current();
   // the server first: a choice it did not get must not look made
   if (sub && permission() === 'granted') await save(sub, read().vapid, { ...prefs(), [kind]: on });

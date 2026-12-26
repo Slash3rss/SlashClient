@@ -26,6 +26,10 @@ async function main() {
     error = err?.code ?? 'offline';
     return undefined;
   });
+  // no connection or the server starting again: the link may be fine
+  if (!res?.community && !['feature_disabled', 'rate_limited', 'invite_expired', 'invite_not_found', 'not_found'].includes(error)) {
+    return message(L('Nie udało się wczytać zaproszenia', 'Could not load the invite'), L('Sprawdź połączenie i odśwież stronę za chwilę.', 'Check your connection and reload the page in a moment.'));
+  }
   if (!res?.community) {
     document.title = L('Zaproszenie nieważne – SlashClient', 'Invalid invite – SlashClient');
     if (error === 'feature_disabled') return message(L('Społeczności są chwilowo wyłączone', 'Communities are switched off for now'), L('Spróbuj później.', 'Try again later.'));

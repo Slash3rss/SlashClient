@@ -648,6 +648,7 @@ function capeReady(id, n) {
 const waiting = new WeakMap();
 let nearby;
 export function whenNear(node, fn) {
+  if (typeof IntersectionObserver !== 'function') return void fn();
   waiting.set(node, [...(waiting.get(node) ?? []), fn]);
   nearby ??= new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) if (isIntersecting) {
@@ -807,28 +808,9 @@ export function cosmeticEl(id, slot = 'cape', small = false) {
   }
   // the game's own pictures (the launcher's icons) replace the Font Awesome one once loaded
   const box = el('div', { class: `cape icon-item${small ? ' sm' : ''}`, title: id }, icon(`fa-solid ${ITEM_ICONS[id] ?? 'fa-star'}`));
-  whenSeen(box, () => gameIconInto(box, id));
+  // these need the 3D preview's code (a large file): not for a list scrolled past or a tab not opened
+  whenNear(box, () => gameIconInto(box, id));
   return box;
-}
-
-/**
- * Runs `fn` once `box` comes near the screen: the game's icons need the 3D preview's code (a large file),
- * fetched only when such an icon is to be seen, not for a list scrolled past or a tab not opened.
- */
-let seenWatch;
-const onSeen = new WeakMap();
-function whenSeen(box, fn) {
-  if (typeof IntersectionObserver !== 'function') return void fn();
-  seenWatch ??= new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      seenWatch.unobserve(e.target);
-      onSeen.get(e.target)?.();
-      onSeen.delete(e.target);
-    }
-  }, { rootMargin: '300px' });
-  onSeen.set(box, fn);
-  seenWatch.observe(box);
 }
 
 export function avatarEl(user, big = false) {

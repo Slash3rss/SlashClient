@@ -11,15 +11,22 @@ const day = (ms) => new Date(ms).toLocaleDateString(LOCALE, { day: 'numeric', mo
 
 async function main() {
   const box = $('#community');
-  let off = false;
+  let off = false, missing = false;
   const res = await api('GET', `/v1/public/communities/${encodeURIComponent(slug)}`).catch((err) => {
     // communities switched off in the admin panel for a while
     off = err?.code === 'feature_disabled';
+    missing = err?.code === 'not_found';
     return undefined;
   });
   if (off) {
     box.replaceChildren(el('div', { class: 'glass card' }, el('h1', { textContent: L('Społeczności są chwilowo wyłączone', 'Communities are switched off for now') }),
       el('p', { class: 'muted', textContent: L('Spróbuj później.', 'Try again later.') })));
+    return;
+  }
+  // no connection, the server starting again, too many tries: the link may be fine
+  if (!res?.community && !missing) {
+    box.replaceChildren(el('div', { class: 'glass card' }, el('h1', { textContent: L('Nie udało się wczytać społeczności', 'Could not load the community') }),
+      el('p', { class: 'muted', textContent: L('Sprawdź połączenie i odśwież stronę za chwilę.', 'Check your connection and reload the page in a moment.') })));
     return;
   }
   if (!res?.community) {

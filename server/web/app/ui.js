@@ -58,6 +58,11 @@ const ERRORS = {
   bad_group_name: 'Nazwa grupy: do 32 znaków.',
   already_member: 'Już jest w środku.',
   not_allowed: 'Nie masz do tego uprawnień.',
+  cancelled: 'Logowanie anulowane.',
+  login_expired: 'Logowanie wygasło, spróbuj ponownie.',
+  provider_disabled: 'Ten sposób logowania jest wyłączony.',
+  provider_failed: 'Logowanie się nie udało, spróbuj ponownie.',
+  provider_denied: 'Logowanie przerwane.',
 };
 export const errorText = (err) => t(ERRORS[err?.code] ?? 'Coś poszło nie tak.');
 

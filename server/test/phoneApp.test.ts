@@ -88,6 +88,36 @@ describe('the phone app', () => {
     assert.equal(await push({ url: '/zgloszenia/7' }, '/app/#/chat/ala'), true);
   });
 
+  it('keeps both notification switches turned one right after the other', async () => {
+    const kept = new Map([['slashclient.app.push', '{"vapid":"k"}']]);
+    const before = new Map(['localStorage', 'window', 'PushManager', 'Notification', 'document', 'navigator', 'fetch'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+    const sub = { toJSON: () => ({ endpoint: 'e', keys: {} }) };
+    let server: Record<string, boolean> = {};
+    const set = (k: string, value: unknown) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+    set('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+    set('window', globalThis);
+    set('PushManager', class {});
+    set('Notification', { permission: 'granted' });
+    set('document', { documentElement: {} });
+    set('navigator', { userAgent: 'x', language: 'pl', languages: ['pl'], serviceWorker: { ready: Promise.resolve({ pushManager: { getSubscription: async () => sub } }) } });
+    set('fetch', async (_url: string, init: { body: string }) => {
+      const { prefs } = JSON.parse(init.body);
+      await new Promise((r) => setTimeout(r, 30));
+      server = prefs;
+      return { ok: true, json: async () => ({}) };
+    });
+    try {
+      const { setPref, prefs } = await import(new URL('notify.js', appDir).href);
+      const dm = setPref('dm', false);
+      await new Promise((r) => setTimeout(r, 10));
+      await Promise.all([dm, setPref('group', false)]);
+      assert.deepEqual([server.dm, server.group, server.clan], [false, false, true]);
+      assert.deepEqual([prefs().dm, prefs().group], [false, false]);
+    } finally {
+      for (const [k, d] of before) if (d) Object.defineProperty(globalThis, k, d); else delete (globalThis as Record<string, unknown>)[k];
+    }
+  });
+
   describe('served by the server', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-app-'));
     let base = '';

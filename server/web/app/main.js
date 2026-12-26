@@ -208,11 +208,12 @@ async function login(fn) {
 /** A provider's page in a new window (on a phone: a browser tab over the app); the server is asked until it is done. */
 async function signInWith(provider) {
   const popup = window.open('about:blank', '_blank');
-  const { state, url, code } = await api('POST', `/v1/auth/${provider}/start`);
-  if (popup) popup.location.href = url;
-  else window.open(url, '_blank', 'noopener');
-  const box = code ? loginCode(code, url) : undefined;
+  let box;
   try {
+    const { state, url, code } = await api('POST', `/v1/auth/${provider}/start`);
+    if (popup) popup.location.href = url;
+    else window.open(url, '_blank', 'noopener');
+    if (code) box = loginCode(code, url);
     const started = Date.now();
     while (Date.now() - started < 10 * 60_000) {
       await new Promise((r) => setTimeout(r, 1500));
@@ -220,11 +221,12 @@ async function signInWith(provider) {
       const res = await api('GET', `/v1/auth/poll?state=${encodeURIComponent(state)}`);
       if (res.pending) continue;
       token.set(res.token);
-      popup?.close();
       return;
     }
     throw new ApiError('login_expired', 400);
   } finally {
+    // also when it failed: the tab would lie over the app and its message
+    popup?.close();
     box?.remove();
   }
 }
@@ -754,9 +756,16 @@ async function renderNotifications(box) {
 }
 
 async function renderAchievements(box) {
-  const res = S.achievements ?? await api('GET', '/v1/achievements').catch(() => undefined);
+  // the ones from before at once, then today's (the player may have played on the computer meanwhile)
+  if (S.achievements) drawAchievements(box, S.achievements);
+  const res = await api('GET', '/v1/achievements').catch(() => undefined);
+  if (!box.isConnected || (!res && S.achievements)) return;
   if (!res) return box.replaceChildren(el('h2', { textContent: t('Osiągnięcia') }), el('p', { class: 'muted small', textContent: t('Nie udało się wczytać osiągnięć.') }));
   S.achievements = res;
+  drawAchievements(box, res);
+}
+
+function drawAchievements(box, res) {
   const en = lang() === 'en';
   const done = res.achievements.filter((a) => a.unlockedAt);
   const next = res.achievements.filter((a) => !a.unlockedAt && !a.hidden).sort((a, b) => (b.progress ?? 0) - (a.progress ?? 0));

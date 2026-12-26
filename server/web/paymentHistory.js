@@ -49,6 +49,13 @@ export function paymentHistory(names, changed = () => {}) {
   let offset = 0;
   let open = '';
 
+  /** Another page; the buttons wait for it, so a double click does not skip one. */
+  function turn(e, to) {
+    for (const b of e.currentTarget.parentElement.querySelectorAll('button')) b.disabled = true;
+    offset = to;
+    load();
+  }
+
   async function load() {
     const res = await api('GET', `/v1/me/support/payments?limit=${PAGE}&offset=${offset}`).catch(() => undefined);
     if (!res) return box.replaceChildren(el('p', { class: 'muted small', textContent: L('Nie udało się wczytać historii płatności.', 'Could not load the payment history.') }));
@@ -57,9 +64,9 @@ export function paymentHistory(names, changed = () => {}) {
       el('h4', {}, icon('fa-solid fa-receipt'), L(' Historia płatności', ' Payment history')),
       ...res.payments.map(row),
       res.total > PAGE ? el('div', { class: 'row pay-pager' },
-        offset ? el('button', { onclick: () => { offset = Math.max(0, offset - PAGE); load(); } }, icon('fa-solid fa-chevron-left'), L('Nowsze', 'Newer')) : '',
+        offset ? el('button', { onclick: (e) => turn(e, Math.max(0, offset - PAGE)) }, icon('fa-solid fa-chevron-left'), L('Nowsze', 'Newer')) : '',
         el('span', { class: 'grow muted small', textContent: `${offset + 1}–${offset + res.payments.length} ${L('z', 'of')} ${res.total}` }),
-        offset + PAGE < res.total ? el('button', { onclick: () => { offset += PAGE; load(); } }, L('Starsze', 'Older'), icon('fa-solid fa-chevron-right')) : '') : '');
+        offset + PAGE < res.total ? el('button', { onclick: (e) => turn(e, offset + PAGE) }, L('Starsze', 'Older'), icon('fa-solid fa-chevron-right')) : '') : '');
   }
 
   function row(p) {
