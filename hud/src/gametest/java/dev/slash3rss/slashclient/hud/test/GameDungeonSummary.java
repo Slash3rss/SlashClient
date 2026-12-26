@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
  * The summary of a dungeon trip: the boss bar "Dungeon poz. 2" up, items picked up from the ground (one a
  * server's own, paper with a model, and the mystic ore, put first), cobblestone given by a command and cobblestone thrown away and picked up
  * again (neither is loot), and kills: a normal mob, an elite and a mini boss; the boss bar gone, the card with the summary, and the list of trips kept.
+ * A trip ended by leaving the world keeps the server's model on its items too.
  */
 public class GameDungeonSummary implements FabricClientGameTest {
 	@Override
@@ -198,6 +199,18 @@ public class GameDungeonSummary implements FabricClientGameTest {
 			//#endif
 			server.runCommand("bossbar remove dungeon");
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.DungeonXp.clearForTest());
+			context.waitTicks(25);
+
+			// the next trip, and the world left in the middle of it
+			server.runCommand("bossbar add dungeon \"Dungeon poz. 2\"");
+			server.runCommand("bossbar set dungeon players @a");
+			context.waitTicks(40);
+			server.runCommand("execute at @p run summon item ~ ~ ~ {Item:{id:\"minecraft:paper\",count:2,components:{\"minecraft:custom_model_data\":{floats:[5f]}}}}");
+			context.waitTicks(40);
+			if (!context.computeOnClient(mc -> DungeonRun.running())) throw new AssertionError("No second trip");
 		}
+		context.waitTicks(5);
+		String left = context.computeOnClient(mc -> DungeonRun.running() + " " + DungeonRun.lastForTest() + " " + DungeonRun.history().get(0).gains().get(0).stack());
+		if (!left.startsWith("false ") || !left.contains("got paper* 2") || !left.contains("custom_model_data")) throw new AssertionError("The trip ended by leaving the world: " + left);
 	}
 }

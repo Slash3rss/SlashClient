@@ -6,9 +6,14 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.DispenserMenu;
+import net.minecraft.world.inventory.HopperMenu;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -138,7 +143,7 @@ public final class MouseTweaks {
 	/** The wheel over an inventory screen; true when it moved something (the game should not scroll then). */
 	public static boolean scroll(AbstractContainerScreen<?> screen, double amount) {
 		Minecraft mc = Minecraft.getInstance();
-		if (!on() || amount == 0 || mc.player == null || mc.gameMode == null || creative(screen)) return false;
+		if (!on() || amount == 0 || mc.player == null || mc.gameMode == null || creative(screen) || serverMenu(mc, screen)) return false;
 		AbstractContainerMenu menu = screen.getMenu();
 		Slot slot = ((ContainerScreenAccessor) screen).slashclient$hoveredSlot();
 		if (slot == null || !menu.getCarried().isEmpty() || !slot.hasItem()) return false;
@@ -160,6 +165,19 @@ public final class MouseTweaks {
 			moveOne(mc, menu, from, slot);
 		}
 		return true;
+	}
+
+	/**
+	 * A server's menu in a chest's window (a shop, warps): its slots are buttons, and the wheel's three clicks would
+	 * press one twice. Its title is the server's own text, while the game's containers have names it translates; a chest
+	 * renamed by a player looks the same as a menu, so on a server the wheel leaves it alone too.
+	 */
+	private static boolean serverMenu(Minecraft mc, AbstractContainerScreen<?> screen) {
+		AbstractContainerMenu menu = screen.getMenu();
+		if (mc.isLocalServer() || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu || menu instanceof HopperMenu || menu instanceof DispenserMenu)) return false;
+		// "entity.": a chest in a boat or a minecart
+		return !(screen.getTitle().getContents() instanceof TranslatableContents t
+			&& (t.getKey().startsWith("container.") || t.getKey().startsWith("block.") || t.getKey().startsWith("entity.")));
 	}
 
 	/** Takes the stack, puts one down on `to` (a right-click), and puts the rest back. */

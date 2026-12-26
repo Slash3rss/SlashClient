@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
@@ -63,6 +64,8 @@ public final class SessionRenew {
 	private static volatile boolean busy;
 	/** Joining a server again after renewing first: that one call goes through. */
 	private static boolean retrying;
+	/** The number of the last join asked for: one before it, still waiting for its token, does not go on any more. */
+	private static int joins;
 	private static long lastRefused;
 	/** The "disconnected" screen that gets the line about the renewed session, and the line. */
 	private static Screen noticeScreen;
@@ -205,17 +208,26 @@ public final class SessionRenew {
 
 	/**
 	 * Right before joining a server (ConnectScreenMixin): with a token about to end, the join waits for a
-	 * fresh one (a second or two), then goes on with `join`. True when it waits (the call is cancelled).
+	 * fresh one (a second or two, up to half a minute when the launcher is slow), then goes on with `join`, unless
+	 * the player went elsewhere in the meantime. True when it waits (the call is cancelled).
 	 */
 	public static boolean beforeConnect(Minecraft mc, Runnable join) {
-		if (retrying || !enabled()) return false;
+		if (retrying) return false;
+		int asking = ++joins;
+		if (!enabled()) return false;
 		JsonObject fresh = pending;
 		if (fresh != null && AccountSwitch.available(mc)) {
 			pending = null;
 			take(mc, fresh);
 		}
 		if (!due(mc, System.currentTimeMillis())) return false;
+		// 1.20.1 started right into a server has no screen yet, and without one (nor a world) it crashes at its next tick
+		if (Compat.screen(mc) == null && mc.level == null) mc.setScreenAndShow(new TitleScreen());
+		Screen from = Compat.screen(mc);
+		var world = mc.level;
 		fetch(mc, false, "connect", result -> {
+			// on another screen, in a world or joined elsewhere by now: the player is not pulled out of there
+			if (asking != joins || Compat.screen(mc) != from || mc.level != world) return;
 			retrying = true;
 			try {
 				join.run();

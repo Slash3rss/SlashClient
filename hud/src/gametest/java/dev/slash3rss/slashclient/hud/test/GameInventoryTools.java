@@ -16,7 +16,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
  * The inventory tools in a survival world: a shulker box's contents in its tooltip, the search
  * box framing what matches, Shift held and the mouse swept over slots moving each of them, a locked hotbar slot (its lock drawn, Q, the number keys and the
  * offhand key stopped on it, while an unlocked slot still drops), the inventory module on the
- * HUD and in the editor, F2's screenshot with its caption drawn in, and the wheel over slots.
+ * HUD and in the editor, F2's screenshot with its caption drawn in, and the wheel over slots (on a server not over its own menus).
  */
 public class GameInventoryTools implements FabricClientGameTest {
 	private static final String SHULKER = "minecraft:red_shulker_box[container=["
@@ -373,6 +373,57 @@ public class GameInventoryTools implements FabricClientGameTest {
 			context.runOnClient(mc -> InvToolsTestHooks.reset());
 			wheel(context, server);
 			context.runOnClient(mc -> InvToolsTestHooks.reset());
+		}
+		wheelOnServer(context);
+	}
+
+	/** On a server: its menu, a chest's window with its own title, gets no clicks from the wheel, while a chest and a chest boat work as in singleplayer. */
+	private static void wheelOnServer(ClientGameTestContext context) {
+		java.util.Properties properties = new java.util.Properties();
+		try (var free = new java.net.ServerSocket(0)) {
+			properties.setProperty("server-port", String.valueOf(free.getLocalPort()));
+		} catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
+		String items = "Items:[{Slot:0b,id:\"minecraft:stone\",count:10},{Slot:1b,id:\"minecraft:dirt\",count:5}]";
+		try (var server = context.worldBuilder().createServer(properties); var connection = server.connect()) {
+			context.waitTicks(20);
+			server.runCommand("gamemode spectator @a");
+			server.runCommand("tp @a 0 100 0 0 30");
+			context.waitTicks(40);
+			server.runCommand("fill -3 99 -3 3 99 5 stone");
+			server.runCommand("setblock 0 100 2 minecraft:chest[facing=north]{CustomName:'\"Sklep\"'," + items + "}");
+			server.runCommand("setblock 2 100 2 minecraft:chest[facing=north]{" + items + "}");
+			server.runCommand("gamemode survival @a");
+			server.runCommand("clear @a");
+			server.runCommand("item replace entity @a hotbar.1 with minecraft:dirt 32");
+			context.waitTicks(20);
+			open(context, 0);
+			for (int way : new int[] { -1, 1 }) {
+				roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(1)), way);
+				expect(context, "stone x10,dirt x5,-,", 1, "dirt x32", "the wheel over a server's menu");
+				// nor from the player's own side: a click there would land on a button
+				roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(1)), way);
+				expect(context, "stone x10,dirt x5,-,", 1, "dirt x32", "the wheel over the player's items under a server's menu");
+			}
+			context.runOnClient(mc -> MapSortTestHooks.closeWindow());
+			context.waitTicks(5);
+			open(context, 2);
+			roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(1)), -1);
+			expect(context, "stone x10,dirt x4,", 1, "dirt x33", "the wheel over a chest on a server");
+			context.runOnClient(mc -> MapSortTestHooks.closeWindow());
+			context.waitTicks(5);
+			//#if MC >= 1.21.2
+			server.runCommand("summon minecraft:oak_chest_boat 0 100 -1 {Tags:[\"wheel\"]," + items + "}");
+			server.runCommand("ride @p mount @e[tag=wheel,limit=1]");
+			context.waitTicks(10);
+			context.getInput().pressKey(o -> o.keyInventory);
+			context.waitTicks(20);
+			roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(1)), -1);
+			expect(context, "stone x10,dirt x4,", 1, "dirt x34", "the wheel over a chest boat on a server");
+			context.runOnClient(mc -> MapSortTestHooks.closeWindow());
+			context.waitTicks(5);
+			//#endif
 		}
 	}
 

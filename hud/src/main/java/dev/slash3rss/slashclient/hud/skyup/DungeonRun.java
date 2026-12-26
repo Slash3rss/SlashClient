@@ -85,6 +85,8 @@ public final class DungeonRun {
 	private static final Set<Long> cleared = new HashSet<>();
 	private static final Map<String, Integer> gained = new LinkedHashMap<>();
 	private static final Map<String, ItemStack> looks = new HashMap<>();
+	/** Each kind got, as `encode` saves it: made when it is got, as that needs the world, which is gone when the trip ends by leaving the server. */
+	private static final Map<String, String> saved = new HashMap<>();
 	/** What the player threw away in the dungeon, by kind: picked up again, it is not loot. */
 	private static final Map<String, Integer> thrown = new HashMap<>();
 
@@ -119,6 +121,7 @@ public final class DungeonRun {
 		cleared.clear();
 		gained.clear();
 		looks.clear();
+		saved.clear();
 		thrown.clear();
 		lootScreen = null;
 	}
@@ -148,7 +151,7 @@ public final class DungeonRun {
 		for (var e : gained.entrySet()) {
 			ItemStack s = looks.get(e.getKey());
 			if (s == null || e.getValue() <= 0) continue;
-			gains.add(new Gain(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), Ui.look(s), s.getHoverName().getString(), e.getValue(), encode(s)));
+			gains.add(new Gain(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), Ui.look(s), s.getHoverName().getString(), e.getValue(), saved.get(e.getKey())));
 		}
 		// the mystic ore, the dungeon's most wanted drop, first; the rest the most first
 		gains.sort((a, b) -> mystic(a) != mystic(b) ? (mystic(a) ? -1 : 1) : Integer.compare(b.count(), a.count()));
@@ -307,6 +310,7 @@ public final class DungeonRun {
 		String k = kind(like);
 		gained.merge(k, n, Integer::sum);
 		looks.putIfAbsent(k, one(like));
+		saved.computeIfAbsent(k, kind -> encode(looks.get(kind)));
 	}
 
 	private static ItemStack one(ItemStack s) {

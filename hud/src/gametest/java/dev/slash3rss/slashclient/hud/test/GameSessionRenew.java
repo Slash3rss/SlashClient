@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -16,11 +17,12 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * The game's session renewed without a restart, with a made-up launcher and made-up tokens (no
  * Microsoft, no real account): in the menu the token is swapped at once, in a world it waits for
- * the menu, a join renews a token about to end first, and a server refusing the session gets it
+ * the menu, a join renews a token about to end first (and does not go on when the player went elsewhere meanwhile), and a server refusing the session gets it
  * renewed at once with a line on the "disconnected" screen.
  */
 public class GameSessionRenew implements FabricClientGameTest {
@@ -29,6 +31,8 @@ public class GameSessionRenew implements FabricClientGameTest {
 	/** What the made-up launcher hands out next, and whether the last ask was forced. */
 	private static volatile String next;
 	private static volatile boolean forced;
+	/** A slow launcher: it answers once this is let go. */
+	private static volatile CountDownLatch slow = new CountDownLatch(0);
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -41,6 +45,11 @@ public class GameSessionRenew implements FabricClientGameTest {
 			SessionRenew.asked.clear();
 			SessionRenew.fakeLauncher = force -> {
 				forced = force;
+				try {
+					slow.await();
+				} catch (InterruptedException e) {
+					throw new RuntimeException(e);
+				}
 				JsonObject o = new JsonObject();
 				o.addProperty("type", "msa");
 				o.addProperty("name", name);
@@ -113,6 +122,29 @@ public class GameSessionRenew implements FabricClientGameTest {
 			if (!"127.0.0.1:1".equals(target)) throw new AssertionError("Reconnect after a refused join goes to " + target);
 			if (reconnects(context) != 1) throw new AssertionError("No Reconnect after a refused join: " + reconnects(context));
 
+			// another screen opened while the launcher has not answered yet: the player stays there
+			joinWaiting(context);
+			context.setScreen(() -> new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen(new TitleScreen()));
+			Screen opened = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
+			answered(context);
+			Screen shows = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
+			if (shows != opened) throw new AssertionError("A late join took the player off the screen opened meanwhile: " + shows);
+			// another server clicked meanwhile (joined at once), and the same screen open again after it: the first join does not come back
+			Screen menu = joinWaiting(context);
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.social.Social.join("127.0.0.1:2"));
+			context.waitFor(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc) instanceof DisconnectedScreen, 400);
+			context.setScreen(() -> menu);
+			answered(context);
+			Screen now = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
+			if (now != menu) throw new AssertionError("The first of two joins went on after the second: " + now);
+			// a world opened meanwhile: the player stays in it (last, as a join out of it would hang the test's server)
+			joinWaiting(context);
+			try (TestSingleplayerContext world = context.worldBuilder().create()) {
+				answered(context);
+				String where = context.computeOnClient(mc -> (mc.level != null) + " " + dev.slash3rss.slashclient.hud.Compat.screen(mc));
+				if (!where.equals("true null")) throw new AssertionError("A late join pulled the player out of a world: " + where);
+			}
+
 			// a server refusing the session: renewed at once (forced), and the screen says to connect again
 			String t4 = token(24, "four");
 			next = t4;
@@ -164,11 +196,33 @@ public class GameSessionRenew implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.reconnectTo(null));
 		} finally {
 			context.runOnClient(mc -> {
+				slow.countDown();
 				SessionRenew.fakeLauncher = null;
 				SessionRenew.offlineServicesForTest = false;
 			});
 			context.setScreen(TitleScreen::new);
 		}
+	}
+
+	/** A join with a token about to end and a launcher that does not answer yet: the game stays in its menu (returned) until `answered`. */
+	private static Screen joinWaiting(ClientGameTestContext context) {
+		context.setScreen(TitleScreen::new);
+		slow = new CountDownLatch(1);
+		SessionRenew.asked.clear();
+		Screen menu = context.computeOnClient(mc -> {
+			SessionRenew.expiresForTest(System.currentTimeMillis() + 30 * 60_000L);
+			dev.slash3rss.slashclient.hud.social.Social.join("127.0.0.1:1");
+			return dev.slash3rss.slashclient.hud.Compat.screen(mc);
+		});
+		context.waitTicks(10);
+		Screen now = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc));
+		if (now != menu || !SessionRenew.asked.equals(List.of("connect"))) throw new AssertionError("The join does not wait for the launcher: " + now + " " + SessionRenew.asked);
+		return menu;
+	}
+
+	private static void answered(ClientGameTestContext context) {
+		slow.countDown();
+		context.waitTicks(40);
 	}
 
 	/** Buttons on the screen that reconnect (ours or another mod's). */
