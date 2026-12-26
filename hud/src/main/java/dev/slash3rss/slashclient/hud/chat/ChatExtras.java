@@ -125,9 +125,6 @@ public final class ChatExtras {
 	/** A message picked to copy: its text, each character's style, and when it came (the chat's GUI ticks, or the time for a window's line). */
 	private record Picked(String text, List<Style> styles, int addedTime, Long at) {}
 
-	/** "<nick> text", "[rank] nick » text", "nick: text" (a nick of the game's own letters only, as "Note: …" is no sender). */
-	private static final Pattern SENDER = Pattern.compile("^(?:<[^<>]{1,40}> |(?:\\[[^\\]]{1,24}] ?)*\\S{1,32} (?:»|>>|→) |(?:\\[[^\\]]{1,24}] ?)*[A-Za-z0-9_]{2,16}: )");
-
 	/** The whole message under the mouse in the open chat as plain text, or null. */
 	public static String messageAt(double mouseX, double mouseY) {
 		Picked p = pick(mouseX, mouseY);
@@ -140,9 +137,9 @@ public final class ChatExtras {
 		if (p == null || p.text().isEmpty()) return null;
 		HudConfig c = cfg();
 		if (c != null && c.chatCopyNoSender) {
-			Matcher m = SENDER.matcher(p.text());
+			int start = ChatCoords.afterSender(p.text());
 			// only when something is left after the sender
-			if (m.find() && m.end() < p.text().length()) p = cut(p, m.end(), p.text().length());
+			if (start > 0 && start < p.text().length()) p = cut(p, start, p.text().length());
 		}
 		String format = c == null ? "plain" : c.chatCopyFormat;
 		String text = switch (format) {

@@ -74,7 +74,7 @@ public final class SkyTasks {
 		long islandLevel = -1;
 		public Map<String, Long> jobs = new LinkedHashMap<>();
 		/** The highest dungeon level seen on the dungeon's boss bar ("Dungeon poz. 7"; -1: none yet). */
-		long dungeonLevel = -1;
+		public long dungeonLevel = -1;
 		/** The day (in Poland, as SkyUp counts them) the daily bonus was last seen taken, or null. */
 		public String bonusDay;
 		/** The tracked tasks in the order the player put them on the HUD (their keys; a task not in it comes after, as seen). */
@@ -578,7 +578,9 @@ public final class SkyTasks {
 	}
 
 	/** SkyUp in the chat once a task is handed in: "Wyzwania » Ukończono zadanie Składzik!" (at the line's start: a player saying it is not). */
-	private static final java.util.regex.Pattern COMPLETED = java.util.regex.Pattern.compile("(?iu)^\\s*wyzwania\\s*(?:»|>>).*?ukończono\\s+zadanie\\s*:?\\s+(.+?)[\\s!.«»]*$");
+	private static final java.util.regex.Pattern COMPLETED = java.util.regex.Pattern.compile("(?iu)^\\s*wyzwania\\s*(?:»|>>).*?ukończono\\s+zadanie(?:\\s*+:)?\\s++(.+?)[\\s!.«»]*+$");
+	/** Longer than any such line: not looked through, as a very long one of spaces could stop the game for seconds. */
+	private static final int COMPLETED_MAX = 300;
 
 	/** A task's name compared by its letters and digits only (SkyUp's arrows, glyphs and colours aside). */
 	private static String nameKey(String s) {
@@ -587,10 +589,11 @@ public final class SkyTasks {
 
 	/** A chat line: a task handed in leaves the list (and the HUD) at once, before the GUI is open again. */
 	public static void onChat(Component message) {
-		if (SlashHud.config == null) return;
-		Matcher m = COMPLETED.matcher(SkyTaskParser.plain(message.getString()));
-		if (!m.find() || !onSkyUp(Minecraft.getInstance())) return;
-		completed(m.group(1));
+		if (SlashHud.config == null || !onSkyUp(Minecraft.getInstance())) return;
+		String line = SkyTaskParser.plain(message.getString());
+		if (line.length() > COMPLETED_MAX) return;
+		Matcher m = COMPLETED.matcher(line);
+		if (m.find()) completed(m.group(1));
 	}
 
 	/** The task another one needs ("Wymaga ukończenia wyzwania Zmory podziemi") is done: handed in, or shown done in its category. */

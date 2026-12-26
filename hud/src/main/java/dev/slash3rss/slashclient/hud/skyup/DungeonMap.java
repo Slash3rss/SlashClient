@@ -566,8 +566,8 @@ public final class DungeonMap implements HudModule {
 		return null;
 	}
 
-	/** Longer than any bar SkyUp shows: what reads the bars would take seconds on a server's very long name. */
-	private static final int BAR_MAX = 200;
+	/** Longer than any bar, mob's name or hologram SkyUp shows: what reads them would take seconds on a server's very long text. */
+	static final int TEXT_MAX = 200;
 
 	/** The boss bars' texts, colours left out; one too long to be SkyUp's is not among them. */
 	static java.util.List<String> bossBarTexts(Minecraft mc) {
@@ -576,7 +576,7 @@ public final class DungeonMap implements HudModule {
 		if (overlay == null) return out;
 		for (var event : ((dev.slash3rss.slashclient.hud.mixin.BossHealthOverlayAccessor) overlay).slashclient$events().values()) {
 			String text = uncoloured(event.getName().getString());
-			if (text.length() <= BAR_MAX) out.add(text);
+			if (text.length() <= TEXT_MAX) out.add(text);
 		}
 		return out;
 	}
@@ -592,9 +592,10 @@ public final class DungeonMap implements HudModule {
 				DungeonRun.level(dungeonLevel);
 				try {
 					DungeonRun.xp(Integer.parseInt(dungeonLevel), event.getProgress());
-					// how far the player got, for SkyUp's task "Dotrzyj do poziomu w dungeonach" (the tasks are on 26.3)
+					// how far the player got, for SkyUp's task "Dotrzyj do poziomu w dungeonach" (the tasks are on 26.3);
+					// the level is kept for good, so another server's bar of the same words must not raise it
 					//#if MC >= 26.3
-					SkyCounters.dungeonLevel(Long.parseLong(dungeonLevel));
+					if (SkyTasks.onSkyUp(mc)) SkyCounters.dungeonLevel(Long.parseLong(dungeonLevel));
 					//#endif
 				} catch (NumberFormatException e) {
 					// a level too long for a number: no XP

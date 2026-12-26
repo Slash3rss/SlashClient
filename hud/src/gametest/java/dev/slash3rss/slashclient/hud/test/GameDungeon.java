@@ -145,6 +145,8 @@ public class GameDungeon implements FabricClientGameTest {
 			// as on SkyUp: the health first in red, then the name in its class's colour; a spawner's hologram
 			server.runCommand(String.format("summon husk %d %d %d {NoAI:1b,PersistenceRequired:1b," + name("[{\"text\":\"20.0 ❤ | \",\"color\":\"red\"},{\"text\":\"Giermek \",\"color\":\"gold\"},{\"text\":\"poz. 1\",\"color\":\"gray\"}]") + "}", x0 + 12, y, z0 - 9));
 			server.runCommand(String.format("summon armor_stand %d %d %d {Invisible:1b,NoGravity:1b,CustomNameVisible:1b," + name("{\"text\":\"Spawner\",\"color\":\"gold\"}") + "}", x0 + 12, y + 2, z0 - 12));
+			// a name too long to be SkyUp's is no hologram (looking for the words in it could take seconds)
+			server.runCommand(String.format("summon armor_stand %d %d %d {Invisible:1b,NoGravity:1b," + name("\"Spawner" + " ".repeat(300) + "\"") + "}", x0 + 12, y + 2, z0 - 12));
 			context.waitTicks(30);
 			// a minion: its name in dark purple
 			server.runCommand(String.format("summon zombie %d %d %d {NoAI:1b,PersistenceRequired:1b," + name("{\"text\":\"Minion\",\"color\":\"dark_purple\"}") + "}", x0 + 6, y, z0 - 3));

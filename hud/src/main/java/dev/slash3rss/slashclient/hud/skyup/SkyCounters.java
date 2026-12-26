@@ -147,9 +147,10 @@ public final class SkyCounters {
 		if (any) SkyTasks.changed();
 	}
 
+	/** Something the player themselves did that the tasks may count; elsewhere than on SkyUp nothing is, so no names are read there. */
 	private static boolean mine(Player player) {
 		Minecraft mc = Minecraft.getInstance();
-		return player != null && player == mc.player && !player.isCreative() && !player.isSpectator();
+		return player != null && player == mc.player && !player.isCreative() && !player.isSpectator() && SkyTasks.onSkyUp(mc);
 	}
 
 	private static String name(ItemStack stack) {
@@ -672,12 +673,20 @@ public final class SkyCounters {
 	}
 
 	private static boolean hasStack(String name) {
-		return STACK.matcher(SkyTaskParser.plain(name)).find();
+		return stackIn(name) != null;
+	}
+
+	/** The stack's number found in a name, colours left out; null for none and in a name too long to be SkyUp's. */
+	private static java.util.regex.Matcher stackIn(String name) {
+		String plain = SkyTaskParser.plain(name);
+		if (plain.length() > DungeonMap.TEXT_MAX) return null;
+		java.util.regex.Matcher m = STACK.matcher(plain);
+		return m.find() ? m : null;
 	}
 
 	static int stackOf(String name) {
-		java.util.regex.Matcher m = STACK.matcher(SkyTaskParser.plain(name));
-		if (!m.find()) return 1;
+		java.util.regex.Matcher m = stackIn(name);
+		if (m == null) return 1;
 		String n = m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(3);
 		return Math.max(1, Integer.parseInt(n));
 	}

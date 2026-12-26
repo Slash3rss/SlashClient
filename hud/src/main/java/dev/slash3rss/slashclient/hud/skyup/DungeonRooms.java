@@ -576,11 +576,12 @@ public final class DungeonRooms {
 		grid(mc, cell, plan, x0, z0, x1, z1);
 	}
 
-	/** A hologram's text: an armour stand's name or a text display's text, without colour codes; null for neither. */
+	/** A hologram's text: an armour stand's name or a text display's text, without colour codes; null for neither, and for one too long to be SkyUp's. */
 	static String label(Entity e) {
 		String text = e instanceof net.minecraft.world.entity.Display.TextDisplay display && display.textRenderState() != null ? display.textRenderState().text().getString()
 			: e instanceof Mob || e instanceof net.minecraft.world.entity.player.Player || !e.hasCustomName() ? null : e.getCustomName().getString();
-		return text == null ? null : DungeonMap.uncoloured(text);
+		if (text != null) text = DungeonMap.uncoloured(text);
+		return text == null || text.length() > DungeonMap.TEXT_MAX ? null : text;
 	}
 
 	/** The "Spawner" line of a spawner's hologram (the first line of a text display, or a name of its own). */

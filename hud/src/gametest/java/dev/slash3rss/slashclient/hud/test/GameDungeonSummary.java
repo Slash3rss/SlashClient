@@ -179,6 +179,23 @@ public class GameDungeonSummary implements FabricClientGameTest {
 			// a level not measured: the formula, scaled as level 2 was (300/225): level 3 314 → 419
 			int three = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.DungeonMap.xpNeeded(3));
 			if (three != 419) throw new AssertionError("Level 3 scaled: " + three);
+			//#if MC >= 26.3
+			// how far the player got in SkyUp's dungeons is kept for its task: another server's bar of the same words does not raise it
+			boolean onSkyUp = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyTasks.testWorld);
+			long levelBefore = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyTasks.data().dungeonLevel);
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyTasks.testWorld = false);
+			server.runCommand("bossbar set dungeon name \"Dungeon poz. 99\"");
+			context.waitTicks(30);
+			long elsewhere = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyTasks.data().dungeonLevel);
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyTasks.testWorld = true);
+			context.waitTicks(30);
+			long onIt = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyTasks.data().dungeonLevel);
+			context.runOnClient(mc -> {
+				dev.slash3rss.slashclient.hud.skyup.SkyTasks.testWorld = onSkyUp;
+				dev.slash3rss.slashclient.hud.skyup.SkyTasks.data().dungeonLevel = levelBefore;
+			});
+			if (elsewhere != levelBefore || onIt != 99) throw new AssertionError("The dungeon's level kept: before " + levelBefore + ", off SkyUp " + elsewhere + ", on it " + onIt);
+			//#endif
 			server.runCommand("bossbar remove dungeon");
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.DungeonXp.clearForTest());
 		}

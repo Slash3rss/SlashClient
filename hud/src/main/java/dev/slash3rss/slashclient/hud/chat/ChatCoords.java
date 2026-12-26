@@ -52,7 +52,7 @@ public final class ChatCoords {
 	/** After a number: money or a share, not a place. */
 	private static final Pattern MONEY = Pattern.compile("(?i)^\\s*(?:(?:zł|zl|pln|eur|usd|coins?|monet[ay]?|kc|gr|sc|tys|mln)(?!\\p{L})|[$€£%])");
 	/** "<nick> text", "[rank] nick » text", "nick: text": who wrote it, for the waypoint's name. */
-	private static final Pattern SENDER = Pattern.compile("^(?:<([^<>]{1,40})> |(?:\\[[^\\]]{1,24}] ?)*(\\S{1,32}) (?:»|>>|→) |(?:\\[[^\\]]{1,24}] ?)*([A-Za-z0-9_]{2,16}): )");
+	private static final Pattern SENDER = Pattern.compile("^(?:<([^<>]{1,40})> |(?:\\[[^\\]]{1,24}] ?){0,20}(\\S{1,32}) (?:»|>>|→) |(?:\\[[^\\]]{1,24}] ?){0,20}([A-Za-z0-9_]{2,16}): )");
 
 	private static final int MAX_XZ = 30_000_000;
 
@@ -103,6 +103,12 @@ public final class ChatCoords {
 	private static boolean zeroLed(String n) {
 		String s = n.startsWith("-") ? n.substring(1) : n;
 		return s.length() > 1 && s.charAt(0) == '0' && s.charAt(1) != '.';
+	}
+
+	/** Where a chat line's message starts, after its sender; 0 for a line without one. */
+	public static int afterSender(String text) {
+		Matcher m = SENDER.matcher(text);
+		return m.find() ? m.end() : 0;
 	}
 
 	/** The sender of a chat line, or null. */

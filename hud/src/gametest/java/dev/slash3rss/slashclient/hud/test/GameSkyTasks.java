@@ -171,8 +171,9 @@ public class GameSkyTasks implements FabricClientGameTest {
 			world.getServer().runCommand("execute at @p align xyz run fill ~4 ~ ~4 ~5 ~ ~4 air");
 			// a stacked mob: its number in the name (SkyUp's "Sztuk: 5"); each one off it is a kill, and so is the last one dying
 			String stacks = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyCounters.stacksForTest("Sztuk: 10", "§6Sztuk: §e3", "x11 Krowa", "Krowa x11",
-				"11x Krowa", "Krowa [x4]", "§ex7 §fŚwinia", "Krowa", "Zombie poz. 5", "§c60 ❤ §8| §eZombie §8| §7(x5)"));
-			check(stacks.equals("10 3 11 11 11 4 7 1 1 5"), "stacked mobs' numbers", stacks);
+				"11x Krowa", "Krowa [x4]", "§ex7 §fŚwinia", "Krowa", "Zombie poz. 5", "§c60 ❤ §8| §eZombie §8| §7(x5)", "Sztuk: 10" + " ".repeat(300) + "x"));
+			// the last one: a name too long to be SkyUp's is not looked through
+			check(stacks.equals("10 3 11 11 11 4 7 1 1 5 1"), "stacked mobs' numbers", stacks);
 			world.getServer().runCommand("execute at @p run summon cow ~2 ~ ~2 {NoAI:1b,CustomName:\"Sztuk: 5\"}");
 			context.waitTicks(10);
 			long killsBefore = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyCounters.killedForTest);
@@ -212,6 +213,15 @@ public class GameSkyTasks implements FabricClientGameTest {
 			// on another server neither shows
 			String elsewhere = context.computeOnClient(mc -> TestHooks.skyElsewhere(true));
 			check(elsewhere.equals("tasks false fish false"), "off SkyUp", elsewhere);
+			// nor is anything made there read: another server's very long item name must not stop the game
+			long read = context.computeOnClient(mc -> {
+				var odd = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD);
+				odd.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("a" + " ".repeat(40_000) + "b"));
+				long started = System.nanoTime();
+				dev.slash3rss.slashclient.hud.skyup.SkyCounters.crafted(mc.player, odd, 1);
+				return (System.nanoTime() - started) / 1_000_000;
+			});
+			check(read < 200, "an item with a very long name made off SkyUp", read + " ms");
 			elsewhere = context.computeOnClient(mc -> TestHooks.skyElsewhere(false));
 			check(elsewhere.equals("tasks true fish true"), "back on SkyUp", elsewhere);
 			// the jobs' levels from their window and a job's boss bar; a needed task done turns its line green
@@ -281,6 +291,13 @@ public class GameSkyTasks implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.skyChat("Ukończono zadanie Huta!"));
 			context.waitTicks(3);
 			check(context.computeOnClient(mc -> TestHooks.skyTasks()).contains("|Huta:"), "not SkyUp's line", "");
+			// made to be slow to look through (many spaces, two lines): it must not stop the game
+			long slow = context.computeOnClient(mc -> {
+				long started = System.nanoTime();
+				dev.slash3rss.slashclient.hud.skyup.SkyTasks.onChat(net.minecraft.network.chat.Component.literal("Wyzwania » Ukończono zadanie" + " ".repeat(260) + "a\nx"));
+				return (System.nanoTime() - started) / 1_000_000;
+			});
+			check(slow < 200, "a line of spaces looked through", slow + " ms");
 			check(context.computeOnClient(mc -> TestHooks.skyCompletedIsNoTask()), "a handed-in task in the GUI is no task", "");
 			// the dungeon's level: the highest seen on its boss bar
 			String dungeon = context.computeOnClient(mc -> TestHooks.skyDungeonLevel());

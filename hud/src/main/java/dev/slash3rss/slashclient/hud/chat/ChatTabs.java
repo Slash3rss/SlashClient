@@ -275,7 +275,8 @@ public final class ChatTabs {
 		if (p != null && p.nick().equals(nick)) return p;
 		p = new NickPatterns(nick,
 			Pattern.compile("(?<![A-Za-z0-9_])" + Pattern.quote(nick) + "(?![A-Za-z0-9_])", Pattern.CASE_INSENSITIVE),
-			Pattern.compile("^(?:\\[[^\\]]{0,24}\\]\\s*)*<?" + Pattern.quote(nick) + ">?\\s*[:»>\\-]", Pattern.CASE_INSENSITIVE));
+			// "*+": a repeated group that may be given back takes stack for each repeat, and thousands of "[]" from a server closed the game
+			Pattern.compile("^(?:\\[[^\\]]{0,24}\\]\\s*+)*+<?" + Pattern.quote(nick) + ">?\\s*[:»>\\-]", Pattern.CASE_INSENSITIVE));
 		nickPatterns = p;
 		return p;
 	}

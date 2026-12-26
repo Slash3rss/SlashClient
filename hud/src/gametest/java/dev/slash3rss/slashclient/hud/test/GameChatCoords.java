@@ -59,6 +59,11 @@ public class GameChatCoords implements FabricClientGameTest {
 			long started = System.nanoTime();
 			finds("x" + gap + "1" + gap + "y" + gap + "1" + gap + "!", "");
 			check(System.nanoTime() - started < 200_000_000L, "A line of spaces looked through in " + (System.nanoTime() - started) / 1_000_000 + " ms");
+			// thousands of brackets in front, as a server can send: read through, where they once closed the game
+			check(TestHooks.mentionCheck("[]".repeat(50_000) + " hej Player0", "Player0"), "A nick after thousands of brackets is a mention");
+			check(ChatCoords.afterSender("[a]".repeat(50_000) + " hej") == 0, "Thousands of brackets are no sender");
+			for (String who : new String[] { "<Ala> ", "[VIP] [Gracz] Ala » ", "[VIP][Gracz]Ala: ", "[VIP] » " }) check(ChatCoords.afterSender(who + "hej") == who.length(), "The sender in " + who);
+			check(ChatCoords.afterSender("Uwaga na dole") == 0, "A line without a sender");
 			// not places
 			finds("o 12:30 albo 13:45", "");
 			finds("data 12.05.2024 i 12 05 2024", "");
