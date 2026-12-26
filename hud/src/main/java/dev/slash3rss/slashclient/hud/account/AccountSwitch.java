@@ -1,11 +1,13 @@
 package dev.slash3rss.slashclient.hud.account;
 
+import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.SlashHud;
 
 import com.mojang.authlib.minecraft.UserApiService;
 import dev.slash3rss.slashclient.hud.mixin.MinecraftAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
+import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.social.PlayerSocialManager;
 import net.minecraft.client.multiplayer.ProfileKeyPairManager;
 import net.minecraft.client.multiplayer.chat.report.ReportEnvironment;
@@ -29,8 +31,9 @@ public final class AccountSwitch {
 	/** The game's own login service, kept at start by AuthServiceMixin. */
 	public static Object authService;
 
+	/** In the menus only; not while joining a server either, it would get half of one account and half of the other. */
 	public static boolean available(Minecraft mc) {
-		return authService != null && mc.level == null && mc.getConnection() == null;
+		return authService != null && mc.level == null && mc.getConnection() == null && !(Compat.screen(mc) instanceof ConnectScreen);
 	}
 
 	private static UserApiService apiFor(String token) throws Exception {

@@ -1,5 +1,6 @@
 package dev.slash3rss.slashclient.hud.skyup;
 
+import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.chat.ChatTabs;
 import dev.slash3rss.slashclient.hud.config.HudConfig;
@@ -33,6 +34,8 @@ public final class SkyBoosts {
 	private static final Pattern PART = Pattern.compile("(\\d+)\\s*(godz|h|min|m|sek|s)\\p{L}*", Pattern.CASE_INSENSITIVE);
 	/** A bar that went with no more than this left ran out (its time is read once a second). */
 	private static final long ENDED_WITHIN = 5_000;
+	/** How long the bars may take to come back after a sector change. */
+	private static final long BACK_WITHIN = 2_000;
 
 	/** A boost or skill seen on a bar: when it ends as last read, and whether its warning was given. */
 	private static final class Timer {
@@ -51,6 +54,8 @@ public final class SkyBoosts {
 	private static final Map<String, Long> cooldowns = new HashMap<>();
 	/** When the cooldowns were last counted down (-1: off SkyUp since). */
 	private static long countedAt = -1;
+	/** When the player came to this sector. */
+	private static long backAt;
 
 	/** As if on SkyUp (the in-game test's world). */
 	public static boolean testWorld;
@@ -81,14 +86,21 @@ public final class SkyBoosts {
 
 	public static void tick(Minecraft mc) {
 		HudConfig c = SlashHud.config;
-		if (c == null || !c.skyAlerts || mc.level == null || mc.player == null || !onSkyUp(mc)) {
+		boolean between = mc.level == null || mc.player == null;
+		if (c == null || !c.skyAlerts || (between ? !Compat.connected() : !onSkyUp(mc))) {
 			boosts.clear();
 			skills.clear();
 			countedAt = -1;
 			return;
 		}
+		if (between) {
+			// on the way to another sector: what was on the bars is kept, the cooldowns stand still
+			countedAt = -1;
+			return;
+		}
 		if (mc.level.getGameTime() % 5 != 0) return;
 		long now = System.currentTimeMillis();
+		if (countedAt < 0) backAt = now;
 		long passed = countedAt < 0 ? 0 : now - countedAt;
 		countedAt = now;
 		for (String bar : DungeonMap.bossBarTexts(mc)) {
@@ -119,6 +131,7 @@ public final class SkyBoosts {
 				}
 				continue;
 			}
+			if (comingBack(t, now)) continue;
 			it.remove();
 			if (c.skyBoostEnd && t.endsAt - now <= ENDED_WITHIN + t.slack) alert(mc, c, "boostEnd", e.getKey(), "", boostLook(mc, e.getKey()));
 		}
@@ -136,6 +149,7 @@ public final class SkyBoosts {
 				}
 				continue;
 			}
+			if (comingBack(t, now)) continue;
 			it.remove();
 			if (t.endsAt - now > ENDED_WITHIN + t.slack) continue;
 			if (c.skySkillEnd) alert(mc, c, "skillEnd", e.getKey(), "", skillLook(mc, e.getKey()));
@@ -149,6 +163,11 @@ public final class SkyBoosts {
 			it.remove();
 			alert(mc, c, "skillReady", e.getKey(), "", skillLook(mc, e.getKey()));
 		}
+	}
+
+	/** Just after a sector change: a bar from the sector before, not shown again yet. */
+	private static boolean comingBack(Timer t, long now) {
+		return t.seenAt < backAt && now - backAt < BACK_WITHIN;
 	}
 
 	/** Each job's skill on SkyUp: its name on the bar → the job. */

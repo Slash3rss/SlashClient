@@ -48,6 +48,17 @@ public final class ChatWindows {
 		}
 	}
 
+	/** The game emptied its chat (a server left without "keep chat", F3 + D): the windows are empty too. */
+	public static void clear() {
+		lines.clear();
+		scrolled.clear();
+	}
+
+	/** The game put its chat back (a proxy moved the player to another of its servers): so do the windows emptied with it. */
+	public static void restored() {
+		for (HudConfig.ChatTab tab : SlashHud.config.chatTabs) if (tab.window != null && linesOf(tab.name) == 0) backfill(tab);
+	}
+
 	/**
 	 * The time stamps switched on or off: the windows' lines follow the chat's (`changed`, old to new);
 	 * a line the chat no longer has gets the time it came to the window.

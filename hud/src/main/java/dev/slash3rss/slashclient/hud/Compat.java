@@ -22,6 +22,21 @@ public final class Compat {
 		//#endif
 	}
 
+	private static net.minecraft.network.Connection link;
+
+	/** Every tick, before the HUD's parts: the connection the game plays on. */
+	static void followConnection(Minecraft mc) {
+		if (mc.getConnection() != null) link = mc.getConnection().getConnection();
+	}
+
+	/**
+	 * Whether the player is still on the server they played on: while a proxy moves them to another of its servers
+	 * (SkyUp's sectors) the game has no player and no level for a moment, but the connection stays the same.
+	 */
+	public static boolean connected() {
+		return link != null && link.isConnected();
+	}
+
 	/**
 	 * Whether the F3 text is on screen, for the HUD to step aside. From 1.21.9 the game counts the hitboxes (F3 + B)
 	 * and the chunk borders (F3 + G) as debug entries too, though they only draw in the world: those keep the HUD.

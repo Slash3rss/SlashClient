@@ -5,7 +5,9 @@ import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.config.HudConfig;
 import dev.slash3rss.slashclient.hud.ui.Ui;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.language.I18n;
@@ -39,6 +41,9 @@ public final class PotionEnd {
 	/** Each effect's time left a tick ago, and the ones from a potion drunk (by the effect). */
 	private static final Map<Object, Integer> last = new HashMap<>();
 	private static final Map<Object, Drunk> drunk = new HashMap<>();
+	/** After a portal: the effects the server has not sent again yet, and until when they are waited for. */
+	private static final Set<Object> awaited = new HashSet<>();
+	private static long awaitedUntil;
 	/** How many notifications were shown (for the in-game test). */
 	private static int shownCount;
 
@@ -47,12 +52,24 @@ public final class PotionEnd {
 	public static void tick(Minecraft mc) {
 		HudConfig c = SlashHud.config;
 		Player p = mc.player;
-		if (p == null || p != player || c == null || !c.potionEnd) {
-			// another world or a respawn (a new player): nothing of before is told
+		boolean left = p == null && !Compat.connected();
+		boolean respawned = p != null && player != null && p != player && player.isDeadOrDying();
+		if (left || respawned || c == null || !c.potionEnd) {
+			// the server left or a respawn after death: nothing of before is told
 			player = p;
 			last.clear();
 			drunk.clear();
+			awaited.clear();
 			return;
+		}
+		// on the way to another of the server's worlds
+		if (p == null) return;
+		if (p != player) {
+			// a portal: the game makes a new player without effects, and the server sends them again
+			player = p;
+			awaited.addAll(last.keySet());
+			awaitedUntil = ticks + DRANK_TICKS;
+			drinking = drinkingMilk = false;
 		}
 		ticks++;
 		boolean potion = p.isUsingItem() && p.getUseItem().is(Items.POTION);
@@ -79,14 +96,22 @@ public final class PotionEnd {
 				tell(mc, c, d.name(), c.potionEndWarn);
 			}
 		}
+		awaited.removeAll(now.keySet());
+		if (ticks > awaitedUntil) {
+			// not sent again: the other world has no such effect, it did not run out
+			drunk.keySet().removeAll(awaited);
+			awaited.clear();
+		}
 		for (var it = drunk.entrySet().iterator(); it.hasNext();) {
 			var d = it.next();
-			if (now.containsKey(d.getKey())) continue;
+			if (now.containsKey(d.getKey()) || awaited.contains(d.getKey())) continue;
 			it.remove();
+			// a server's own effects may replace the sent ones just after a portal: gone with time left is not running out
+			if (ticks <= awaitedUntil && last.getOrDefault(d.getKey(), 0) > REGIVEN) continue;
 			// gone by dying or a bucket of milk is not running out; a warning already told is enough
 			if (!p.isDeadOrDying() && ticks - milkAt > DRANK_TICKS && !d.getValue().told()) tell(mc, c, d.getValue().name(), 0);
 		}
-		last.clear();
+		last.keySet().retainAll(awaited);
 		last.putAll(now);
 	}
 

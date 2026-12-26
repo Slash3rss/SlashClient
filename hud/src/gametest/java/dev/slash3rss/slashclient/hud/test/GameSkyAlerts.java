@@ -33,6 +33,31 @@ public class GameSkyAlerts implements FabricClientGameTest {
 				context.waitTicks(20);
 				expect(context, "");
 
+				// another sector: a moment without a level, then the bar comes back a little later – not warned again
+				server.runCommand("bossbar add stay \"Boost » Cięższe ryby » 0 min 50 sek\"");
+				server.runCommand("bossbar set stay players @a");
+				server.runCommand("bossbar add away \"⚔ Wiertło (pozostało 3 sek)\"");
+				server.runCommand("bossbar set away players @a");
+				context.waitTicks(20);
+				expect(context, "Skill running out: Wiertło – ~ s left");
+				String told = context.computeOnClient(mc -> SkyBoosts.lastForTest());
+				String before = told;
+				SectorChange.run(context, world, () -> {
+					server.runCommand("bossbar set stay visible false");
+					server.runCommand("bossbar remove away");
+				});
+				context.waitTicks(20);
+				server.runCommand("bossbar set stay visible true");
+				// the skill ended on the way: over, then ready again
+				for (int i = 0; i < 160; i++) {
+					context.waitTick();
+					String now = context.computeOnClient(mc -> SkyBoosts.lastForTest());
+					if (!told.endsWith(now)) told += "|" + now;
+				}
+				if (!told.equals(before + "|Skill ended: Wiertło – cooling down|Skill ready: Wiertło – you can use it again")) throw new AssertionError("Told after a sector change: " + told);
+				server.runCommand("bossbar remove stay");
+				context.waitTicks(20);
+
 				// a minute and a bit left: warned once
 				server.runCommand("bossbar add drop \"Boost » Drop z mobów » 0 min 50 sek\"");
 				server.runCommand("bossbar set drop players @a");

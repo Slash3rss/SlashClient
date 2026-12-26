@@ -405,6 +405,7 @@ public class SlashHud implements ClientModInitializer {
 		net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents.AFTER.register((world, player, pos, state) -> dev.slash3rss.slashclient.hud.gamehud.Exhaustion.broke());
 		//#endif
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			Compat.followConnection(mc);
 			TntTimer.tick(mc);
 			dev.slash3rss.slashclient.hud.gamehud.Exhaustion.tick(mc);
 			dev.slash3rss.slashclient.hud.gamehud.PotionEnd.tick(mc);

@@ -1,5 +1,6 @@
 package dev.slash3rss.slashclient.hud.account;
 
+import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.ErrorText;
 
 import dev.slash3rss.slashclient.hud.social.Social;
@@ -47,7 +48,10 @@ public class AccountsScreen extends Screen {
 		Thread.ofVirtual().start(() -> {
 			try {
 				Social.useAccount(a.id());
-				minecraft.execute(() -> minecraft.setScreenAndShow(parent));
+				// the player may have gone elsewhere before the launcher answered (joining a server)
+				minecraft.execute(() -> {
+					if (Compat.screen(minecraft) == this) minecraft.setScreenAndShow(parent);
+				});
 			} catch (Exception e) {
 				status = Component.translatable("slashclient-hud.accounts.failed").getString() + ": " + ErrorText.of(e);
 				switching = null;

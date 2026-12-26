@@ -7,7 +7,9 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Every chat line passes here: it gets its time stamp and is counted for the chat tabs. */
 @Mixin(ChatComponent.class)
@@ -40,4 +42,17 @@ abstract class ChatComponentMixin {
 		dev.slash3rss.slashclient.hud.chat.ChatWindows.onLine(line, shown);
 		return shown;
 	}
+
+	/** At the end: the game first adds the lines still waiting (the chat delay), then empties the chat. */
+	@Inject(method = "clearMessages", at = @At("TAIL"))
+	private void slashclient$cleared(CallbackInfo ci) {
+		dev.slash3rss.slashclient.hud.chat.ChatWindows.clear();
+	}
+
+	//#if MC >= 1.20.5
+	@Inject(method = "restoreState", at = @At("TAIL"))
+	private void slashclient$restored(CallbackInfo ci) {
+		dev.slash3rss.slashclient.hud.chat.ChatWindows.restored();
+	}
+	//#endif
 }

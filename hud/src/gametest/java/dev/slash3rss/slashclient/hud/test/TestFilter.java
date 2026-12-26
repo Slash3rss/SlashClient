@@ -28,7 +28,7 @@ final class TestFilter {
 		Map.entry("GameRingMoves", 30), Map.entry("GameAutumnLeaves", 35), Map.entry("GameMinimap", 30), Map.entry("GameHeadwear", 29),
 		Map.entry("GameLimbWear", 29), Map.entry("GameDungeon", 27), Map.entry("GameSuits", 27),
 		Map.entry("GameCosmetics", 26), Map.entry("GameGear", 24), Map.entry("GameAllCosmetics", 23),
-		Map.entry("GameExtras", 18), Map.entry("GameStreamChat", 18), Map.entry("GameHeldSkins", 17),
+		Map.entry("GameExtras", 30), Map.entry("GamePotionEnd", 45), Map.entry("GameStreamChat", 18), Map.entry("GameHeldSkins", 17),
 		Map.entry("FriendsChat", 16), Map.entry("GameProps", 15), Map.entry("GameFriendExtras", 14),
 		Map.entry("GameClothing", 11), Map.entry("GameInventoryTools", 11), Map.entry("GameServerPacks", 11),
 		Map.entry("GameSkyTasks", 11), Map.entry("GameSkyCase", 10), Map.entry("GameAutoClicker", 8), Map.entry("GameHudParts", 10), Map.entry("GameClips", 9), Map.entry("GameReplay", 30),

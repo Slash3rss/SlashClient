@@ -231,7 +231,11 @@ public final class Social {
 		return request(method, path, body, timeoutSec, null);
 	}
 
+	/** Stands in for the launcher in the game test of its accounts (gets the path); null asks the real one. */
+	public static volatile java.util.function.Function<String, JsonObject> fakeLauncher;
+
 	private static JsonObject request(String method, String path, JsonObject body, int timeoutSec, String account) throws Exception {
+		if (fakeLauncher != null) return fakeLauncher.apply(path);
 		HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(URL + path))
 			.timeout(Duration.ofSeconds(timeoutSec))
 			.header("Authorization", "Bearer " + KEY)
@@ -1265,9 +1269,12 @@ public final class Social {
 	public static List<Account> accounts() throws Exception {
 		JsonObject res = request("GET", "/accounts", null, 5);
 		List<Account> out = new ArrayList<>();
+		String playing = Minecraft.getInstance().getUser().getName();
 		for (JsonElement el : res.getAsJsonArray("accounts")) {
 			JsonObject o = el.getAsJsonObject();
-			out.add(new Account(str(o, "id"), str(o, "name"), str(o, "type"), o.has("current") && o.get("current").getAsBoolean()));
+			out.add(new Account(str(o, "id"), str(o, "name"), str(o, "type"), o.has("current") && o.get("current").getAsBoolean()
+				// the launcher takes one it gave for the current one, also when the game could not switch to it
+				&& str(o, "name").equalsIgnoreCase(playing)));
 		}
 		return out;
 	}

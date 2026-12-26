@@ -1,13 +1,18 @@
 package dev.slash3rss.slashclient.hud.test;
 
+import dev.slash3rss.slashclient.hud.Compat;
+import dev.slash3rss.slashclient.hud.social.Social;
 import dev.slash3rss.slashclient.hud.testing.TestHooks;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 
 /**
  * The extras in a world: a waypoint in view, your own night, repeated chat lines stacked,
- * a right click copying a line, the chat search, the screenshot preview and freelook.
+ * a right click copying a line, the chat search, the screenshot preview and freelook; after leaving the kept chat
+ * (or the emptied one, with its windows) and the launcher's accounts.
  */
 public class GameExtras implements FabricClientGameTest {
 	@Override
@@ -197,10 +202,38 @@ public class GameExtras implements FabricClientGameTest {
 				//#else
 				//$ dev.slash3rss.slashclient.hud.Compat.chat(mc).addMessage(net.minecraft.network.chat.Component.literal("Zostaje po wyjściu"));
 				//#endif
+				TestHooks.pmWindow(true);
 			});
+			world.getServer().runCommand("tellraw @a \"[MSG] Steve -> me: hej\"");
+			context.waitTicks(5);
+			windowLines(context, 1, "with a message");
 		}
+		// a pulled-out window too
+		windowLines(context, 1, "after leaving");
 		String kept = context.computeOnClient(mc -> TestHooks.chatLines());
 		if (!kept.contains("Zostaje po wyjściu")) throw new AssertionError("The chat was emptied on leaving: " + kept);
+		// with "keep chat" off the windows lose their lines with the chat: on leaving, not between sectors; and after F3 + D
+		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.SlashHud.config.chatKeep = false);
+		try (TestSingleplayerContext world = context.worldBuilder().create()) {
+			context.waitTicks(20);
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.chat(mc).clearMessages(false));
+			windowLines(context, 0, "after F3 + D");
+			context.waitTicks(5);
+			windowLines(context, 0, "a moment after F3 + D");
+			world.getServer().runCommand("tellraw @a \"[MSG] Steve -> me: znowu\"");
+			context.waitTicks(5);
+			//#if MC >= 1.20.5
+			SectorChange.run(context, world, () -> {});
+			context.waitTicks(20);
+			//#endif
+			windowLines(context, 1, "after a sector change");
+		}
+		windowLines(context, 0, "after leaving without \"keep chat\"");
+		context.runOnClient(mc -> {
+			dev.slash3rss.slashclient.hud.SlashHud.config.chatKeep = true;
+			TestHooks.pmWindow(false);
+		});
+		accounts(context);
 		// switching accounts in the main menu, without a restart (an offline account here)
 		context.runOnClient(mc -> TestHooks.slashMenu());
 		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
@@ -211,7 +244,72 @@ public class GameExtras implements FabricClientGameTest {
 		context.waitTicks(10);
 		context.takeScreenshot("extras-switched-account");
 		modsButton(context, "main");
-		context.runOnClient(mc -> TestHooks.vanillaMenu());
+		context.runOnClient(mc -> {
+			// the next tests in this game see the server's time again
+			dev.slash3rss.slashclient.hud.SlashHud.config.timeChanger = false;
+			TestHooks.vanillaMenu();
+		});
+	}
+
+	private static void windowLines(ClientGameTestContext context, int want, String when) {
+		int n = context.computeOnClient(mc -> TestHooks.chatWindowLines("PM"));
+		if (n != want) throw new AssertionError("Lines in the PM window " + when + ": " + n + ", expected " + want);
+	}
+
+	/**
+	 * The launcher's accounts (a made-up launcher): its answer comes while the player is already joining a server –
+	 * the join goes on as who they are, and the account can be picked again; picked in the menu, it goes back there.
+	 */
+	private static void accounts(ClientGameTestContext context) {
+		String me = context.computeOnClient(mc -> mc.getUser().getName());
+		var answer = new java.util.concurrent.atomic.AtomicReference<>(new java.util.concurrent.CountDownLatch(1));
+		var current = new java.util.concurrent.atomic.AtomicReference<>("me");
+		Social.fakeLauncher = path -> {
+			if (path.equals("/accounts")) return com.google.gson.JsonParser.parseString("{\"accounts\":[{\"id\":\"me\",\"name\":\"" + me + "\",\"type\":\"offline\",\"current\":" + current.get().equals("me")
+				+ "},{\"id\":\"inne\",\"name\":\"Inne\",\"type\":\"offline\",\"current\":" + current.get().equals("inne") + "}]}").getAsJsonObject();
+			try {
+				answer.get().await();
+			} catch (InterruptedException e) {
+				throw new RuntimeException(e);
+			}
+			current.set("inne");
+			return com.google.gson.JsonParser.parseString("{\"uuid\":\"00000000-0000-3000-8000-000000000002\",\"name\":\"Inne\",\"accessToken\":\"0\",\"xuid\":\"\",\"type\":\"offline\"}").getAsJsonObject();
+		};
+		// a server that never answers: the joining screen stays
+		try (var server = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))) {
+			context.setScreen(TitleScreen::new);
+			pickSecond(context);
+			context.setScreen(TitleScreen::new);
+			context.runOnClient(mc -> Social.join("127.0.0.1:" + server.getLocalPort()));
+			context.waitFor(mc -> Compat.screen(mc) instanceof ConnectScreen, 100);
+			answer.get().countDown();
+			context.waitTicks(20);
+			context.takeScreenshot("accounts-while-joining");
+			String after = context.computeOnClient(mc -> Compat.screen(mc).getClass().getSimpleName() + " " + mc.getUser().getName());
+			if (!after.equals("ConnectScreen " + me)) throw new AssertionError("The launcher's answer while joining a server: " + after);
+		} catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
+		context.waitFor(mc -> Compat.screen(mc) instanceof net.minecraft.client.gui.screens.DisconnectedScreen, 400);
+		// the launcher calls it the current one now, the game does not play as it: it can be picked again
+		context.setScreen(TitleScreen::new);
+		pickSecond(context);
+		context.waitTicks(20);
+		String after = context.computeOnClient(mc -> (Compat.screen(mc) instanceof TitleScreen) + " " + mc.getUser().getName());
+		Social.fakeLauncher = null;
+		if (!after.equals("true Inne")) throw new AssertionError("Switching the account in the menu: " + after);
+	}
+
+	/** Opens the accounts from this screen and clicks the second one. */
+	private static void pickSecond(ClientGameTestContext context) {
+		context.runOnClient(mc -> mc.setScreenAndShow(new dev.slash3rss.slashclient.hud.account.AccountsScreen(Compat.screen(mc))));
+		context.waitTicks(10);
+		context.runOnClient(mc -> {
+			var s = Compat.screen(mc);
+			// two rows of 26 under the 36 of the title, in the middle of the screen
+			TestHooks.mouse("press", new double[] { s.width / 2.0, (s.height - 104) / 2 + 36 + 26 + 11 });
+		});
+		context.waitTicks(5);
 	}
 
 	/** Whether the HUD noticed the use key going down. */

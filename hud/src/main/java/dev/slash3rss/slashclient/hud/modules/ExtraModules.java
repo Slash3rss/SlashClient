@@ -121,6 +121,8 @@ public final class ExtraModules {
 		public static void disconnected() {
 			lastGameTime = -1;
 			tps = -1;
+			// another server's ping says nothing about the next one's; between SkyUp's sectors the graph goes on
+			if (!dev.slash3rss.slashclient.hud.Compat.connected()) PingGraph.next = PingGraph.count = 0;
 		}
 
 		// bytes through the socket, counted by a handler at the front of the connection's pipeline
@@ -532,6 +534,11 @@ public final class ExtraModules {
 			long avg = shown == 0 ? Math.max(now, 0) : sum / shown;
 			text(g, mc, Component.translatable("slashclient-hud.pinggraph", Math.max(now, 0), avg), x + PAD, y + PAD, Modules.textColor());
 		}
+	}
+
+	/** For the test: how many seconds the ping graph shows. */
+	public static int pingSamplesForTest() {
+		return PingGraph.count;
 	}
 
 	// ---------- 6. compass: a strip of directions at the top, with the waypoints on it ----------

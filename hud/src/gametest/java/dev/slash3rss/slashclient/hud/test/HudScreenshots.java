@@ -458,6 +458,10 @@ public class HudScreenshots implements FabricClientGameTest {
 			// the ping is measured with ping packets, not read from the tab list (0 on many servers)
 			int ping = context.computeOnClient(mc -> TestHooks.ping());
 			if (ping < 0) throw new AssertionError("No measured ping from the server");
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.SlashHud.config.placement("pinggraph").enabled = true);
+			context.waitTicks(50);
+			if (context.computeOnClient(mc -> TestHooks.pingSamples()) < 1) throw new AssertionError("The ping graph is empty on a server");
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.SlashHud.config.placement("pinggraph").enabled = false);
 			context.getInput().holdKey(o -> o.keyPlayerList);
 			context.waitTicks(5);
 			context.takeScreenshot("badge-tab");
@@ -470,6 +474,9 @@ public class HudScreenshots implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.logBadge());
 			context.runOnClient(mc -> TestHooks.endOnVanillaMenu());
 		}
+		context.waitTicks(5);
+		int left = context.computeOnClient(mc -> TestHooks.pingSamples());
+		if (left != 0) throw new AssertionError("The ping graph keeps the last server's: " + left + " s");
 	}
 
 	/** Reopens the chat, so its widgets are made again for changed tab settings. */

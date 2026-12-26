@@ -1175,6 +1175,21 @@ public final class TestHooks {
 		return mc.getUser().getName();
 	}
 
+	/** A "PM" tab pulled out into its window, catching "[MSG]" lines (or no tabs at all again). */
+	public static void pmWindow(boolean on) {
+		SlashHud.config.chatTabs.clear();
+		if (!on) return;
+		HudConfig.ChatTab tab = new HudConfig.ChatTab("PM", false);
+		tab.patterns.add("[MSG]");
+		tab.window = HudConfig.Placement.at(0, 0);
+		SlashHud.config.chatTabs.add(tab);
+	}
+
+	/** How many seconds the ping graph shows. */
+	public static int pingSamples() {
+		return dev.slash3rss.slashclient.hud.modules.ExtraModules.pingSamplesForTest();
+	}
+
 	/** One chat tab, so the chat tabs page has a row to show. */
 	public static void sampleChatTab() {
 		if (!SlashHud.config.chatTabs.isEmpty()) return;
