@@ -1604,11 +1604,26 @@ public class FriendsScreen extends Screen {
 		//#endif
 	}
 
+	/** Back from a window over the chat (a picture, the friends to pick): the conversation is the one being read again. */
 	@Override
-	public void onClose() {
+	public void added() {
+		super.added();
+		if (selected != null) Social.open(selected);
+		else if (selectedGroup != null) Groups.open(selectedGroup);
+		else if (selectedCommunity != null) Communities.open(selectedCommunity, selectedChannel);
+	}
+
+	/** However the window is left (the game replaces it too: joining a server, a kick, death), new messages are unread again. */
+	@Override
+	public void removed() {
+		super.removed();
 		Social.viewing = null;
 		Groups.viewing = null;
 		Communities.viewing = null;
+	}
+
+	@Override
+	public void onClose() {
 		minecraft.setScreenAndShow(parent);
 	}
 

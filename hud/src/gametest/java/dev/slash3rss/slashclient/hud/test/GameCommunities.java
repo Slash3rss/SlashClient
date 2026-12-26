@@ -7,6 +7,8 @@ import dev.slash3rss.slashclient.hud.social.ClanLogos;
 import dev.slash3rss.slashclient.hud.social.Communities;
 import dev.slash3rss.slashclient.hud.social.CommunitiesTestHooks;
 import dev.slash3rss.slashclient.hud.social.FriendsScreen;
+import dev.slash3rss.slashclient.hud.social.Groups;
+import dev.slash3rss.slashclient.hud.social.PictureScreen;
 import dev.slash3rss.slashclient.hud.social.Social;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -27,7 +29,8 @@ import java.util.List;
  * menu of a moderator (copy, reactions, delete, report) and on our own message (edit too), with the
  * quick reactions one row away; a new message pushed as an event, a reply with its quote and
  * reactions under a message; custom roles by the nick and an own channel (0.9.30); and the first
- * members, read only. The layout audit runs over all of it.
+ * members, read only. The layout audit runs over all of it. Last, chats left without closing the
+ * window: new messages are unread, and read again after coming back.
  */
 public class GameCommunities implements FabricClientGameTest {
 	@Override
@@ -198,11 +201,8 @@ public class GameCommunities implements FabricClientGameTest {
 			context.waitTicks(5);
 			context.takeScreenshot("communities-small");
 
+			unreadOnceTheWindowIsReplaced(context, screen[0]);
 			context.setScreen(() -> null);
-			context.runOnClient(mc -> {
-				Social.viewing = null;
-				Communities.viewing = null;
-			});
 			retriesAFailedPicture(context);
 		}
 		context.runOnClient(mc -> TestHooks.vanillaMenu());
@@ -216,6 +216,62 @@ public class GameCommunities implements FabricClientGameTest {
 			if (b == null) throw new AssertionError("Message " + id + " is not on screen");
 			ChatEditsTestHooks.click(screen, b[0] + b[2] / 2.0, b[1] + b[3] / 2.0, true);
 			return screen.menuForTest();
+		});
+	}
+
+	/** A window over an open chat, or the game taking the chat away, leaves new messages unread; back in the chat they are read. */
+	private static void unreadOnceTheWindowIsReplaced(ClientGameTestContext context, FriendsScreen screen) {
+		// the community's channel (left open above), then a group's chat: unread under a picture, read after coming back
+		pictureOver(context, screen);
+		context.runOnClient(mc -> CommunitiesTestHooks.incoming(CommunitiesTestHooks.SMALL, CommunitiesTestHooks.SMALL_NEWS, 22, "bartek", "Bartek", "Trening przełożony", false));
+		if (context.computeOnClient(mc -> Communities.community(CommunitiesTestHooks.SMALL).channel(CommunitiesTestHooks.SMALL_NEWS).unread()) != 1) throw new AssertionError("A channel under another window took a message as read");
+		back(context, screen);
+		if (context.computeOnClient(mc -> Communities.community(CommunitiesTestHooks.SMALL).channel(CommunitiesTestHooks.SMALL_NEWS).unread()) != 0) throw new AssertionError("Back in the channel, its message is still unread");
+
+		context.runOnClient(mc -> {
+			Groups.sampleForTest("me");
+			screen.selectGroup("ekipa");
+		});
+		pictureOver(context, screen);
+		event(context, "group-message", ChatEditsTestHooks.message(20, "ola", null, "ekipa", "Gdzie jesteście?", System.currentTimeMillis(), 0, false));
+		if (context.computeOnClient(mc -> Groups.group("ekipa").unread()) != 1) throw new AssertionError("A group under another window took a message as read");
+		back(context, screen);
+		if (context.computeOnClient(mc -> Groups.group("ekipa").unread()) != 0) throw new AssertionError("Back in the group, its message is still unread");
+
+		// a friend's chat, opened as the game does, then the game replaces the window: a toast and an unread message
+		FriendsScreen[] friends = new FriendsScreen[1];
+		context.setScreen(() -> {
+			Social.viewing = ChatEditsTestHooks.FRIEND;
+			return friends[0] = new FriendsScreen(null);
+		});
+		pictureOver(context, friends[0]);
+		back(context, friends[0]);
+		int toasts = context.computeOnClient(mc -> Social.toastsForTest());
+		event(context, "message", ChatEditsTestHooks.message(20, ChatEditsTestHooks.FRIEND, "me", null, "Widzisz to?", System.currentTimeMillis(), 0, false));
+		if (context.computeOnClient(mc -> Social.toastsForTest()) != toasts) throw new AssertionError("A toast for the chat on screen after coming back to it");
+		context.setScreen(() -> null);
+		event(context, "message", ChatEditsTestHooks.message(21, ChatEditsTestHooks.FRIEND, "me", null, "Halo?", System.currentTimeMillis(), 0, false));
+		if (context.computeOnClient(mc -> Social.toastsForTest()) != toasts + 1) throw new AssertionError("No toast from a friend whose chat the game closed");
+		if (context.computeOnClient(mc -> Social.friend(ChatEditsTestHooks.FRIEND).unread()) != 1) throw new AssertionError("A message after the game closed the chat is not unread");
+	}
+
+	private static void pictureOver(ClientGameTestContext context, FriendsScreen screen) {
+		context.setScreen(() -> new PictureScreen(screen, CommunitiesTestHooks.PICTURE, "Kasia"));
+	}
+
+	/** Closes the window over the chat; the same friends window is back. */
+	private static void back(ClientGameTestContext context, FriendsScreen screen) {
+		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc).onClose());
+		if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc)) != screen) throw new AssertionError("The friends window did not come back");
+	}
+
+	private static void event(ClientGameTestContext context, String type, com.google.gson.JsonObject message) {
+		context.runOnClient(mc -> {
+			try {
+				ChatEditsTestHooks.event(type, message);
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
 		});
 	}
 
