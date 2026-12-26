@@ -3,7 +3,7 @@
 // links, icons, pictures, and lists (features, FAQ, modules, blocks) to add, remove and reorder.
 // A live preview shows the page as it would be; changes are saved as a draft or published, every
 // version stays in the history to restore, and each section can go back to its defaults.
-import { $, ApiError, api, confirmModal, el, errorText, fmtDate, guard, icon, toast, token, watchUnsaved } from './common.js';
+import { $, ApiError, api, confirmModal, el, errorText, fmtDate, guard, icon, saveVersion, toast, token, watchUnsaved } from './common.js';
 import { iconField } from './iconPicker.js';
 
 /** The question before leaving the editor's changes behind. */
@@ -135,7 +135,7 @@ async function editor(next = lang) {
   }
   async function send(what, body) {
     try {
-      return await api('POST', `/v1/admin/home/${lang}/${what}`, body);
+      return await saveVersion(`/v1/admin/home/${lang}/${what}`, body, state.versions[0]?.id ?? 0, async () => (await api('GET', `/v1/admin/home/${lang}`)).versions);
     } catch (err) {
       if (err.code?.startsWith('bad_content:')) {
         markError(err.code);

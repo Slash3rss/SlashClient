@@ -169,10 +169,10 @@ function providerCard(p, main) {
 // ---------- tiers ----------
 
 function tiersSection(main) {
-  const grace = el('input', { type: 'number', min: 0, max: 30, value: data.graceDays });
+  const grace = el('input', { type: 'number', min: 0, max: 30, required: true, value: data.graceDays });
   const box = el('div', { class: 'sup-tiers' },
     el('div', { class: 'glass card row', dataset: { keep: 'grace' } }, el('span', { class: 'grow small', textContent: 'Dni karencji po nieudanym odnowieniu subskrypcji (ranga zostaje, zanim operator ponowi płatność):' }),
-      el('div', { class: 'st-field' }, grace), el('button', { onclick: async () => { if (await call('POST', '/v1/admin/support/settings', { graceDays: Number(grace.value) })) toast('Zapisano.'); } }, 'Zapisz')),
+      el('div', { class: 'st-field' }, grace), el('button', { onclick: async () => { if (grace.reportValidity() && await call('POST', '/v1/admin/support/settings', { graceDays: Number(grace.value) })) toast('Zapisano.'); } }, 'Zapisz')),
     ...data.tiers.map((t) => tierCard(t, main)), tierCard(undefined, main));
   return box;
 }
@@ -286,13 +286,16 @@ async function supportersSection(saved) {
 // ---------- payments ----------
 
 const payments = { status: '', handle: '', offset: 0 };
+let paymentsAsked = 0;
 
 async function paymentsSection() {
   const box = $('#sup-payments');
   if (!box) return;
-  const q = new URLSearchParams({ limit: '50', offset: String(payments.offset), ...(payments.status ? { status: payments.status } : {}), ...(payments.handle ? { handle: payments.handle } : {}) });
+  const turn = ++paymentsAsked, { offset } = payments;
+  const q = new URLSearchParams({ limit: '50', offset: String(offset), ...(payments.status ? { status: payments.status } : {}), ...(payments.handle ? { handle: payments.handle } : {}) });
   const res = await call('GET', `/v1/admin/support/payments?${q}`);
-  if (!res) return;
+  // an older answer that came late does not overwrite a newer one
+  if (!res || turn !== paymentsAsked) return;
   const status = el('select', {}, el('option', { value: '', textContent: 'Wszystkie' }), ...Object.entries(STATUS).map(([k, [name]]) => el('option', { value: k, textContent: name, selected: payments.status === k })));
   status.addEventListener('change', () => { payments.status = status.value; payments.offset = 0; paymentsSection(); });
   const handle = el('input', { type: 'search', placeholder: 'nick', value: payments.handle });
@@ -311,8 +314,8 @@ async function paymentsSection() {
   });
   box.replaceChildren(el('div', { class: 'glass card' },
     el('div', { class: 'row' }, status, handle, el('span', { class: 'grow muted small', textContent: `${res.total} płatności` }),
-      payments.offset ? el('button', { onclick: () => { payments.offset = Math.max(0, payments.offset - 50); paymentsSection(); } }, 'Nowsze') : '',
-      payments.offset + 50 < res.total ? el('button', { onclick: () => { payments.offset += 50; paymentsSection(); } }, 'Starsze') : ''),
+      offset ? el('button', { onclick: () => { payments.offset = Math.max(0, offset - 50); paymentsSection(); } }, 'Nowsze') : '',
+      offset + 50 < res.total ? el('button', { onclick: () => { payments.offset = offset + 50; paymentsSection(); } }, 'Starsze') : ''),
     rows.length ? el('div', { class: 'sup-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Kiedy', 'Kto', 'Co', 'Kwota', 'Operator', 'Stan', 'Id'].map((h, i) => el('th', { class: i === 4 || i === 6 ? 'hide-sm' : '', textContent: h })))), el('tbody', {}, ...rows)))
       : el('p', { class: 'muted', textContent: 'Brak płatności.' })));
 }

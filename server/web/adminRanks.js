@@ -94,7 +94,7 @@ function rankCard(r, discord, main) {
     id: el('input', { type: 'text', value: r.id, placeholder: 'np. vip', maxLength: 24, disabled: !isNew }),
     name: el('input', { type: 'text', value: r.name, maxLength: 32 }), nameEn: el('input', { type: 'text', value: r.nameEn, maxLength: 32 }),
     color: colorField(r.color, { title: 'Kolor logo przy nicku' }),
-    priority: el('input', { type: 'number', min: 0, max: 1000, value: r.priority }),
+    priority: el('input', { type: 'number', min: 0, max: 1000, required: true, value: r.priority }),
     description: el('input', { type: 'text', value: r.description, maxLength: 200 }), descriptionEn: el('input', { type: 'text', value: r.descriptionEn, maxLength: 200 }),
     enabled: el('input', { type: 'checkbox', checked: r.enabled }),
   };
@@ -107,6 +107,7 @@ function rankCard(r, discord, main) {
   const read = () => ({ name: f.name.value.trim(), nameEn: f.nameEn.value.trim(), color: f.color.value, priority: Number(f.priority.value), description: f.description.value.trim(), descriptionEn: f.descriptionEn.value.trim(), enabled: f.enabled.checked });
   const first = read();
   const save = async () => {
+    if (!f.priority.reportValidity()) return;
     const done = isNew ? await guard(() => api('POST', '/v1/admin/ranks', { id: f.id.value.trim().toLowerCase(), ...read() }))
       : await guard(() => api('POST', `/v1/admin/ranks/${encodeURIComponent(r.id)}`, changedFrom(first, read())));
     if (done) { toast(isNew ? 'Dodano rangę.' : 'Zapisano rangę.'); ranksPage(main, r.id); }

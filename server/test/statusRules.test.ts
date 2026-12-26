@@ -300,6 +300,8 @@ describe('status rules: the endpoints', () => {
     assert.equal((await call('GET', '/v1/status-rules')).body.rules.find((r: any) => r.server === 'skyup.pl').variants[0].hold, 5);
     assert.equal((await call('POST', '/v1/admin/status-defaults', admin.token, { largeImage: 'ftp://x' })).body.error, 'bad_image');
     assert.equal((await call('POST', '/v1/admin/status-defaults', admin.token, { largeImage: 'logo', largeText: 'SlashClient' })).status, 200);
+    // only one field sent (another admin may have changed the rest): the others stay
+    assert.equal((await call('POST', '/v1/admin/status-defaults', admin.token, { smallText: 'mały' })).status, 200);
     assert.equal((await call('GET', '/v1/status-rules')).body.discord.largeText, 'SlashClient');
     const removed = await call('DELETE', `/v1/admin/status-rules/${added.body.rules.find((r: any) => r.server === 'mc.example.com').id}`, admin.token);
     assert.equal(removed.body.rules.length, 1);

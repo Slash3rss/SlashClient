@@ -2,7 +2,7 @@
 // English. Each is edited as Markdown with a live preview (rendered by the server, exactly as the
 // site shows it), saved as a draft or published, and every version stays in the history to view,
 // compare and restore. The administrator's details fill {{admin.…}} in all of them.
-import { $, api, confirmModal, el, fmtDate, guard, icon, toast, watchUnsaved } from './common.js';
+import { $, api, changedFrom, confirmModal, el, fmtDate, guard, icon, saveVersion, toast, watchUnsaved } from './common.js';
 
 /** The question before leaving the editor's changes behind. */
 const DISCARD = { title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true };
@@ -20,9 +20,14 @@ export async function legalPage() {
     inputs[key] = el('input', { type: 'text', value: res.vars[key] ?? '', placeholder: label, maxLength: 300 });
     return el('label', { class: 'st-field' }, el('span', {}, label[0].toUpperCase() + label.slice(1), ' ', el('code', { class: 'muted small', textContent: `{{${key}}}` })), inputs[key]);
   });
+  const readVars = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
+  let first = readVars();
   const saveVars = el('button', { class: 'primary', onclick: async () => {
-    const vars = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
-    if (await guard(() => api('POST', '/v1/admin/legal/vars', { vars }))) toast('Dane administratora zapisane — strony już je pokazują.');
+    // only what was changed here: another admin may have changed the rest meanwhile
+    const now = readVars();
+    if (!await guard(() => api('POST', '/v1/admin/legal/vars', { vars: changedFrom(first, now) }))) return;
+    first = now;
+    toast('Dane administratora zapisane — strony już je pokazują.');
   } }, icon('fa-solid fa-floppy-disk'), 'Zapisz dane');
   const varsCard = el('div', { class: 'glass card lg-vars' },
     el('h3', {}, icon('fa-solid fa-id-card'), ' Dane administratora'),
@@ -165,11 +170,13 @@ async function editor(doc, lang) {
     renderHistory();
   }
 
+  const send = (what, body) => guard(() => saveVersion(`/v1/admin/legal/${doc}/${lang}/${what}`, body, state.versions[0]?.id ?? 0,
+    async () => (await api('GET', `/v1/admin/legal/${doc}/${lang}`)).versions));
   const major = el('input', { type: 'checkbox' });
   const note = el('input', { type: 'text', placeholder: 'Krótko: co się zmieniło (pokazywane w historii i w powiadomieniu)', maxLength: 300 });
   const saveDraft = el('button', { onclick: async () => {
     const sent = area.value;
-    const r = await guard(() => api('POST', `/v1/admin/legal/${doc}/${lang}/draft`, { body: sent }));
+    const r = await send('draft', { body: sent });
     if (r) { toast('Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.'); load(r, sent); }
   } }, icon('fa-solid fa-floppy-disk'), 'Zapisz jako szkic');
   const publish = el('button', { class: 'primary', onclick: async () => {
@@ -190,7 +197,7 @@ async function editor(doc, lang) {
       ok: 'Opublikuj', okIcon: 'fa-solid fa-upload', icon: 'fa-solid fa-upload',
     })) return;
     const sent = area.value;
-    const r = await guard(() => api('POST', `/v1/admin/legal/${doc}/${lang}/publish`, { body: sent, major: major.checked, note: note.value }));
+    const r = await send('publish', { body: sent, major: major.checked, note: note.value });
     if (r) {
       toast('Opublikowano. Data „Ostatnia aktualizacja” jest już nowa.');
       major.checked = false;

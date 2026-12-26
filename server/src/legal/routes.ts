@@ -67,6 +67,10 @@ export function legalRoutes(ctx: LegalContext) {
   };
   const note = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 300) : '');
   const target = (doc: string, lang: Lang) => `${DOCS[doc].name} (${lang.toUpperCase()})`;
+  /** What the editor was opened with (`base`: the newest version it had; none from an older panel) against what there is now. */
+  const notNewer = (base: unknown, doc: string, l: Lang) => {
+    if (Number.isInteger(base) && (store.versions(doc, l, 1)[0]?.id ?? 0) > (base as number)) ctx.fail(409, 'newer_version');
+  };
   /** The editor's view of one document in one language. */
   const editorView = (doc: string, lang: Lang) => ({
     doc, lang, name: DOCS[doc].name, path: DOCS[doc][lang].path,
@@ -145,7 +149,9 @@ export function legalRoutes(ctx: LegalContext) {
     ['POST', /^\/v1\/admin\/legal\/([\w-]+)\/(\w+)\/draft$/, async (req, [doc, lang]) => {
       const me = ctx.admin(req);
       const l = docOr404(doc, lang);
-      const v = store.saveDraft(doc, l, text((await body(req)).body), me);
+      const b = await body(req);
+      notNewer(b.base, doc, l);
+      const v = store.saveDraft(doc, l, text(b.body), me);
       ctx.audit(me, 'legal_draft', target(doc, l), `wersja ${v.id}`);
       return editorView(doc, l);
     }],
@@ -153,6 +159,7 @@ export function legalRoutes(ctx: LegalContext) {
       const me = ctx.admin(req);
       const l = docOr404(doc, lang);
       const b = await body(req);
+      notNewer(b.base, doc, l);
       const v = store.publish(doc, l, text(b.body), me, b.major === true, note(b.note));
       ctx.audit(me, 'legal_publish', target(doc, l), `wersja ${v.id}${v.major ? ', zmiana istotna' : ''}${v.note ? `: ${v.note}` : ''}`);
       return editorView(doc, l);

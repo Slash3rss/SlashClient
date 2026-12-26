@@ -270,6 +270,7 @@ describe('wiki in the admin panel', () => {
     // history and restoring
     const v1 = pub.body.langs.pl.published.id;
     await call('POST', '/v1/admin/wiki/pages/hud-test/pl/publish', adminToken, { body: body.replace('Część', 'Druga') });
+    for (const what of ['draft', 'publish']) assert.equal((await call('POST', `/v1/admin/wiki/pages/hud-test/pl/${what}`, adminToken, { body, base: v1 })).status, 409, what);
     const restored = await call('POST', `/v1/admin/wiki/versions/${v1}/restore`, adminToken);
     assert.equal(restored.body.langs.pl.draft.restoredFrom, v1);
     assert.match((await call('GET', '/wiki/hud-test')).text, /Druga/);

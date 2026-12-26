@@ -291,12 +291,15 @@ async function usersPage(main = $('#main')) {
   loadUsers();
 }
 
+let usersAsked = 0;
 async function loadUsers() {
+  const turn = ++usersAsked, { offset } = users;
   // with the ranks' colours for the chips (adminRanks.js) and the cosmetics' names, all at once
   const [res] = await Promise.all([guard(() => api('GET', `/v1/admin/users?q=${encodeURIComponent(users.q)}&limit=${users.limit}&offset=${users.offset}`)),
     M.ranks.ranksReady(), capesReady()]);
   const box = $('#users-box');
-  if (!res || !box) return;
+  // an older answer that came late does not overwrite a newer one (typing in the search)
+  if (!res || !box || turn !== usersAsked) return;
   if (!res.users.length) return box.replaceChildren(el('p', { class: 'muted', textContent: 'Brak kont.' }));
   const rows = res.users.map((u) => el('tr', { onclick: () => openUser(u.id) },
     el('td', {}, el('div', { class: 'who' }, avatarEl(u), el('div', {}, el('b', { textContent: u.name }), el('small', { textContent: `@${u.handle}` })))),
@@ -305,9 +308,9 @@ async function loadUsers() {
     el('td', { class: 'hide-sm', textContent: ago(u.lastSeen) }),
     el('td', {}, badges(u))));
   const pages = el('div', { class: 'pager' },
-    `${users.offset + 1}–${Math.min(res.total, users.offset + users.limit)} z ${res.total}`,
-    el('button', { class: 'icon-btn', title: 'Poprzednia strona', disabled: users.offset === 0, onclick: () => { users.offset = Math.max(0, users.offset - users.limit); loadUsers(); } }, icon('fa-solid fa-chevron-left')),
-    el('button', { class: 'icon-btn', title: 'Następna strona', disabled: users.offset + users.limit >= res.total, onclick: () => { users.offset += users.limit; loadUsers(); } }, icon('fa-solid fa-chevron-right')));
+    `${offset + 1}–${Math.min(res.total, offset + users.limit)} z ${res.total}`,
+    el('button', { class: 'icon-btn', title: 'Poprzednia strona', disabled: offset === 0, onclick: () => { users.offset = Math.max(0, offset - users.limit); loadUsers(); } }, icon('fa-solid fa-chevron-left')),
+    el('button', { class: 'icon-btn', title: 'Następna strona', disabled: offset + users.limit >= res.total, onclick: () => { users.offset = offset + users.limit; loadUsers(); } }, icon('fa-solid fa-chevron-right')));
   box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Gracz' }), el('th', { class: 'hide-sm', textContent: 'Logowanie' }), el('th', { textContent: 'Peleryna' }), el('th', { class: 'hide-sm', textContent: 'Ostatnio' }), el('th', { textContent: 'Status' }))), el('tbody', {}, ...rows)), pages);
 }
 
@@ -635,10 +638,8 @@ const CLIENTS = { launcher: ['Launcher', 'fa-solid fa-rocket'], mod: ['Gra (mod)
   strona: ['Strona', 'fa-solid fa-globe'], inne: ['Inne', 'fa-solid fa-question'] };
 const statusClass = (s) => (s >= 500 ? 'red' : s >= 400 ? 'gold' : s >= 300 ? 'sky' : 'green');
 const clock = (ms) => new Date(ms).toLocaleTimeString('pl-PL');
-let reqTimer;
 
 async function requestsPage() {
-  clearInterval(reqTimer);
   const q = el('input', { type: 'search', placeholder: 'Ścieżka albo kod błędu…', value: reqState.q });
   const client = el('select', {}, el('option', { value: '', textContent: 'Wszyscy klienci' }),
     ...Object.entries(CLIENTS).map(([k, [name]]) => el('option', { value: k, textContent: name, selected: reqState.client === k })));
@@ -682,7 +683,7 @@ async function requestsPage() {
    * already shown are then left out the same way.
    */
   async function load(poll = false) {
-    if (!document.body.contains(list)) return clearInterval(reqTimer);
+    if (!document.body.contains(list)) return;
     const p = new URLSearchParams({ q: reqState.q, client: reqState.client, user: reqState.user, errors: reqState.errors ? '1' : '' });
     const merge = poll && !!tbody?.isConnected && shown.length > 0;
     // a millisecond back: another request finished in the same millisecond as the newest is not missed
@@ -733,7 +734,11 @@ async function requestsPage() {
       : el('p', { class: 'muted', textContent: 'Nic nie pasuje.' }));
   }
   await load();
-  reqTimer = setInterval(() => { if (reqState.live && !document.hidden) load(true); }, 5000);
+  // each opening of the tab stops its own: it may have been opened again before this answer came
+  const ticking = setInterval(() => {
+    if (!document.body.contains(list)) clearInterval(ticking);
+    else if (reqState.live && !document.hidden) load(true);
+  }, 5000);
 }
 
 // ---------- players' logs ----------
@@ -752,9 +757,11 @@ async function logsPage() {
   });
   $('#main').replaceChildren(head('Logi graczy', q), box);
 
+  let asked = 0;
   async function load() {
+    const turn = ++asked;
     const res = await guard(() => api('GET', `/v1/admin/logs?q=${encodeURIComponent(logsState.q)}&offset=${logsState.offset}`));
-    if (!res) return;
+    if (!res || turn !== asked) return;
     const rows = res.logs.map((l) => el('tr', {},
       el('td', { title: fmtDate(l.createdAt), textContent: ago(l.createdAt) }),
       el('td', { textContent: l.ownerHandle ? `@${l.ownerHandle}` : l.owner ? 'usunięte konto' : 'bez konta' }),
@@ -769,7 +776,7 @@ async function logsPage() {
     const pages = el('div', { class: 'row pager' });
     if (res.offset > 0) pages.append(el('button', { onclick: () => { logsState.offset = Math.max(0, res.offset - res.limit); load(); } }, icon('fa-solid fa-chevron-left'), 'Nowsze'));
     pages.append(el('span', { class: 'muted small', textContent: `${res.total} ${plural(res.total, 'log', 'logi', 'logów')} · trzymane ${res.days} dni` }));
-    if (res.offset + res.limit < res.total) pages.append(el('button', { onclick: () => { logsState.offset += res.limit; load(); } }, 'Starsze', icon('fa-solid fa-chevron-right')));
+    if (res.offset + res.limit < res.total) pages.append(el('button', { onclick: () => { logsState.offset = res.offset + res.limit; load(); } }, 'Starsze', icon('fa-solid fa-chevron-right')));
     box.replaceChildren(res.logs.length
       ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Kiedy' }), el('th', { textContent: 'Kto' }), el('th', { class: 'hide-sm', textContent: 'Rozmiar' }), el('th', { textContent: 'Zgłoszenia' }), el('th', { textContent: '' }))), el('tbody', {}, ...rows))
       : el('p', { class: 'muted', textContent: logsState.q ? 'Nic nie pasuje.' : 'Gracze nie wysłali jeszcze żadnego logu.' }), pages);

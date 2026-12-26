@@ -1,11 +1,10 @@
 // The admin panel's "Bot Discord": how the bot is doing, its status, About me and switches, a restart, and below
 // what it writes to its console (it sends the lines itself, server/src/botLog.ts), refreshed on its own.
-import { $, ago, api, confirmModal, el, errorText, guard, icon, toast } from './common.js';
+import { $, ago, api, changedFrom, confirmModal, el, errorText, guard, icon, toast } from './common.js';
 
 const state = { q: '', errors: false, live: true };
 const EVERY = 3000;
 const LIMIT = 3000;
-let timer;
 
 const stamp = (at) => new Date(at).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -21,7 +20,6 @@ function form(res) {
   const status = el('input', { type: 'text', value: s.status, maxLength: 128 });
   // nothing saved here yet: what the bot has now
   const about = el('textarea', { rows: 9, value: s.about || res.info?.about || '', maxLength: ABOUT_MAX });
-  const start = about.value;
   const left = el('small', { class: 'muted' });
   const length = () => about.value.trim().replace(EMOJI, (m, name) => (names.includes(name) ? 'x'.repeat(EMOJI_LENGTH) : m)).length;
   const count = () => {
@@ -38,12 +36,18 @@ function form(res) {
   const tickets = el('input', { type: 'checkbox', checked: s.tickets }), fromDiscord = el('input', { type: 'checkbox', checked: s.fromDiscord }), roles = el('input', { type: 'checkbox', checked: s.roles });
   const field = (label, input, ...note) => el('label', { class: 'field' }, el('span', { textContent: label }), input, ...note);
   const opt = (label, input) => el('label', { class: 'opt' }, label, el('span', { class: 'switch' }, input, el('span')));
+  const read = () => ({ 'bot.presence': presence.value, 'bot.status': status.value, 'bot.about': about.value, 'bugs.tickets': tickets.checked, 'bugs.fromDiscord': fromDiscord.checked, 'discordRoles.enabled': roles.checked });
+  let first = read();
   const save = async (e) => {
     e.preventDefault();
     if (length() > ABOUT_MAX) return toast('Opis „O mnie” jest za długi.', true);
-    const values = { 'bot.presence': presence.value, 'bot.status': status.value, 'bugs.tickets': tickets.checked, 'bugs.fromDiscord': fromDiscord.checked, 'discordRoles.enabled': roles.checked };
-    if (about.value !== start) values['bot.about'] = about.value;
-    if (await guard(() => api('POST', '/v1/admin/settings', { values }))) toast('Zapisane. Bot weźmie zmiany w kilkanaście sekund.');
+    // only what was changed here: another admin may have changed the rest meanwhile
+    const now = read();
+    const values = changedFrom(first, now);
+    if (!Object.keys(values).length) return toast('Bez zmian.');
+    if (!await guard(() => api('POST', '/v1/admin/settings', { values }))) return;
+    first = now;
+    toast('Zapisane. Bot weźmie zmiany w kilkanaście sekund.');
   };
   return el('form', { class: 'glass card ach-editor', onsubmit: save },
     el('div', { class: 'row two' }, field('Status (tekst pod nickiem)', status), field('Kropka przy bocie', presence)),
@@ -56,10 +60,9 @@ function form(res) {
 }
 
 export async function botLogPage() {
-  clearInterval(timer);
   const main = $('#main');
   const res = await guard(() => api('GET', '/v1/admin/bot-log'));
-  if (!res) return;
+  if (!res || !main.isConnected) return;
   let lines = res.lines;
 
   const q = el('input', { type: 'search', placeholder: 'Szukaj w logach…', value: state.q });
@@ -98,7 +101,6 @@ export async function botLogPage() {
     toEnd();
   };
   async function refresh() {
-    if (!box.isConnected) return clearInterval(timer);
     if (!state.live || document.hidden) return;
     let r;
     try {
@@ -130,5 +132,6 @@ export async function botLogPage() {
     el('div', { class: 'row req-bar' }, q, toggle(errors, 'Tylko błędy'), toggle(live, 'Na żywo')), box);
   showStatus(res);
   draw();
-  timer = setInterval(refresh, EVERY);
+  // each opening of the tab stops its own: the page may have been opened again before this answer came
+  const timer = setInterval(() => (box.isConnected ? void refresh() : clearInterval(timer)), EVERY);
 }

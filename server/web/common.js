@@ -350,6 +350,27 @@ export function el(tag, props = {}, ...children) {
  */
 export const changedFrom = (first, now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(first[k])));
 
+/**
+ * Saves or publishes a text of the panel (the home page, the wiki, a document). `base` is the newest version the editor
+ * was opened with, 0 for none: when someone saved another since, the admin is told whose it is and may still save over it.
+ * `newest` asks for the versions there are now. Undefined: not saved, and what was typed stays.
+ */
+export async function saveVersion(path, body, base, newest) {
+  try {
+    return await api('POST', path, { ...body, base });
+  } catch (err) {
+    if (err?.code !== 'newer_version') throw err;
+  }
+  const v = (await newest().catch(() => undefined))?.[0];
+  if (!await confirmModal({
+    title: 'Ktoś zapisał nowszą wersję', danger: true, ok: 'Zapisz mimo to', okIcon: 'fa-solid fa-floppy-disk', icon: 'fa-solid fa-code-branch',
+    text: 'Ten tekst zmienił się, odkąd masz otwarty edytor. Jeśli zapiszesz, tamte zmiany znikną (zostaną w historii wersji).',
+    list: v ? [`Wersja #${v.id} z ${fmtDate(v.publishedAt || v.createdAt)}${v.byHandle ? `, @${v.byHandle}` : ''}${v.publishedAt ? '' : ' (szkic)'}`] : [],
+    warning: 'Żeby nic nie zgubić: anuluj, skopiuj swój tekst i otwórz edytor jeszcze raz.',
+  })) return undefined;
+  return api('POST', path, body);
+}
+
 export const icon = (name) => el('i', { class: name });
 /**
  * Editors with changes not saved yet (the admin panel's home page and documents): `node` is the editor,

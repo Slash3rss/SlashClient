@@ -3,7 +3,7 @@
 // the platforms' consoles, every linked channel with its live state, unlinking one by force and
 // asking the platforms right now. Intervals and limits are in Ustawienia → Streamy, the switch in
 // Ustawienia → Funkcje. Every change goes to the log (Dziennik).
-import { $, api, confirmModal, copyText, el, errorText, fmtDate, guard, icon, redraw, toast } from './common.js';
+import { $, api, changedFrom, confirmModal, copyText, el, errorText, fmtDate, guard, icon, redraw, toast } from './common.js';
 import { platformIcon } from './profileStream.js';
 
 const ERRORS = {
@@ -56,7 +56,8 @@ function draw(main, saved) {
     const clientId = el('input', { type: 'text', value: p.clientId, autocomplete: 'off', placeholder: 'Client ID' });
     const secret = el('input', { type: 'password', autocomplete: 'off', placeholder: p.secretSet ? `ustawiony (…${p.hint})` : 'nie ustawiony', title: p.secretSet ? 'Puste pole nie zmienia zapisanego sekretu.' : '' });
     const save = async (extra) => {
-      const body = { enabled: enabled.checked, clientId: clientId.value.trim(), ...(secret.value.trim() ? { clientSecret: secret.value.trim() } : {}), ...extra };
+      // only what was changed here: another admin may have changed the rest meanwhile
+      const body = { ...changedFrom({ enabled: p.enabled, clientId: p.clientId }, { enabled: enabled.checked, clientId: clientId.value.trim() }), ...(secret.value.trim() ? { clientSecret: secret.value.trim() } : {}), ...extra };
       const res = await call('POST', `/v1/admin/streams/providers/${p.id}`, body);
       if (res) { data = res; toast('Zapisano.'); draw(main, p.id); }
     };

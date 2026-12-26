@@ -223,6 +223,18 @@ describe('home page drafts and publishing', () => {
     assert.ok(log.some((e) => e.action === 'home_draft'));
   });
 
+  it('does not write over a version saved by someone else since the editor was opened', async () => {
+    const opened = (await call('GET', '/v1/admin/home/pl', adminToken)).body;
+    const base = opened.versions[0].id;
+    const saved = await call('POST', '/v1/admin/home/pl/draft', adminToken, { content: opened.content, base });
+    assert.equal(saved.status, 200);
+    for (const what of ['draft', 'publish']) {
+      const r = await call('POST', `/v1/admin/home/pl/${what}`, adminToken, { content: opened.content, base });
+      assert.deepEqual([r.status, r.body.error], [409, 'newer_version'], what);
+    }
+    assert.equal((await call('POST', '/v1/admin/home/pl/publish', adminToken, { content: opened.content, base: saved.body.versions[0].id })).status, 200);
+  });
+
   it('brings an old version back as a draft, and a section back to its defaults', async () => {
     const state = (await call('GET', '/v1/admin/home/pl', adminToken)).body;
     const first = state.versions.at(-1);

@@ -31,7 +31,7 @@ export async function referralsPage(main = $('#main'), saved) {
 function settingsCard(main) {
   const s = data.settings;
   const enabled = el('input', { type: 'checkbox', checked: s.enabled });
-  const num = (value, min, max, step = 1) => el('input', { type: 'number', min, max, step, value });
+  const num = (value, min, max, step = 1) => el('input', { type: 'number', min, max, step, required: true, value });
   const days = num(s.redeemDays, 1, 365);
   const hours = num(s.hoursGoal, 0, 1000, 0.5);
   const playDays = num(s.daysGoal, 1, 365);

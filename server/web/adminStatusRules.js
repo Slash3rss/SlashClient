@@ -3,7 +3,7 @@
 // short status friends see ("Gra na SkyUp.pl · S3 (Wyspy)"), and what Discord shows there. The
 // server checks every pattern (both the game's Java and JavaScript must read it alike, and nothing
 // that backtracks for long); "Sprawdź" runs a rule against a pasted header. Changes go to the log.
-import { api, confirmModal, el, errorText, icon, redraw, toast } from './common.js';
+import { api, changedFrom, confirmModal, el, errorText, icon, redraw, toast } from './common.js';
 
 const ERRORS = {
   bad_server: 'Zły adres serwera (np. skyup.pl).', bad_name: 'Nazwa do 48 znaków.', bad_strip: 'Znaki do obcięcia: do 16.',
@@ -63,12 +63,14 @@ function defaultsCard() {
   const d = data.defaults;
   const largeImage = text(d.largeImage, 'https://… albo klucz, np. logo'), largeText = text(d.largeText, 'SlashClient', 128);
   const smallImage = text(d.smallImage, 'https://… (opcjonalnie)'), smallText = text(d.smallText, '', 128);
+  const read = () => ({ largeImage: largeImage.value, largeText: largeText.value, smallImage: smallImage.value, smallText: smallText.value });
+  const first = read();
   return el('div', { class: 'glass card', dataset: { keep: 'defaults' } },
     el('h3', { textContent: 'Discord: domyślny wygląd' }),
     el('p', { class: 'muted small', textContent: 'Obrazki w Rich Presence, gdy żadna reguła nie pasuje do serwera (albo reguła nie ma własnych). Puste: logo SlashClient. Obrazek to adres https (Discord pokazuje obrazki z zewnątrz) albo klucz zasobu z aplikacji Discord.' }),
     el('div', { class: 'sr-grid' }, field('Duży obrazek', largeImage), field('Tekst dużego obrazka', largeText), field('Mały obrazek', smallImage), field('Tekst małego obrazka', smallText)),
     el('button', { type: 'button', class: 'primary', onclick: async () => {
-      const res = await call('POST', '/v1/admin/status-defaults', { largeImage: largeImage.value, largeText: largeText.value, smallImage: smallImage.value, smallText: smallText.value });
+      const res = await call('POST', '/v1/admin/status-defaults', changedFrom(first, read()));
       if (res) { data = res; toast('Zapisano.'); draw('defaults'); }
     } }, icon('fa-solid fa-check'), 'Zapisz'));
 }
@@ -133,8 +135,10 @@ function card(r) {
       el('div', { class: 'muted', textContent: `Discord: ${res.discord.details || '(domyślnie)'} · ${res.discord.state || '(domyślnie)'}${res.discord.badge ? ` · mała ikonka: ${res.discord.badge}` : ''}` }));
   } }, icon('fa-solid fa-flask'), 'Sprawdź');
 
+  const first = read();
   const save = el('button', { type: 'button', class: 'primary', onclick: async () => {
-    const res = await call('POST', r.id ? `/v1/admin/status-rules/${r.id}` : '/v1/admin/status-rules', read());
+    // only what was changed here: another admin may have changed the rest meanwhile
+    const res = await (r.id ? call('POST', `/v1/admin/status-rules/${r.id}`, changedFrom(first, read())) : call('POST', '/v1/admin/status-rules', read()));
     if (res) { data = res; toast('Zapisano.'); draw(keep); }
   } }, icon('fa-solid fa-check'), 'Zapisz');
   const remove = el('button', { type: 'button', class: 'danger', onclick: async () => {

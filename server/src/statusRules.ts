@@ -586,7 +586,8 @@ export function createStatusRules(ctx: StatusRuleContext) {
     ['POST', /^\/v1\/admin\/status-defaults$/, async (req) => {
       const me = ctx.admin(req);
       const input = await ctx.body(req);
-      store.setDefaults(attempt(() => cleanDefaults(input)));
+      // (a field not sent stays as it is)
+      store.setDefaults(attempt(() => cleanDefaults({ ...store.defaults(), ...input })));
       changed();
       ctx.audit(me, 'partner_status_defaults', 'Discord');
       return list();

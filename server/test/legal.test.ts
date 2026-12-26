@@ -200,6 +200,10 @@ describe('legal documents in the admin panel', () => {
     assert.doesNotMatch(page, /NOT AN OFFICIAL/);
     assert.equal(pub.body.versions.length, 3);
 
+    // an editor opened before that does not write over it; one that says "anyway" (or an older panel) sends no number
+    for (const what of ['draft', 'publish']) assert.equal((await site.call('POST', `/v1/admin/legal/terms/pl/${what}`, boss, { body: 'stare', base: seeded.id })).body.error, 'newer_version', what);
+    assert.equal((await site.call('GET', '/v1/admin/legal/terms/pl', boss)).body.versions.length, 3);
+
     // restoring the seeded version makes it a draft; publishing it brings it back
     const restored = await site.call('POST', `/v1/admin/legal/versions/${seeded.id}/restore`, boss);
     assert.equal(restored.body.draft.body, seeded.body);

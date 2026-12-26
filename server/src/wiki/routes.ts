@@ -195,6 +195,10 @@ export function wikiRoutes(ctx: WikiContext) {
   const target = (slug: string, lang?: Lang) => `Wiki: ${titleOf(slug)}${lang ? ` (${lang.toUpperCase()})` : ''}`;
 
   /** The editor's view of one page: both languages, their versions and how they stand against the code. */
+  /** What the editor was opened with (`base`: the newest version it had; none from an older panel) against what there is now. */
+  const notNewer = (base: unknown, slug: string, l: Lang) => {
+    if (Number.isInteger(base) && (store.versions(slug, l, 1)[0]?.id ?? 0) > (base as number)) ctx.fail(409, 'newer_version');
+  };
   const editorView = (slug: string) => ({
     slug, path: pagePath('pl', slug),
     langs: Object.fromEntries(LANGS.map((l) => [l, {
@@ -377,7 +381,9 @@ export function wikiRoutes(ctx: WikiContext) {
     ['POST', /^\/v1\/admin\/wiki\/pages\/([a-z0-9-]{1,64})\/(\w+)\/draft$/, async (req, [slug, lang]) => {
       const me = ctx.admin(req);
       const l = pageOr404(slug, lang);
-      const v = store.saveDraft(slug, l, text((await body(req)).body), me);
+      const b = await body(req);
+      notNewer(b.base, slug, l);
+      const v = store.saveDraft(slug, l, text(b.body), me);
       ctx.audit(me, 'wiki_draft', target(slug, l), `wersja ${v.id}`);
       return editorView(slug);
     }],
@@ -385,6 +391,7 @@ export function wikiRoutes(ctx: WikiContext) {
       const me = ctx.admin(req);
       const l = pageOr404(slug, lang);
       const b = await body(req);
+      notNewer(b.base, slug, l);
       const v = store.publish(slug, l, text(b.body), me, note(b.note));
       ctx.audit(me, 'wiki_publish', target(slug, l), `wersja ${v.id}${v.note ? `: ${v.note}` : ''}`);
       return editorView(slug);

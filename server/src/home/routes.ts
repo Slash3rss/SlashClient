@@ -227,6 +227,10 @@ export function homeRoutes(ctx: HomeContext) {
   }
 
   const current = (lang: Lang): Content => (store.draft(lang) ?? store.published(lang))?.content ?? structuredClone(DEFAULTS[lang]);
+  /** What the editor was opened with (`base`: the newest version it had; none from an older panel) against what there is now. */
+  const notNewer = (base: unknown, l: Lang) => {
+    if (Number.isInteger(base) && (store.versions(l, 1)[0]?.id ?? 0) > (base as number)) ctx.fail(409, 'newer_version');
+  };
   const editorView = (lang: Lang) => {
     const published = store.published(lang);
     const draft = store.draft(lang);
@@ -317,7 +321,9 @@ export function homeRoutes(ctx: HomeContext) {
     ['POST', /^\/v1\/admin\/home\/(\w+)\/draft$/, async (req, [lang]) => {
       const me = ctx.admin(req);
       const l = langOr404(lang);
-      const content = checked((await json(req)).content, l);
+      const b = await json(req);
+      const content = checked(b.content, l);
+      notNewer(b.base, l);
       const before = current(l);
       const v = store.save(l, content, me);
       ctx.audit(me, 'home_draft', target(l), `wersja ${v.id}: ${changed(before, content, l)}`);
@@ -328,6 +334,7 @@ export function homeRoutes(ctx: HomeContext) {
       const l = langOr404(lang);
       const b = await json(req);
       const content = checked(b.content, l);
+      notNewer(b.base, l);
       const before = store.live(l);
       const v = store.save(l, content, me, { publish: true, note: note(b.note) });
       ctx.audit(me, 'home_publish', target(l), `wersja ${v.id}: ${changed(before, content, l)}${v.note ? ` – ${v.note}` : ''}`);

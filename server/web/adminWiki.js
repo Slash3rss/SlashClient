@@ -4,7 +4,7 @@
 // and a live preview (rendered by the server, exactly as the site shows it); it is saved as a draft
 // or published, and every version stays in the history to view, compare and restore. Pictures are
 // uploaded here and put into the text with the picker.
-import { $, ApiError, L, api, confirmModal, el, fmtDate, guard, icon, inView, openView, promptModal, toast, token, watchUnsaved } from './common.js';
+import { $, ApiError, L, api, confirmModal, el, fmtDate, guard, icon, inView, openView, promptModal, saveVersion, toast, token, watchUnsaved } from './common.js';
 import { diffView, lineDiff } from './adminLegal.js';
 import { iconField } from './iconPicker.js';
 
@@ -193,6 +193,8 @@ async function editor(slug, main) {
   /** Each language's text in the editor (kept when switching tabs) and what was last saved. */
   const work = {};
   const base = {};
+  /** The newest version each language's text comes from: one saved by someone else since is not written over unasked. */
+  const seen = {};
 
   // ---- the details shared by both languages, and each language's own ----
   const sectionSel = el('select', {}, ...sections.map((s) => el('option', { value: s.id, textContent: s.pl })));
@@ -220,6 +222,7 @@ async function editor(slug, main) {
   function loadLang(l, body) {
     const s = state.langs[l];
     const text = body ?? (s.draft ?? s.published)?.body ?? compose(shared(), '', '');
+    if (body === undefined) seen[l] = s.versions[0]?.id ?? 0;
     base[l] = text.replace(/\r\n?/g, '\n');
     const p = parse(base[l]);
     work[l] = { title: p.title, description: p.meta.description, content: p.content, meta: p.meta };
@@ -284,8 +287,9 @@ async function editor(slug, main) {
     fill();
   }
   /** Puts another text of a language in the editor (the code's, an older version), dropping what was typed there. */
-  function put(l, body) {
+  function put(l, body, next) {
     loadLang(l, body);
+    seen[l] = next.langs[l].versions[0]?.id ?? 0;
     if (l === lang) applyShared(work[l].meta);
   }
   function applyShared(m) {
@@ -312,8 +316,10 @@ async function editor(slug, main) {
         ok: 'Opublikuj', okIcon: 'fa-solid fa-upload',
       })) return;
     }
-    const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/${l}/${publish ? 'publish' : 'draft'}`, { body, note: note.value }));
+    const r = await guard(() => saveVersion(`/v1/admin/wiki/pages/${state.slug}/${l}/${publish ? 'publish' : 'draft'}`, { body, note: note.value }, seen[l],
+      async () => (await api('GET', `/v1/admin/wiki/pages/${state.slug}`)).langs[l].versions));
     if (!r) return;
+    seen[l] = r.langs[l].versions[0]?.id ?? 0;
     toast(publish ? 'Opublikowano.' : 'Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.');
     if (publish) note.value = '';
     base[l] = body;
@@ -342,7 +348,7 @@ async function editor(slug, main) {
         el('button', { class: 'small', title: 'Publikuje tekst z kodu; strona znów będzie się sama aktualizować po wdrożeniach.', onclick: async () => {
           if (!await confirmModal({ title: 'Przywrócić wersję z kodu?', text: `Strona (${LANG_NAMES[l]}) od razu pokaże tekst z kodu i znów będzie się aktualizować po wdrożeniach. Obecny tekst zostaje w historii.`, ok: 'Przywróć z kodu', okIcon: 'fa-solid fa-code', danger: dirty(lang) })) return;
           const r = await guard(() => api('POST', `/v1/admin/wiki/pages/${state.slug}/${l}/seed`));
-          if (r) { toast('Przywrócono wersję z kodu.'); put(l, r.langs[l].published.body); load(r); }
+          if (r) { toast('Przywrócono wersję z kodu.'); put(l, r.langs[l].published.body, r); load(r); }
         } }, icon('fa-solid fa-code'), 'Przywróć wersję z kodu'));
     }
     seedBox.replaceChildren(...parts);
@@ -373,7 +379,7 @@ async function editor(slug, main) {
       const restore = el('button', { title: 'Przywróć jako nowy szkic', onclick: async () => {
         if (dirty(l) && !await confirmModal({ title: `Przywrócić wersję #${v.id}?`, text: 'W edytorze są niezapisane zmiany. Przepadną, a ta wersja wróci jako nowy szkic.', ok: 'Przywróć', okIcon: 'fa-solid fa-clock-rotate-left', danger: true })) return;
         const r = await guard(() => api('POST', `/v1/admin/wiki/versions/${v.id}/restore`));
-        if (r) { toast(`Wersja #${v.id} przywrócona jako szkic — opublikuj, żeby trafiła na stronę.`); put(l, r.langs[l].draft?.body); load(r); }
+        if (r) { toast(`Wersja #${v.id} przywrócona jako szkic — opublikuj, żeby trafiła na stronę.`); put(l, r.langs[l].draft?.body, r); load(r); }
       } }, icon('fa-solid fa-clock-rotate-left'));
       return el('tr', {},
         el('td', { textContent: `#${v.id}` }),
