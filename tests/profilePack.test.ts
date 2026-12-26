@@ -114,6 +114,8 @@ describe('profile pack', () => {
 
   it('writes only the parts the player ticked', async () => {
     const game = await gameFolder();
+    // the mark of an open world: Windows would not let it be read while a game holds it
+    await fs.writeFile(path.join(game, 'saves/World/session.lock'), '\u2603');
     const zip = new AdmZip(await exportTo(game, ['mods', 'worlds']));
     const names = zip.getEntries().map((e) => e.entryName).filter((n) => !n.endsWith('/')).sort();
     assert.deepEqual(names, ['modrinth.index.json', 'overrides/mods/own.jar', 'overrides/saves/World/level.dat']);

@@ -96,6 +96,23 @@ describe('profile snapshots', () => {
     assert.deepEqual((await listSnapshots(dir)).map((s) => s.id), [ids[3], ids[1]]);
   });
 
+  it('holds what a linked folder has, and restores it without touching the folder it leads to', async () => {
+    const { base, game, dir, profile } = await setup();
+    const shared = path.join(base, 'shared');
+    await write(shared, 'a.toml', 'v=1');
+    await fs.rm(path.join(game, 'config'), { recursive: true });
+    await fs.symlink(shared, path.join(game, 'config'), 'junction');
+    // a link whose target is gone is no reason to have no snapshot
+    await fs.symlink(path.join(base, 'gone'), path.join(game, 'mods', 'broken'), 'junction');
+    await fs.symlink(game, path.join(shared, 'round'), 'junction');
+    const snap = await createSnapshot({ dir, gameDir: game, profile, reason: 'update' });
+    await write(shared, 'a.toml', 'v=2');
+    await restoreSnapshot(dir, snap.id, game);
+    assert.equal(await read(game, 'config/a.toml'), 'v=1');
+    assert.equal(await read(shared, 'a.toml'), 'v=2');
+    assert.equal(await read(game, 'mods/a.jar'), 'a v1');
+  });
+
   it('refuses ids that are paths', async () => {
     const { game, dir } = await setup();
     await assert.rejects(restoreSnapshot(dir, '../game', game));

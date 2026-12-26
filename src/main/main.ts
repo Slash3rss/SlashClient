@@ -41,7 +41,7 @@ import { registerJavaCompare } from './javaCompare';
 import type { JavaChoice } from './javaVendors';
 import { effectiveJavaVendor, type JavaVendor } from '../shared/javaVendors';
 import { paths } from './paths';
-import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, storeReadOnly, storeRecovered, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
+import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, sharingFolder, storeReadOnly, storeRecovered, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
 import { LOADER_NAMES, loaderVersions, pickLoaderVersion, type Loader } from './loaders';
 import {
   checkUpdates, contentFile, datapackFile, downloadModpack, identifyModpack, installMrpack, installProject, latestModpackVersion, listContentVersions,
@@ -124,7 +124,7 @@ import { addPreset, listPresets, looksSlim, readPreset, rememberSkin, removePres
 import fsp from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { backupWorld, deleteFile, listBackups, listClips, listScreenshots, listWorlds, restoreBackup } from './worlds';
-import { applySnapshot, clearReplacing, createSnapshot, deleteSnapshot, finishReplacing, listSnapshots, markReplacing, restoreSnapshot, wasReplacing } from './snapshots';
+import { applySnapshot, clearReplacing, copyContents, createSnapshot, deleteSnapshot, finishReplacing, listSnapshots, markReplacing, restoreSnapshot, wasReplacing } from './snapshots';
 import { exportWorld, importWorldZip, installDatapack, listDatapacks, readWorldZip, removeDatapack, type WorldZipSummary } from './worldFiles';
 import { getLang, t } from '../shared/i18n';
 import { APP_USER_MODEL_ID, cleanTarget, Notifier } from './notifications';
@@ -154,7 +154,11 @@ const games = new Map<string, RunningGame>();
 const launching = new Set<string>();
 /** Profiles whose files are being replaced (a modpack update, the account's copy): no Play and no form save meanwhile. */
 const updating = new Set<string>();
-const profileBusy = (id: string) => games.has(id) || launching.has(id) || updating.has(id);
+/** Also while another profile that plays in the same folder is: the files are the same ones. */
+const profileBusy = (id: string) => {
+  const profile = store.profiles.find((p) => p.id === id);
+  return [id, ...(profile ? sharingFolder(profile, store.profiles).map((p) => p.id) : [])].some((x) => games.has(x) || launching.has(x) || updating.has(x));
+};
 /** The profile's files are whole again: a launcher update that waited for it can install now. */
 function doneUpdating(id: string) {
   updating.delete(id);
@@ -668,10 +672,10 @@ async function folderSize(dir: string): Promise<number> {
 
 handle('profile:folderInfo', async (id: string) => {
   const profile = store.profiles.find((p) => p.id === id);
-  if (!profile) return { own: false, exists: false, sizeBytes: 0 };
+  if (!profile) return { own: false, shared: false, exists: false, sizeBytes: 0 };
   const dir = profileGameDir(profile);
   const exists = await fsp.stat(dir).then((s) => s.isDirectory(), () => false);
-  return { own: ownsGameDir(profile), exists, sizeBytes: exists ? await folderSize(dir) : 0 };
+  return { own: ownsGameDir(profile), shared: sharingFolder(profile, store.profiles).length > 0, exists, sizeBytes: exists ? await folderSize(dir) : 0 };
 });
 
 /** Profiles found again at start (shown once by the page), and the folders with a game but no profile. */
@@ -714,8 +718,8 @@ handle('profiles:recover', async (ids?: string[]) => {
 handle('profile:delete', async (id: string, trashFiles = false) => {
   if (store.profiles.length <= 1) throw new Error('Musi zostać przynajmniej jeden profil.');
   const profile = store.profiles.find((p) => p.id === id);
-  // the folder only when it is the launcher's own, to the system trash (it can be brought back), never while the game runs in it
-  if (trashFiles && profile && ownsGameDir(profile)) {
+  // the folder only when it is the launcher's own and no other profile plays in it, to the system trash (it can be brought back), never while the game runs in it
+  if (trashFiles && profile && ownsGameDir(profile) && !sharingFolder(profile, store.profiles).length) {
     if (profileBusy(id)) throw new Error(t('Najpierw zamknij grę tego profilu.'));
     const dir = profileGameDir(profile);
     if (await fsp.stat(dir).then(() => true, () => false)) await shell.trashItem(dir);
@@ -1539,14 +1543,9 @@ handle('profile:duplicate', async (id: string, worlds?: boolean) => {
   try {
     const from = profileGameDir(source);
     task.progress(t('Kopiowanie plików'), 0, 1);
-    await fsp.cp(from, profileGameDir(copy), {
-      recursive: true,
-      filter: (src) => {
-        const top = path.relative(from, src).split(path.sep)[0];
-        return !NOT_COPIED.has(top) && (withWorlds || top !== 'saves');
-      },
-    }).catch((err: NodeJS.ErrnoException) => {
-      if (err.code !== 'ENOENT') throw err; // a profile that was never started has no folder yet
+    await copyContents(from, profileGameDir(copy), (src) => {
+      const top = path.relative(from, src).split(path.sep)[0];
+      return !NOT_COPIED.has(top) && (withWorlds || top !== 'saves');
     });
     store.profiles.push(copy);
     await persist();
@@ -1578,8 +1577,14 @@ const packLinks = (gameDir: string): LinkResolver => async (files) => {
 const validParts = (parts: unknown): PackPart[] =>
   Array.isArray(parts) ? PACK_PARTS.filter((p) => parts.includes(p)) : DEFAULT_PARTS;
 
+/** A running game writes its worlds all the time: packed now, they could be broken ones. */
+function worldsAtRest(profile: Profile, parts: PackPart[]) {
+  if (parts.includes('worlds') && profileBusy(profile.id)) throw new Error(t('Najpierw zamknij grę tego profilu.'));
+}
+
 /** Writes a profile as a .mrpack with the chosen parts (export to a file, and sharing by code). */
 async function packProfile(profile: Profile, out: string, parts: PackPart[], onStage: Parameters<typeof installMrpack>[2], skip?: string[], forAccount = false) {
+  worldsAtRest(profile, parts);
   const gameVersion = await resolveVersionId(profile.versionId);
   // a pack needs an exact loader version; "newest stable" is resolved now
   let loaderVersion = profile.loaderVersion;
@@ -1599,6 +1604,7 @@ async function packProfile(profile: Profile, out: string, parts: PackPart[], onS
 handle('profile:export', async (id: string, parts?: PackPart[]) => {
   const profile = profileById(id);
   const chosen = validParts(parts);
+  worldsAtRest(profile, chosen);
   const { canceled, filePath } = await dialog.showSaveDialog(win!, {
     title: t('Eksportuj profil'),
     defaultPath: `${profile.name.replace(/[\\/:*?"<>|]/g, '_')}.mrpack`,
@@ -2435,7 +2441,8 @@ const pushLeftovers = () => Promise.all(store.profiles.filter((p) => p.syncOptio
 interface LaunchExtras { javaVendor?: JavaVendor; quitAfterBenchmark?: boolean; onJava?: (choice: JavaChoice) => void }
 async function launchGame(profileId: string, accountId: string, server?: string, world?: string, benchmark: boolean | 'scene' = false, extras: LaunchExtras = {}) {
   // a second click on Play (or the Java comparison) while the first one still installs does not start the profile twice
-  if (profileBusy(profileId)) throw new Error(updating.has(profileId) ? t('Poczekaj, aż skończy się aktualizacja profilu.') : t('Ten profil już działa.'));
+  if (updating.has(profileId) || sharingFolder(profileById(profileId), store.profiles).some((p) => updating.has(p.id))) throw new Error(t('Poczekaj, aż skończy się aktualizacja profilu.'));
+  if (games.has(profileId) || launching.has(profileId)) throw new Error(t('Ten profil już działa.'));
   launching.add(profileId);
   try {
     await startGame(profileId, accountId, server, world, benchmark, extras);

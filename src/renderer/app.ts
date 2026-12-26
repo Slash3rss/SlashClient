@@ -1971,11 +1971,13 @@ $('#profile-delete').addEventListener('click', async () => {
   $<HTMLInputElement>('#delete-files').checked = false;
   $('#delete-files-row').classList.add('hidden');
   $('#delete-foreign').classList.add('hidden');
+  $('#delete-shared').classList.add('hidden');
   $('#delete-size').textContent = '';
   $('#delete-modal').classList.remove('hidden');
-  const info: { own: boolean; exists: boolean; sizeBytes: number } | undefined = await guard(() => api.profileFolderInfo(deleting!));
+  const info: { own: boolean; shared: boolean; exists: boolean; sizeBytes: number } | undefined = await guard(() => api.profileFolderInfo(deleting!));
   if (!info || deleting !== profile?.id) return;
-  $('#delete-files-row').classList.toggle('hidden', !info.own || !info.exists);
+  $('#delete-files-row').classList.toggle('hidden', !info.own || info.shared || !info.exists);
+  $('#delete-shared').classList.toggle('hidden', !info.own || !info.shared || !info.exists);
   $('#delete-foreign').classList.toggle('hidden', info.own || !info.exists);
   if (info.exists) $('#delete-size').textContent = fmtSize(info.sizeBytes);
 });
@@ -3104,15 +3106,17 @@ async function checkContentUpdates(force = false) {
 
 async function applyUpdates(items: { type: string; projectId: string; latestVersionId: string; title: string; source?: 'curseforge' }[]) {
   if (!items.length) return;
+  // another profile may be on screen (with its own list of updates) by the time these are in
+  const profileId = contentProfileId();
   try {
-    await api.updateContent(contentProfileId(), items);
+    await api.updateContent(profileId, items);
   } catch (err) {
     // they stay on the list; which of a longer batch went in is asked the next time
     toast(errorText(err), true);
-    updatesAt = 0;
+    if (updatesFor === profileId) updatesAt = 0;
     return refreshInstalled(true);
   }
-  updates = updates.filter((u) => !items.some((i) => i.projectId === u.projectId && i.source === u.source));
+  if (updatesFor === profileId) updates = updates.filter((u) => !items.some((i) => i.projectId === u.projectId && i.source === u.source));
   await refreshInstalled(true);
 }
 

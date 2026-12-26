@@ -123,6 +123,7 @@ const EN: Record<string, string> = {
   'Profil zniknie z launchera.': 'The profile is removed from the launcher.',
   'Przenieś też folder gry do kosza ': 'Also move the game folder to the trash ',
   'Ten profil gra w folderze spoza launchera (np. zaimportowanym z innego), więc jego pliki zostaną na dysku.': 'This profile plays in a folder outside the launcher (e.g. imported from another one), so its files stay on disk.',
+  'W folderze gry tego profilu gra też inny profil, więc pliki zostaną na dysku.': "Another profile also plays in this profile's game folder, so the files stay on disk.",
   'Usuń profil': 'Delete profile',
   ' Usuń profil': ' Delete profile',
   'Folder gry jest w koszu': 'The game folder is in the trash',

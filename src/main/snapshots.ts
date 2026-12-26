@@ -45,6 +45,23 @@ function snapshotDir(dir: string, id: string): string {
 
 const exists = (p: string) => fs.access(p).then(() => true, () => false);
 
+/**
+ * Copies a file or folder; a folder linked from elsewhere is copied as what it holds (Windows refuses to copy
+ * the link itself). A link that leads nowhere, or back to a folder being copied (`inside`), is left out: fs.cp fails on those.
+ */
+export async function copyContents(src: string, dst: string, wanted: (src: string) => boolean = () => true, inside: string[] = []): Promise<void> {
+  if (!wanted(src)) return;
+  const stat = await fs.stat(src).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ENOENT' && err.code !== 'ELOOP') throw err;
+  });
+  if (stat?.isFile()) return fs.copyFile(src, dst);
+  if (!stat?.isDirectory()) return;
+  const real = await fs.realpath(src);
+  if (inside.includes(real)) return;
+  await fs.mkdir(dst, { recursive: true });
+  for (const name of await fs.readdir(src)) await copyContents(path.join(src, name), path.join(dst, name), wanted, [...inside, real]);
+}
+
 async function countFiles(dir: string): Promise<{ files: number; bytes: number }> {
   let files = 0;
   let bytes = 0;
@@ -81,7 +98,7 @@ export async function createSnapshot(opts: {
       const src = path.join(gameDir, rel);
       if (!(await exists(src))) continue;
       await fs.mkdir(path.dirname(path.join(files, rel)), { recursive: true });
-      await fs.cp(src, path.join(files, rel), { recursive: true });
+      await copyContents(src, path.join(files, rel));
     }
     const count = await countFiles(files);
     const info: SnapshotInfo = {

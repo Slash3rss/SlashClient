@@ -417,3 +417,13 @@ export async function backupForRollback(from: string, to: string): Promise<strin
 export function profileGameDir(profile: Profile): string {
   return profile.gameDir || path.join(paths.instances, profile.id);
 }
+
+/** The other profiles that play in this one's folder (or in a folder inside it): its files are theirs too. */
+export function sharingFolder(profile: Profile, all: Profile[]): Profile[] {
+  const at = (p: Profile) => {
+    const dir = path.resolve(profileGameDir(p)) + path.sep;
+    return process.platform === 'win32' ? dir.toLowerCase() : dir;
+  };
+  const mine = at(profile);
+  return all.filter((p) => p.id !== profile.id && at(p).startsWith(mine));
+}

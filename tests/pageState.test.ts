@@ -214,3 +214,30 @@ describe('files to download by hand from CurseForge', () => {
     assert.deepEqual(fresh.manualFiles, [file]);
   });
 });
+
+describe('updates applied while the player goes to another profile', () => {
+  it('leave the other profile\'s list of updates alone', async () => {
+    let shown = 'A';
+    let into = '';
+    let done = () => {};
+    const update = { projectId: 'sodium', source: undefined, type: 'mod' };
+    const scope = {
+      updates: [update], updatesFor: 'A', updatesAt: 5, contentProfileId: () => shown, refreshInstalled: async () => {}, toast: () => {}, errorText: String,
+      api: { updateContent: (id: string) => ((into = id), new Promise<void>((r) => (done = r))) },
+    };
+    const { applyUpdates } = runSource(APP, ['async function applyUpdates('], scope, ['applyUpdates']);
+    const first = applyUpdates([update]);
+    // B is opened and its own check finds the same mod older there too
+    shown = 'B';
+    Object.assign(scope, { updates: [update], updatesFor: 'B' });
+    done();
+    await first;
+    assert.equal(into, 'A');
+    assert.deepEqual(scope.updates, [update]);
+    // updated on the profile on screen, it goes from the list
+    const second = applyUpdates([update]);
+    done();
+    await second;
+    assert.deepEqual(scope.updates, []);
+  });
+});

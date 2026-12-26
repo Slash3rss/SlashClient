@@ -56,7 +56,7 @@ export function createLegalCard(root: HTMLElement, deps: { socialUrl: () => stri
   );
 }
 
-interface Notice { doc: LegalDoc; version: number; note: string }
+interface Notice { doc: LegalDoc; version: number; note: string; noteEn?: string }
 
 /** Shows each important change of a document the signed-in player has not seen yet, once. */
 export async function checkLegalNotices(api: any, toast: (message: string, isError?: boolean, action?: { label: string; run: () => void }) => void) {
@@ -70,7 +70,8 @@ export async function checkLegalNotices(api: any, toast: (message: string, isErr
   for (const n of notices) {
     if (!(n.doc in LEGAL_PATHS)) continue;
     const what = n.doc === 'privacy' ? t('Zaktualizowaliśmy politykę prywatności') : n.doc === 'support-terms' ? t('Zaktualizowaliśmy regulamin wsparcia') : t('Zaktualizowaliśmy regulamin');
-    toast(n.note ? `${what}: ${n.note}` : `${what}.`, false, {
+    const note = (getLang() === 'en' && n.noteEn) || n.note;
+    toast(note ? `${what}: ${note}` : `${what}.`, false, {
       label: t('Zobacz zmiany'),
       run: () => {
         const url = legalUrl(socialUrl(), n.doc);

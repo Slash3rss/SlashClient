@@ -6,6 +6,7 @@ import { downloadLink, type ManualFile } from './manualFiles';
 import type { StageProgress } from './modrinth';
 import { inGame } from './sharedPacks';
 import type { Profile } from './store';
+import { writeZip, type ZipItem } from './zip';
 import { t } from '../shared/i18n';
 
 /**
@@ -157,22 +158,22 @@ async function hashes(file: string): Promise<{ sha1: string; sha512: string; siz
 
 const exists = (p: string) => fs.stat(p).then((s) => s, () => undefined);
 
-/** Adds a file or a whole folder to the zip under overrides/; returns how many files went in. `skip`: paths the player unticked. */
-async function addOverride(zip: AdmZip, gameDir: string, rel: string, skip?: Set<string>): Promise<number> {
+/** Lists a file or a whole folder for the zip under overrides/; returns how many files went in. `skip`: paths the player unticked. */
+async function addOverride(items: ZipItem[], gameDir: string, rel: string, skip?: Set<string>): Promise<number> {
   if (skip?.has(rel)) return 0;
   const full = inGame(gameDir, rel);
   const stat = await exists(full);
   if (!stat) return 0;
   if (stat.isFile()) {
-    zip.addFile(`overrides/${rel}`, await fs.readFile(full));
+    items.push({ name: `overrides/${rel}`, file: full });
     return 1;
   }
   if (!stat.isDirectory()) return 0;
   let n = 0;
   for (const name of await fs.readdir(full)) {
-    // .disabled mods, the OS's .DS_Store and the like stay home
-    if (name.startsWith('.') || name.endsWith('.disabled')) continue;
-    n += await addOverride(zip, gameDir, `${rel}/${name}`, skip);
+    // .disabled mods, the OS's .DS_Store and the like stay home, and so does the mark of an open world (session.lock)
+    if (name.startsWith('.') || name.endsWith('.disabled') || name === 'session.lock') continue;
+    n += await addOverride(items, gameDir, `${rel}/${name}`, skip);
   }
   return n;
 }
@@ -214,7 +215,7 @@ export async function writeProfilePack(opts: {
 }): Promise<WriteResult> {
   const { gameDir, parts } = opts;
   const skip = new Set(opts.skip ?? []);
-  const zip = new AdmZip();
+  const items: ZipItem[] = [];
   const result: WriteResult = { linked: 0, bundled: 0, manual: 0 };
 
   // mods and packs: hash each enabled file, ask the sites about them
@@ -249,32 +250,32 @@ export async function writeProfilePack(opts: {
       manualFiles.push(byHand);
       result.manual++;
     } else {
-      zip.addFile(`overrides/${f.rel}`, await fs.readFile(inGame(gameDir, f.rel)));
+      items.push({ name: `overrides/${f.rel}`, file: inGame(gameDir, f.rel) });
       result.bundled++;
     }
   }
-  for (const rel of folders) result.bundled += await addOverride(zip, gameDir, rel, skip);
+  for (const rel of folders) result.bundled += await addOverride(items, gameDir, rel, skip);
 
   opts.onStage?.(t('Kopiowanie konfiguracji'), 0, 1);
-  if (parts.includes('config')) for (const item of CONFIG_ITEMS) await addOverride(zip, gameDir, item, skip);
-  if (parts.includes('options')) for (const file of OPTION_FILES) await addOverride(zip, gameDir, file, skip);
-  if (parts.includes('servers')) await addOverride(zip, gameDir, 'servers.dat', skip);
-  if (parts.includes('worlds')) await addOverride(zip, gameDir, 'saves', skip);
+  if (parts.includes('config')) for (const item of CONFIG_ITEMS) await addOverride(items, gameDir, item, skip);
+  if (parts.includes('options')) for (const file of OPTION_FILES) await addOverride(items, gameDir, file, skip);
+  if (parts.includes('servers')) await addOverride(items, gameDir, 'servers.dat', skip);
+  if (parts.includes('worlds')) await addOverride(items, gameDir, 'saves', skip);
   if (parts.includes('settings') && opts.settings) {
-    if (opts.settings.icon === 'custom') for (const icon of ICONS) await addOverride(zip, gameDir, icon);
+    if (opts.settings.icon === 'custom') for (const icon of ICONS) await addOverride(items, gameDir, icon);
     // the player left the settings file out of a share (its JVM arguments looked like they hold a password): the rest still goes
     const settings: ProfileSettings = { ...opts.settings, ...(skip.has(PROFILE_FILE) ? { jvmArgs: '' } : {}), ...(manualFiles.length ? { manualFiles } : {}) };
-    zip.addFile(PROFILE_FILE, Buffer.from(JSON.stringify({ format: 1, parts, ...settings }, null, 2)));
+    items.push({ name: PROFILE_FILE, data: Buffer.from(JSON.stringify({ format: 1, parts, ...settings }, null, 2)) });
   }
 
   const dependencies: Record<string, string> = { minecraft: opts.gameVersion };
   const loaderKey = ({ fabric: 'fabric-loader', quilt: 'quilt-loader', forge: 'forge', neoforge: 'neoforge' } as Record<string, string>)[opts.loader];
   if (loaderKey) dependencies[loaderKey] = opts.loaderVersion;
-  zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({
+  items.push({ name: 'modrinth.index.json', data: Buffer.from(JSON.stringify({
     formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name: opts.name, summary: t('Profil wyeksportowany z SlashClient'), files: indexFiles, dependencies,
-  }, null, 2)));
+  }, null, 2)) });
   opts.onStage?.(t('Zapisywanie paczki'), 0, 1);
-  await zip.writeZipPromise(opts.out);
+  await writeZip(opts.out, items);
   return result;
 }
 
