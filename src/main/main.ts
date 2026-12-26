@@ -1181,8 +1181,13 @@ handle('content:install', async (profileId: string, projectId: string, type: Con
     await keepSkipped(profile, gameDir, before);
   }
 });
+/** The profile as it is now: its form saved during a long download put a new object in its place, and changes to the old one are lost. */
+function asSaved(profile: Profile): Profile {
+  return store.profiles.find((p) => p.id === profile.id) ?? profile;
+}
 /** What the account copy leaves out ("Co pomijać") goes by file names: an update's new name takes the old one's place. */
-async function keepSkipped(profile: Profile, gameDir: string, before: ManifestEntry[]) {
+async function keepSkipped(started: Profile, gameDir: string, before: ManifestEntry[]) {
+  const profile = asSaved(started);
   if (!profile.cloudSkip?.length) return;
   const next = skipAfterUpdate(profile.cloudSkip, before, await readManifest(gameDir));
   if (next.join('\n') === profile.cloudSkip.join('\n')) return;
@@ -1190,7 +1195,8 @@ async function keepSkipped(profile: Profile, gameDir: string, before: ManifestEn
   await persist();
 }
 /** Adds files to download by hand to the profile's list (shown on the Mods page until they are in place). */
-async function rememberManual(profile: Profile, files: ManualFile[]) {
+async function rememberManual(started: Profile, files: ManualFile[]) {
+  const profile = asSaved(started);
   const known = new Map((profile.manualFiles ?? []).map((f) => [manualKey(f), f]));
   for (const f of files) known.set(manualKey(f), f);
   profile.manualFiles = [...known.values()];
@@ -2002,6 +2008,7 @@ const cloudProfiles = registerCloudProfiles({
     store.profiles.push(profile);
     store.settings.selectedProfileId = profile.id;
   },
+  making: (on) => void (on ? making++ : doneMaking()),
   linksFile: path.join(paths.root, 'cloud-profiles.json'), tempDir: path.join(app.getPath('temp'), 'slashclient-cloud'),
 });
 registerVersionMove({

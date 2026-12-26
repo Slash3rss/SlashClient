@@ -249,10 +249,14 @@ export async function downloadAll(
       emit();
     }
   };
-  try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, worker));
-  } finally {
-    clearInterval(ticker);
-  }
+  // after a failure no more files are started, and the ones under way end before the caller hears of it:
+  // it may put the old mods back or delete the folder, and nothing may be written there after that
+  let failed: { err: unknown } | undefined;
+  await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, () => worker().catch((err) => {
+    next = unique.length;
+    failed ??= { err };
+  })));
+  clearInterval(ticker);
+  if (failed) throw failed.err;
   emit(true);
 }

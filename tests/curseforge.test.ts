@@ -200,6 +200,19 @@ describe('curseforge modpack install', () => {
     await updateCurseForgePack(await packZip(dir, 'v3', [{ projectID: 1, fileID: 11 }, { projectID: 5, fileID: 51 }]), game);
     assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['jei.jar.disabled', 'new.jar']);
   });
+
+  it('an update removes the old version of a mod the pack carries inside itself', async () => {
+    const dir = await tmp();
+    const game = path.join(dir, 'game');
+    const carrying = (name: string, mod: string) => packZip(dir, name, [{ projectID: 5, fileID: 51 }], (z) => {
+      z.addFile(`overrides/mods/${mod}`, Buffer.from(mod));
+      z.addFile('overrides/mods/kept.jar', Buffer.from('kept'));
+    });
+    await installCurseForgePack(await carrying('v1', 'own-1.jar'), game);
+    await fs.rename(path.join(game, 'mods', 'kept.jar'), path.join(game, 'mods', 'kept.jar.disabled'));
+    await updateCurseForgePack(await carrying('v2', 'own-2.jar'), game);
+    assert.deepEqual((await fs.readdir(path.join(game, 'mods'))).sort(), ['kept.jar.disabled', 'new.jar', 'own-2.jar']);
+  });
 });
 
 describe('curseforge content', () => {
@@ -242,6 +255,17 @@ describe('curseforge content', () => {
     await assert.rejects(installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '11'), /nie nale.y do tego projektu/);
     assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['lib.jar']);
     assert.deepEqual((await listInstalled(game)).map((i) => i.filename), ['lib.jar']);
+  });
+
+  it('an update to a file name that differs only in capitals keeps the mod', async () => {
+    const game = await tmp();
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric');
+    blobs['Lib.jar'] = Buffer.from('lib 2');
+    files.push(file(23, 2, 'Lib.jar'));
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric', undefined, '23');
+    assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['Lib.jar']);
+    assert.equal(await fs.readFile(path.join(game, 'mods', 'Lib.jar'), 'utf8'), 'lib 2');
+    assert.deepEqual((await listInstalled(game)).map((i) => [i.filename, i.projectId]), [['Lib.jar', '2']]);
   });
 
   it('a mod switched off stays off when its new version has the same file name', async () => {

@@ -99,10 +99,12 @@ describe('datapacks in a world', () => {
     try {
       await Promise.all([pack('A', 'slow-a1'), pack('B', 'b1')]);
       await pack('B', 'b2');
+      // only the capitals changed: on Windows and macOS that is the same file
+      await pack('B', 'B2');
     } finally {
       globalThis.fetch = realFetch;
     }
-    assert.deepEqual((await listDatapacks(game, 'Moj Swiat')).map((d) => d.filename).sort(), ['b2.zip', 'slow-a1.zip']);
+    assert.deepEqual((await listDatapacks(game, 'Moj Swiat')).map((d) => d.filename).sort(), ['B2.zip', 'slow-a1.zip']);
   });
   it('lists zips and folder packs, and removes them', async () => {
     const game = await gameWithWorld();

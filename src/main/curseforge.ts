@@ -1,4 +1,5 @@
 import AdmZip from 'adm-zip';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,8 +7,8 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { modLoaders, PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, mergeManifest, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
-  type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
+  changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, isBundled, mergeManifest, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
+  type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type PackFile, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
 import { inGame, keepsOldPacks } from './sharedPacks';
 import type { ManualFile } from './manualFiles';
@@ -296,7 +297,7 @@ export async function installCurseForgeProject(
       await downloadAll([taskOf(file, dest)], onProgress, { verifyHash: true });
       // dropped only now: a failed download leaves the player the version they had
       const gone = type === 'resourcepack' && keepsOldPacks(gameDir) ? [] : previous;
-      for (const old of gone) await removeContent(gameDir, old.type, old.filename).catch(() => {});
+      for (const old of gone) await removeContent(gameDir, old.type, old.filename, dest).catch(() => {});
       // a dependency the profile already has under another file (another version, from the modpack): not twice
       if (type === 'mod' && id !== projectId && await presentMods.duplicateOf(filename)) {
         await fs.rm(dest, { force: true });
@@ -550,6 +551,7 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
 
   const prefix = `${manifest.overrides}/`;
   const overrides = zip.getEntries().filter((e) => !e.isDirectory && e.entryName.startsWith(prefix));
+  const bundled = new Map<string, PackFile>();
   let copied = 0;
   for (const entry of overrides) {
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
@@ -558,13 +560,15 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
     const dest = await packTarget(gameDir, rel);
     if (!dest) continue;
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.writeFile(dest, entry.getData());
+    const data = entry.getData();
+    await fs.writeFile(dest, data);
+    if (isBundled(rel)) bundled.set(rel, { path: rel, sha1: createHash('sha1').update(data).digest('hex') });
   }
 
   // remember what this pack version installed, so an update can remove files it no longer ships
   await fs.mkdir(path.join(gameDir, '.slashclient'), { recursive: true });
-  await writePackSnapshot(gameDir, placed);
-  if (update) await switchOffAgain(gameDir, placed, update.off);
+  await writePackSnapshot(gameDir, [...placed, ...bundled.values()]);
+  if (update) await switchOffAgain(gameDir, [...placed, ...bundled.keys()], update.off);
 
   return {
     name: manifest.name, gameVersion: manifest.gameVersion, loader: manifest.loader, loaderVersion: manifest.loaderVersion, manual,
@@ -574,10 +578,12 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
 
 /** Moves a CurseForge modpack profile to another version, like updateMrpack does for Modrinth. */
 export async function updateCurseForgePack(zipFile: string, gameDir: string, onStage?: StageProgress): Promise<CurseModpackInfo> {
-  const { manifest } = readCursePack(zipFile);
+  const { zip, manifest } = readCursePack(zipFile);
   const wanted = manifest.files.filter((f) => f.required);
   const files = wanted.length ? await bulk<CfFile>('/mods/files', 'fileIds', wanted.map((f) => f.fileID)) : [];
   const keep = new Set(files.map((f) => path.basename(f.fileName)));
+  const prefix = `${manifest.overrides}/`;
+  for (const e of zip.getEntries()) if (e.entryName.startsWith(prefix) && isBundled(e.entryName.slice(prefix.length))) keep.add(path.basename(e.entryName));
   const off = await dropOldPackFiles(gameDir, (rel) => keep.has(path.basename(rel)));
   return installCurseForgePack(zipFile, gameDir, onStage, { off });
 }

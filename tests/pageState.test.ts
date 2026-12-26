@@ -185,3 +185,32 @@ describe('the number of unread', () => {
     assert.deepEqual(calls, ['badge', 'frame', 'badge']);
   });
 });
+
+describe('files to download by hand from CurseForge', () => {
+  const file = { title: 'Kept', fileName: 'kept.jar', url: 'u', folder: 'mods' };
+  it('are asked about for the profile the mod went to, not the one picked meanwhile', async () => {
+    const opened: string[] = [];
+    let picked = 'A';
+    const { installHit } = runSource(APP, ['async function installHit('], {
+      contentType: 'mod', contentSource: 'curseforge', contentProfileId: () => picked, installing: new Set(), renderContent: () => {}, refreshInstalled: async () => {},
+      api: { installContent: async () => { picked = 'B'; return { manual: [file] }; } }, openManual: async (id: string) => void opened.push(id),
+    }, ['installHit']);
+    await installHit({ id: '1', title: 'x' });
+    assert.deepEqual(opened, ['A']);
+  });
+
+  it('stay on the list, like the new name in "Co pomijać", when the profile form was saved during the download', async () => {
+    const old = { id: 'A', cloudSkip: ['mods/a-1.jar'] };
+    const saved: { id: string; cloudSkip: string[]; manualFiles?: unknown[] } = { id: 'A', cloudSkip: ['mods/a-1.jar'] };
+    const { rememberManual, keepSkipped } = runSource('src/main/main.ts', ['function asSaved(', 'async function rememberManual(', 'async function keepSkipped('], {
+      store: { profiles: [saved] }, manualKey: (f: typeof file) => f.fileName, persist: async () => {}, readManifest: async () => [], skipAfterUpdate: () => ['mods/a-2.jar'],
+    }, ['rememberManual', 'keepSkipped']);
+    await rememberManual(old, [file]);
+    await keepSkipped(old, '', []);
+    assert.deepEqual(saved, { id: 'A', cloudSkip: ['mods/a-2.jar'], manualFiles: [file] });
+    // a profile still being made is not in the list yet
+    const fresh: { id: string; manualFiles?: unknown[] } = { id: 'NEW' };
+    await rememberManual(fresh, [file]);
+    assert.deepEqual(fresh.manualFiles, [file]);
+  });
+});

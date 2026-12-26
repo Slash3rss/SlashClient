@@ -4001,9 +4001,10 @@ async function installHit(hit: ProjectHit, versionId?: string) {
     if (contentType === 'modpack') offerManual(await api.installModpack(hit.id, hit.title, hit.iconUrl, versionId, contentSource));
     else if (world) await api.installDatapack(contentProfileId(), world, hit.id, hit.title, hit.iconUrl, versionId);
     else {
-      const res: { manual: ManualFile[] } = await api.installContent(contentProfileId(), hit.id, contentType, hit.title, hit.iconUrl, versionId, contentSource);
+      const profileId = contentProfileId();
+      const res: { manual: ManualFile[] } = await api.installContent(profileId, hit.id, contentType, hit.title, hit.iconUrl, versionId, contentSource);
       await refreshInstalled();
-      if (res.manual.length) await openManual(contentProfileId());
+      if (res.manual.length) await openManual(profileId);
     }
   } catch {
     // already reported in the task panel

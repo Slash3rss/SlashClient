@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { runInstaller } from '../src/main/loaders';
+import { loaderVersions, pickLoaderVersion, runInstaller } from '../src/main/loaders';
 
 /** Node stands in for Java: the "installer" fails the first time with `says`, then works. */
 async function run(says: string, otherJava?: () => Promise<string>) {
@@ -29,5 +29,28 @@ describe('Forge and NeoForge installer', () => {
   it('fails at once for any other reason, or without another Java', async () => {
     await assert.rejects(run('no internet', async () => assert.fail('another Java would not help')), /Forge/);
     await assert.rejects(run('  Processor failed, invalid outputs:'), /Forge/);
+  });
+});
+
+describe('NeoForge versions of a game version', () => {
+  it('are not the ones of its later patches', async () => {
+    const real = globalThis.fetch;
+    const versions = ['21.0.167', '21.1.200', '26.1.0.19-beta', '26.1.0.40', '26.1.1.15', '26.1.2.130', '26.3.0.119', '26.4.0.8-beta', '26.4.1.5'];
+    globalThis.fetch = (async () => Response.json({ versions })) as typeof fetch;
+    try {
+      const list = async (game: string) => (await loaderVersions('neoforge', game)).map((v) => v.version);
+      assert.deepEqual(await list('26.1'), ['26.1.0.40', '26.1.0.19-beta']);
+      assert.deepEqual(await list('26.1.2'), ['26.1.2.130']);
+      assert.deepEqual(await list('26.3'), ['26.3.0.119']);
+      assert.deepEqual(await list('26.4'), ['26.4.0.8-beta']);
+      assert.deepEqual(await list('1.21'), ['21.0.167']);
+      assert.deepEqual(await list('1.21.1'), ['21.1.200']);
+      // a profile saved with the wrong one starts its own game again; one that fits, or an older game's, is kept
+      assert.equal(await pickLoaderVersion('neoforge', '26.1', '26.1.2.130'), '26.1.0.40');
+      assert.equal(await pickLoaderVersion('neoforge', '26.1', '26.1.0.19-beta'), '26.1.0.19-beta');
+      assert.equal(await pickLoaderVersion('neoforge', '1.20.1', '47.1.84'), '47.1.84');
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

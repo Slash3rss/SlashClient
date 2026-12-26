@@ -1,4 +1,5 @@
 import AdmZip from 'adm-zip';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -230,7 +231,7 @@ export async function cachedModFile(slugOrId: string, gameVersion: string, loade
     await downloadAll([{ url: file.url, dest, sha1: file.hashes.sha1, size: file.size }], undefined, { verifyHash: true });
   }
   // only one version in the folder, or Fabric would see the mod twice
-  for (const f of present) if (f !== path.basename(dest)) await fs.rm(path.join(dir, f), { force: true });
+  for (const f of present) if (f !== path.basename(dest) && !(await sameFile(path.join(dir, f), dest))) await fs.rm(path.join(dir, f), { force: true });
   await fs.writeFile(marker, JSON.stringify({ key, at: now, file: path.basename(dest) })).catch(() => undefined);
   return dest;
 }
@@ -372,11 +373,19 @@ export async function setEnabled(gameDir: string, type: ContentType, filename: s
   else await fs.rename(file, `${file}.disabled`);
 }
 
-export async function removeContent(gameDir: string, type: ContentType, filename: string): Promise<void> {
+export async function removeContent(gameDir: string, type: ContentType, filename: string, replacedBy?: string): Promise<void> {
   const file = contentFile(gameDir, type, filename);
-  await fs.rm(file, { force: true });
+  // the new version took this very file's place: it only gets the new spelling
+  if (replacedBy && await sameFile(file, replacedBy)) await fs.rename(file, replacedBy);
+  else await fs.rm(file, { force: true });
   await fs.rm(`${file}.disabled`, { force: true });
   await changeManifest(gameDir, (current) => current.filter((m) => !(m.type === type && m.filename === filename)));
+}
+
+/** Whether two names are one file: on Windows and macOS "MyMod.jar" and "mymod.jar" are, on Linux not. */
+export async function sameFile(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([a, b].map((file) => fs.stat(file, { bigint: true }).catch(() => undefined)));
+  return !!x && !!y && x.ino === y.ino && x.dev === y.dev;
 }
 
 /** The file of a datapack to download: the given version, or the newest one for this game version. */
@@ -445,7 +454,7 @@ export async function installProject(
     await downloadAll([{ url: file.url, dest, sha1: file.hashes.sha1, size: file.size }], onProgress, { verifyHash: true });
     // dropped only now: a failed download leaves the player the version they had
     const gone = type === 'resourcepack' && keepsOldPacks(gameDir) ? [] : previous;
-    for (const old of gone) await removeContent(gameDir, old.type, old.filename).catch(() => {});
+    for (const old of gone) await removeContent(gameDir, old.type, old.filename, dest).catch(() => {});
     // a dependency the profile already has (another version, from a modpack or the other site): not twice
     if (type === 'mod' && id !== projectId && await present.duplicateOf(path.basename(dest))) {
       await fs.rm(dest, { force: true });
@@ -624,10 +633,14 @@ async function modIdOf(file: string): Promise<string | undefined> {
  */
 export async function dropOldPackFiles(gameDir: string, kept: (rel: string) => boolean): Promise<Set<string>> {
   const off = new Set<string>();
-  for (const rel of await readPackSnapshot(gameDir)) {
+  for (const entry of await readPackSnapshot(gameDir)) {
+    const { path: rel, sha1 } = typeof entry === 'string' ? { path: entry, sha1: undefined } : entry;
     // a shared resource pack may be another profile's too: an update of this one never takes it away
     if (kept(rel) || rootOf(gameDir, rel) !== gameDir) continue;
     const file = safeJoin(gameDir, rel);
+    // the player put a file of their own under this name: it stays
+    const changed = async (f: string) => (await there(f)) && (await sha1File(f)) !== sha1;
+    if (sha1 && ((await changed(file)) || (await changed(`${file}.disabled`)))) continue;
     const id = /\.jar$/i.test(rel) && !(await there(file)) ? await modIdOf(`${file}.disabled`) : undefined;
     if (id) off.add(id);
     await fs.rm(file, { force: true });
@@ -646,6 +659,9 @@ export async function switchOffAgain(gameDir: string, placed: string[], off: Set
     if (id && off.has(id)) await fs.rename(file, `${file}.disabled`);
   }
 }
+
+/** Mods and packs a modpack carries inside itself instead of as a link. Its configs are not counted: those the player may have changed. */
+export const isBundled = (rel: string) => /^(mods|resourcepacks|shaderpacks)\/.+\.(jar|zip)$/i.test(rel);
 
 /** Reads a .mrpack, downloads its files into `gameDir` and copies its overrides. */
 export type StageProgress = (stage: string, done: number, total: number, stats?: { bytes: number; totalBytes: number; speed: number }) => void;
@@ -677,6 +693,7 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
   const overrides = zip.getEntries().filter((e) => !e.isDirectory && /^(overrides|client-overrides)\//.test(e.entryName) && include(e.entryName.replace(/^[^/]+\//, '')))
     // the client's own files win over the shared ones (the .mrpack format), whatever order the zip keeps them in
     .sort((a, b) => Number(a.entryName.startsWith('client-')) - Number(b.entryName.startsWith('client-')));
+  const bundled = new Map<string, PackFile>();
   let copied = 0;
   for (const entry of overrides) {
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
@@ -686,13 +703,15 @@ export async function installMrpack(mrpack: string, gameDir: string, onStage?: S
     const dest = await packTarget(gameDir, m[2]);
     if (!dest) continue;
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.writeFile(dest, entry.getData());
+    const data = entry.getData();
+    await fs.writeFile(dest, data);
+    if (isBundled(m[2])) bundled.set(m[2], { path: m[2], sha1: createHash('sha1').update(data).digest('hex') });
   }
 
   // remember what this pack version installed, so an update can remove files it no longer ships
   await fs.mkdir(path.join(gameDir, '.slashclient'), { recursive: true });
-  await writePackSnapshot(gameDir, placed);
-  if (update) await switchOffAgain(gameDir, placed, update.off);
+  await writePackSnapshot(gameDir, [...placed, ...bundled.values()]);
+  if (update) await switchOffAgain(gameDir, [...placed, ...bundled.keys()], update.off);
 
   return {
     name: index.name,
@@ -709,20 +728,23 @@ export async function playerKeeps(gameDir: string, rel: string): Promise<boolean
   return !!own && fs.access(safeJoin(gameDir, own)).then(() => true, () => false);
 }
 
+/** A file of the pack: a path, or for one it carried inside itself the path with its checksum (older launchers skip these). */
+export type PackFile = string | { path: string; sha1: string };
+
 export const packSnapshot = (gameDir: string) => path.join(gameDir, '.slashclient', 'modpack-files.json');
 
 /** What the installed pack version placed; none when the list is missing or cut short (the update then removes nothing). */
-export async function readPackSnapshot(gameDir: string): Promise<string[]> {
+export async function readPackSnapshot(gameDir: string): Promise<PackFile[]> {
   try {
     const list: unknown = JSON.parse(await fs.readFile(packSnapshot(gameDir), 'utf8'));
-    return Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
+    return Array.isArray(list) ? list.filter((p): p is PackFile => typeof p === 'string' || (typeof p?.path === 'string' && typeof p.sha1 === 'string')) : [];
   } catch {
     return [];
   }
 }
 
 /** The list written aside and put in place at once, so a crash mid-write never leaves it cut short. */
-export async function writePackSnapshot(gameDir: string, files: string[]) {
+export async function writePackSnapshot(gameDir: string, files: PackFile[]) {
   const to = packSnapshot(gameDir);
   await fs.mkdir(path.dirname(to), { recursive: true });
   const tmp = `${to}.${process.pid}.${Date.now()}.tmp`;
@@ -741,6 +763,10 @@ export async function updateMrpack(mrpack: string, gameDir: string, onStage?: St
   if (!indexEntry) throw new Error('To nie jest modpack Modrinth (.mrpack).');
   const index = JSON.parse(indexEntry.getData().toString('utf8')) as MrpackIndex;
   const keep = new Set(index.files.filter((f) => f.env?.client !== 'unsupported').map((f) => path.normalize(f.path)));
+  for (const e of zip.getEntries()) {
+    const rel = e.entryName.replace(/^(client-)?overrides\//, '');
+    if (rel !== e.entryName && isBundled(rel)) keep.add(path.normalize(rel));
+  }
   const off = await dropOldPackFiles(gameDir, (rel) => keep.has(path.normalize(rel)));
   return installMrpack(mrpack, gameDir, onStage, undefined, { off });
 }

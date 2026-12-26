@@ -55,6 +55,8 @@ export interface CloudLink {
   settingsHash: string;
   /** Upload by itself after each game session. */
   auto: boolean;
+  /** The SlashClient account the copy is on; links made by older launchers do not say. */
+  owner?: string;
 }
 
 /**
@@ -211,20 +213,36 @@ export class CloudLinks {
     return this.loaded;
   }
 
-  async get(profileId: string): Promise<CloudLink | undefined> {
-    await this.load();
-    return this.links[profileId];
+  /**
+   * Each SlashClient account used on this computer has a link of its own to a profile: the first one's is under the
+   * profile's id (as older launchers read it), another's under "id@account". One without an owner is anybody's.
+   */
+  private key(profileId: string, owner?: string): string {
+    const own = `${profileId}@${owner}`;
+    const first = this.links[profileId];
+    return owner && (this.links[own] || (first?.owner && first.owner !== owner)) ? own : profileId;
   }
 
-  async all(): Promise<Record<string, CloudLink>> {
+  async get(profileId: string, owner?: string): Promise<CloudLink | undefined> {
     await this.load();
-    return { ...this.links };
+    return this.links[this.key(profileId, owner)];
   }
 
-  async set(profileId: string, link: CloudLink | undefined): Promise<void> {
+  /** The links of this account, by profile. */
+  async all(owner?: string): Promise<Record<string, CloudLink>> {
     await this.load();
-    if (link) this.links[profileId] = link;
-    else delete this.links[profileId];
+    const ids = new Set(Object.keys(this.links).map((key) => key.split('@')[0]));
+    return Object.fromEntries([...ids].flatMap((id) => {
+      const link = this.links[this.key(id, owner)];
+      return link ? [[id, link]] : [];
+    }));
+  }
+
+  async set(profileId: string, link: CloudLink | undefined, owner = link?.owner): Promise<void> {
+    await this.load();
+    const key = this.key(profileId, owner);
+    if (link) this.links[key] = link;
+    else delete this.links[key];
     const json = JSON.stringify(this.links, null, 2);
     const write = async () => {
       await fs.mkdir(path.dirname(this.file), { recursive: true });
@@ -287,6 +305,15 @@ export async function cloudInfo(server: string, token: string, id: string): Prom
   if (res.status === 404) return undefined;
   if (!res.ok) await failed(res);
   return ((await res.json()) as { profile: CloudProfile }).profile;
+}
+
+/** The SlashClient account a session belongs to. */
+async function accountId(server: string, token: string): Promise<string> {
+  const res = await netFetch(`${base(server)}/v1/me`, { headers: headers(token), signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) await failed(res);
+  const { id } = (await res.json()) as { id?: unknown };
+  if (typeof id !== 'string' || !id) throw new CloudError(undefined, res.status);
+  return id;
 }
 
 const mb = (bytes: number) => Math.max(0.1, Math.round((bytes / 1024 / 1024) * 10) / 10);
@@ -410,6 +437,8 @@ type Stage = (stage: string, done: number, total: number) => void;
 interface Task { progress: Stage; finish: (ok: boolean, message: string, profileId?: string, missing?: number, action?: 'cloud') => void }
 
 export interface CloudDeps {
+  /** A new profile is being filled from the account, or no longer: a launcher update waits for it. */
+  making?: (on: boolean) => void;
   handle: Handle;
   profiles: () => Profile[];
   gameDir: (profile: Profile) => string;
@@ -470,26 +499,38 @@ export function registerCloudProfiles(deps: CloudDeps) {
     }
   }
 
+  /** The session with the account it belongs to (asked once for each session): choosing another Minecraft account may switch it. */
+  let known: { token: string; owner: string } | undefined;
+  async function session(): Promise<{ server: string; token: string; owner: string }> {
+    const now = deps.session();
+    if (known?.token !== now.token) known = { token: now.token, owner: await accountId(now.server, now.token) };
+    return { ...now, owner: known.owner };
+  }
+
   async function status(profileId: string): Promise<CloudStatus> {
     const profile = profileById(profileId);
-    const link = await links.get(profileId);
     const skipped = profile.cloudSkip?.length ?? 0;
-    if (!deps.signedIn()) return { signedIn: false, link, skipped };
+    if (!deps.signedIn()) return { signedIn: false, link: await links.get(profileId), skipped };
+    const { server, token, owner } = await session();
+    const link = await links.get(profileId, owner);
     if (!link) return { signedIn: true, skipped };
-    const { server, token } = deps.session();
     const remote = await cloudInfo(server, token, link.cloudId);
+    // a link from an older launcher: the copy is on this account, so the link is this account's
+    const now = remote && !link.owner ? await links.get(profileId, owner) : undefined;
+    if (now && !now.owner) await links.set(profileId, { ...now, owner });
     const localChanged = await changedSince(deps.gameDir(profile), profile, link);
     return { signedIn: true, link, remote, localChanged, skipped, action: cloudAction(link, remote, localChanged) };
   }
 
-  /** Packs and uploads; a conflict is an answer (the page asks the player), not an error. */
-  async function upload(profileId: string, force: boolean): Promise<{ conflict?: CloudProfile; profile?: CloudProfile }> {
+  /** Packs and uploads; a conflict is an answer (the page asks the player), not an error. `only`: to this account, or not at all. */
+  async function upload(profileId: string, force: boolean, only?: string): Promise<{ conflict?: CloudProfile; profile?: CloudProfile }> {
     const profile = profileById(profileId);
     if (deps.running(profileId)) throw new Error(t('Zamknij grę tego profilu przed synchronizacją.'));
-    const session = deps.session();
+    const { owner, ...account } = await session();
+    if (only && owner !== only) return {};
     return locked(profileId, async () => {
-      const known = await links.get(profileId);
-      const link = known ?? { cloudId: newCloudId(), revision: 0, syncedAt: 0, settingsHash: '', auto: true };
+      const linked = await links.get(profileId, owner);
+      const link = linked ?? { cloudId: newCloudId(), revision: 0, syncedAt: 0, settingsHash: '', auto: true };
       const task = deps.startTask(t('Zapisywanie na koncie: {0}', profile.name));
       const file = await tempFile();
       // changes made while packing count as newer than this copy
@@ -498,16 +539,16 @@ export function registerCloudProfiles(deps: CloudDeps) {
       try {
         const { gameVersion } = await deps.pack(profile, file, CLOUD_PARTS, task.progress);
         task.progress(t('Wysyłanie na serwer'), 0, 1);
-        const saved = await uploadCloud({ ...session, id: link.cloudId, file, name: profile.name, gameVersion, loader: profile.loader, base: link.revision, force });
+        const saved = await uploadCloud({ ...account, id: link.cloudId, file, name: profile.name, gameVersion, loader: profile.loader, base: link.revision, force });
         // the link as it is now: automatic sync may have been turned off meanwhile, and a link removed stays removed
-        const now = known ? await links.get(profileId) : link;
-        if (now) await links.set(profileId, { ...now, revision: saved.revision, syncedAt: startedAt, settingsHash: sentSettings });
+        const now = linked ? await links.get(profileId, owner) : link;
+        if (now) await links.set(profileId, { ...now, revision: saved.revision, syncedAt: startedAt, settingsHash: sentSettings, owner });
         task.finish(true, t('Profil {0} jest zapisany na koncie.', profile.name));
         return { profile: saved };
       } catch (err) {
         if (err instanceof CloudError && err.code === 'cloud_conflict') {
           task.finish(false, t('Profil {0} zmienił się na koncie z innego komputera: wybierz, którą wersję zostawić.', profile.name), profileId, 0, 'cloud');
-          return { conflict: await cloudInfo(session.server, session.token, link.cloudId) };
+          return { conflict: await cloudInfo(account.server, account.token, link.cloudId) };
         }
         task.finish(false, t('Nie udało się zapisać profilu na koncie: {0}', (err as Error).message));
         throw err;
@@ -521,9 +562,9 @@ export function registerCloudProfiles(deps: CloudDeps) {
   async function download(profileId: string): Promise<void> {
     const profile = profileById(profileId);
     if (deps.running(profileId)) throw new Error(t('Zamknij grę tego profilu przed synchronizacją.'));
-    const link = await links.get(profileId);
+    const { server, token, owner } = await session();
+    const link = await links.get(profileId, owner);
     if (!link) throw new Error(t('Ten profil nie jest zapisany na koncie.'));
-    const { server, token } = deps.session();
     await locked(profileId, async () => {
       // the game may have been started while this waited behind an upload: its files are not replaced under it
       // (asked before the hold, which itself counts as busy)
@@ -543,8 +584,8 @@ export function registerCloudProfiles(deps: CloudDeps) {
         // taken before saving: what the player changes from now on counts as newer
         const synced = { revision, syncedAt: Date.now(), settingsHash: settingsHash(profile) };
         await deps.persist();
-        const now = await links.get(profileId);
-        if (now) await links.set(profileId, { ...now, ...synced });
+        const now = await links.get(profileId, owner);
+        if (now) await links.set(profileId, { ...now, ...synced, owner });
         task.finish(true, t('Profil {0} ma teraz wersję z konta.', profile.name), profile.id);
       } catch (err) {
         // the old mods were already deleted when a download failed: the snapshot puts them back
@@ -565,9 +606,10 @@ export function registerCloudProfiles(deps: CloudDeps) {
   /** Turns the automatic upload after each game session on or off. */
   handle('cloud:setAuto', async (profileId: string, on: boolean) => {
     profileById(profileId);
-    const link = await links.get(profileId);
-    if (link) await links.set(profileId, { ...link, auto: !!on });
-    return links.get(profileId);
+    const { owner } = await session();
+    const link = await links.get(profileId, owner);
+    if (link) await links.set(profileId, { ...link, auto: !!on }, owner);
+    return links.get(profileId, owner);
   });
 
   handle('cloud:files', async (profileId: string) => {
@@ -582,24 +624,25 @@ export function registerCloudProfiles(deps: CloudDeps) {
 
   /** The account's profiles, with the local profile each one is (when it is on this computer). */
   handle('cloud:list', async () => {
-    const { server, token } = deps.session();
+    const { server, token, owner } = await session();
     const res = await listCloud(server, token);
     const ids = new Set(deps.profiles().map((p) => p.id));
     const local: Record<string, string> = {};
-    for (const [profileId, link] of Object.entries(await links.all())) if (ids.has(profileId)) local[link.cloudId] = profileId;
+    for (const [profileId, link] of Object.entries(await links.all(owner))) if (ids.has(profileId)) local[link.cloudId] = profileId;
     return { ...res, local };
   });
   /** A profile of the account as a new profile on this computer, synced from now on. */
   handle('cloud:restore', async (cloudId: string) => {
     if (!validCloudId(cloudId)) throw new Error(t('Tego profilu nie ma już na koncie.'));
+    const { server, token, owner } = await session();
     const ids = new Set(deps.profiles().map((p) => p.id));
-    for (const [profileId, link] of Object.entries(await links.all())) {
+    for (const [profileId, link] of Object.entries(await links.all(owner))) {
       if (link.cloudId === cloudId && ids.has(profileId)) throw new Error(t('Ten profil jest już na tym komputerze: {0}.', profileById(profileId).name));
     }
-    const { server, token } = deps.session();
     const task = deps.startTask(t('Pobieranie profilu z konta'));
     const file = await tempFile();
     let fresh: Profile | undefined;
+    deps.making?.(true);
     try {
       task.progress(t('Pobieranie z serwera'), 0, 1);
       const revision = await downloadCloud(server, token, cloudId, file);
@@ -608,7 +651,7 @@ export function registerCloudProfiles(deps: CloudDeps) {
       profile.name = uniqueName(profile.name, deps.profiles().map((p) => p.name));
       deps.add(profile);
       await deps.persist();
-      await links.set(profile.id, { cloudId, revision, syncedAt: Date.now(), settingsHash: settingsHash(profile), auto: true });
+      await links.set(profile.id, { cloudId, revision, syncedAt: Date.now(), settingsHash: settingsHash(profile), auto: true, owner });
       task.finish(true, t('Pobrano profil {0} z konta.', profile.name), profile.id);
       return profile.id;
     } catch (err) {
@@ -618,22 +661,27 @@ export function registerCloudProfiles(deps: CloudDeps) {
       throw err;
     } finally {
       await fs.rm(file, { force: true }).catch(() => {});
+      deps.making?.(false);
     }
   });
   handle('cloud:delete', async (cloudId: string) => {
     if (!validCloudId(cloudId)) return;
-    const { server, token } = deps.session();
+    const { server, token, owner } = await session();
     await deleteCloud(server, token, cloudId);
-    for (const [profileId, link] of Object.entries(await links.all())) if (link.cloudId === cloudId) await links.set(profileId, undefined);
+    for (const [profileId, link] of Object.entries(await links.all(owner))) if (link.cloudId === cloudId) await links.set(profileId, undefined, owner);
   });
 
   return {
     /** After a game session: profiles with automatic sync go to the account (a conflict is left for the player). */
     async afterGame(profileId: string): Promise<void> {
-      const link = await links.get(profileId);
-      if (!link?.auto || !deps.signedIn() || busy.has(profileId)) return;
+      if (!deps.signedIn() || busy.has(profileId)) return;
+      const { owner } = await session();
+      const link = await links.get(profileId, owner);
+      if (!link?.auto) return;
       const now = await status(profileId);
-      if (now.action === 'upload') await upload(profileId, false);
+      // an older launcher's link whose copy is not here: it may be another account's, so only the player sends it
+      if (!link.owner && !now.remote) return;
+      if (now.action === 'upload') await upload(profileId, false, owner);
       else if (now.action === 'conflict' || now.action === 'download') {
         const profile = profileById(profileId);
         // the card's button opens the profile and asks right away (the same as "Synchronizuj teraz")

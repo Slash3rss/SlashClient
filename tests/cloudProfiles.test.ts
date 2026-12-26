@@ -273,7 +273,7 @@ describe('downloading the account copy', () => {
     await fs.mkdir(path.join(game, 'mods'), { recursive: true });
     await fs.writeFile(path.join(game, 'mods', 'mine.jar'), 'mine');
     const pack = () => zip.toBuffer();
-    const server = http.createServer((req, res) => (req.url?.endsWith('.jar') ? res.writeHead(404).end() : res.writeHead(200, { 'x-cloud-revision': '2' }).end(pack())));
+    const server = http.createServer((req, res) => (req.url === '/v1/me' ? res.end('{"id":"a"}') : req.url?.endsWith('.jar') ? res.writeHead(404).end() : res.writeHead(200, { 'x-cloud-revision': '2' }).end(pack())));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as { port: number }).port;
     // the account's copy names a mod whose download fails (404)
@@ -322,6 +322,7 @@ describe('downloading the account copy', () => {
     let during: () => unknown = () => {};
     const server = http.createServer(async (req, res) => {
       res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/me') return void res.end('{"id":"a"}');
       if (req.method !== 'PUT') return void res.end(JSON.stringify({ profiles: [], limits: { maxBytes: 1e9 } }));
       for await (const _ of req);
       await during();
@@ -372,7 +373,7 @@ describe('downloading the account copy', () => {
     await fs.mkdir(path.join(dir, 'game'));
     const zip = new AdmZip();
     zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'P', dependencies: { minecraft: '1.21.4', 'fabric-loader': '0.16.9' }, files: [] })));
-    const server = http.createServer((_req, res) => res.writeHead(200, { 'x-cloud-revision': '2' }).end(zip.toBuffer()));
+    const server = http.createServer((req, res) => (req.url === '/v1/me' ? res.end('{"id":"a"}') : res.writeHead(200, { 'x-cloud-revision': '2' }).end(zip.toBuffer())));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as { port: number }).port;
     const linksFile = path.join(dir, 'links.json');
@@ -407,11 +408,13 @@ describe('downloading the account copy', () => {
       files: [{ path: 'mods/gone.jar', hashes: { sha1: '0'.repeat(40), sha512: '0'.repeat(128) }, downloads: ['http://127.0.0.1:1/gone.jar'], fileSize: 4 }],
     })));
     zip.addFile('overrides/config/x.txt', Buffer.from('x'));
-    const server = http.createServer((_req, res) => res.writeHead(200, { 'x-cloud-revision': '1' }).end(zip.toBuffer()));
+    const server = http.createServer((req, res) => (req.url === '/v1/me' ? res.end('{"id":"a"}') : res.writeHead(200, { 'x-cloud-revision': '1' }).end(zip.toBuffer())));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as { port: number }).port;
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    const making: boolean[] = [];
     registerCloudProfiles({
+      making: (on) => making.push(on),
       handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => unknown),
       profiles: () => [], gameDir: (p) => path.join(dir, 'instances', p.id), running: () => false,
       persist: async () => {}, startTask: () => ({ progress: () => {}, finish: () => {} }) as never,
@@ -422,9 +425,118 @@ describe('downloading the account copy', () => {
     try {
       await assert.rejects(handlers.get('cloud:restore')!('abcdefgh-1') as Promise<string>);
       assert.deepEqual(await fs.readdir(path.join(dir, 'instances')).catch(() => []), []);
+      // a launcher update waits until it is over
+      assert.deepEqual(making, [true, false]);
     } finally {
       server.close();
       await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('two SlashClient accounts on one computer', () => {
+  /** A server that keeps each account's copies apart (the token is the account's id), like profileCloud.ts. */
+  async function setup() {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-owners-'));
+    await fs.mkdir(path.join(dir, 'game'));
+    const copies: Record<string, Record<string, { revision: number; device: string }>> = { a: {}, b: {} };
+    const server = http.createServer(async (req, res) => {
+      const who = req.headers.authorization!.slice('Bearer '.length);
+      const url = new URL(req.url!, 'http://x');
+      const id = url.pathname.split('/')[3];
+      const answer = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (url.pathname === '/v1/me') return answer(200, { id: who });
+      if (!id) return answer(200, { profiles: Object.entries(copies[who]).map(([cloudId, c]) => ({ id: cloudId, ...c })) });
+      const old = copies[who][id];
+      if (req.method === 'GET') return old ? answer(200, { profile: { id, ...old } }) : answer(404, { error: 'not_found' });
+      if (req.method === 'DELETE') {
+        delete copies[who][id];
+        return answer(200, {});
+      }
+      for await (const _ of req);
+      if (old && !url.searchParams.has('force') && Number(url.searchParams.get('base')) !== old.revision) return answer(409, { error: 'cloud_conflict' });
+      copies[who][id] = { revision: (old?.revision ?? 0) + 1, device: 'this PC' };
+      return answer(200, { profile: { id, ...copies[who][id] } });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    const linksFile = path.join(dir, 'links.json');
+    const profile = newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' });
+    profile.id = 'p1';
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    const said: string[] = [];
+    const state = { account: 'a' };
+    const start = () => registerCloudProfiles({
+      handle: (channel, fn) => void handlers.set(channel, fn as (...args: unknown[]) => unknown),
+      profiles: () => [profile], gameDir: () => path.join(dir, 'game'), running: () => false,
+      persist: async () => {}, startTask: () => ({ progress: () => {}, finish: (_ok: boolean, message: string) => void said.push(message) }) as never,
+      session: () => ({ server: `http://127.0.0.1:${port}`, token: state.account }), signedIn: () => true,
+      pack: async (_p, out) => { await fs.writeFile(out, 'x'); return { gameVersion: '1.21.4' }; }, snapshot: async () => ({ id: 's' }), restore: async () => {},
+      defaults: () => ({}), add: () => {}, linksFile, tempDir: path.join(dir, 'tmp'),
+    });
+    /** A game session: settings changed in it are changes to send. */
+    const play = async (cloud: ReturnType<typeof start>, account: string) => {
+      state.account = account;
+      profile.memoryMb++;
+      await cloud.afterGame('p1');
+    };
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args) as Promise<any>;
+    return { copies, linksFile, state, said, start, play, call, close: async () => { server.close(); await fs.rm(dir, { recursive: true, force: true }); } };
+  }
+
+  it('a profile of one account is not sent to another by itself, and each has a copy of its own', async () => {
+    const { copies, state, said, start, play, call, close } = await setup();
+    try {
+      const cloud = start();
+      await call('cloud:upload', 'p1');
+      const [id] = Object.keys(copies.a);
+      // saved on the first account's other computer
+      copies.a[id] = { revision: 2, device: 'other PC' };
+      said.length = 0;
+      await play(cloud, 'b');
+      await play(cloud, 'b');
+      assert.deepEqual([copies.b, said], [{}, []]);
+      const other = await call('cloud:status', 'p1');
+      assert.deepEqual([other.signedIn, other.link, other.action], [true, undefined, undefined]);
+      assert.deepEqual((await call('cloud:list')).local, {});
+      await assert.rejects(call('cloud:download', 'p1'), /nie jest zapisany/);
+
+      // sent by the player: a copy of its own, from then on kept up to date
+      await call('cloud:upload', 'p1');
+      await play(cloud, 'b');
+      const [own] = Object.keys(copies.b);
+      assert.notEqual(own, id);
+      assert.deepEqual(copies.b[own], { revision: 2, device: 'this PC' });
+
+      // the first account's link is as it was: the other computer's copy is not written over
+      await play(cloud, 'a');
+      assert.deepEqual(copies.a, { [id]: { revision: 2, device: 'other PC' } });
+      assert.match(said.at(-1)!, /wybierz, którą wersję zostawić/);
+      // deleting one account's copy leaves the other's link
+      state.account = 'a';
+      await call('cloud:delete', id);
+      assert.equal((await call('cloud:status', 'p1')).link, undefined);
+      state.account = 'b';
+      assert.equal((await call('cloud:status', 'p1')).link.cloudId, own);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a link from an older launcher goes to the account that has the copy', async () => {
+    const { copies, linksFile, start, play, close } = await setup();
+    try {
+      await fs.writeFile(linksFile, JSON.stringify({ p1: link(3) }));
+      copies.a['abcdefgh-1'] = { revision: 3, device: 'this PC' };
+      const cloud = start();
+      await play(cloud, 'b');
+      assert.deepEqual(copies.b, {});
+      await play(cloud, 'a');
+      assert.equal(copies.a['abcdefgh-1'].revision, 4);
+      const saved = await new CloudLinks(linksFile).get('p1');
+      assert.deepEqual([saved?.owner, saved?.revision], ['a', 4]);
+    } finally {
+      await close();
     }
   });
 });

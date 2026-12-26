@@ -89,6 +89,39 @@ describe('modpack update', () => {
     }
   });
 
+  it('removes the old version of a mod the pack carries inside itself, not one the player put there', async () => {
+    const jar = (id: string, version: string) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id, version })));
+      return zip.toBuffer();
+    };
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
+    const game = path.join(dir, 'game');
+    const mods = path.join(game, 'mods');
+    const carrying = async (name: string, list: Record<string, Buffer>) => {
+      const file = await pack(dir, name, [], name);
+      const zip = new AdmZip(file);
+      for (const [rel, data] of Object.entries(list)) zip.addFile(`overrides/${rel}`, data);
+      zip.writeZip(file);
+      return file;
+    };
+    await installMrpack(await carrying('v1.mrpack', {
+      'mods/own-1.jar': jar('own', '1'), 'mods/off-1.jar': jar('off', '1'), 'mods/swapped.jar': jar('swapped', '1'), 'mods/same.jar': jar('same', '1'), 'config/dropped.txt': Buffer.from('v1'),
+    }), game);
+    await fs.rename(path.join(mods, 'off-1.jar'), path.join(mods, 'off-1.jar.disabled'));
+    await fs.writeFile(path.join(mods, 'swapped.jar'), 'my build');
+    await fs.writeFile(path.join(mods, 'mine.jar'), 'mine');
+    await updateMrpack(await carrying('v2.mrpack', { 'mods/own-2.jar': jar('own', '2'), 'mods/off-2.jar': jar('off', '2'), 'mods/same.jar': jar('same', '2') }), game);
+    assert.deepEqual((await fs.readdir(mods)).sort(), ['mine.jar', 'off-2.jar.disabled', 'own-2.jar', 'same.jar', 'swapped.jar']);
+    assert.equal(await fs.readFile(path.join(mods, 'swapped.jar'), 'utf8'), 'my build');
+    assert.equal(await fs.readFile(path.join(game, 'config', 'dropped.txt'), 'utf8'), 'v1');
+    // installed by an older launcher, whose list has only the linked files: nothing is guessed
+    await fs.writeFile(path.join(game, '.slashclient', 'modpack-files.json'), '[]');
+    await updateMrpack(await carrying('v3.mrpack', {}), game);
+    assert.ok((await fs.readdir(mods)).includes('own-2.jar'));
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
   it('lets client-overrides win over overrides, whatever the order in the zip', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
     const zip = new AdmZip();

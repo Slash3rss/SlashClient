@@ -65,6 +65,24 @@ describe('the list of installed mods', () => {
   const install = async (dir: string, id: string) => (await installProject(dir, id, 'mod', '1.21', 'fabric')).installed;
   const listed = async (dir: string) => (await readManifest(dir)).map((m) => m.projectId).sort();
 
+  it('an update to a file name that differs only in capitals keeps the mod, also a switched off one', async () => {
+    const dir = path.join(base, 'capitals');
+    const mods = path.join(dir, 'mods');
+    for (const end of ['', '.disabled']) {
+      await install(dir, 'sodium');
+      // as an earlier version of the project was called
+      await fs.rm(mods, { recursive: true });
+      await fs.mkdir(mods);
+      await fs.writeFile(path.join(mods, `Sodium.jar${end}`), 'old');
+      await writeManifest(dir, (await readManifest(dir)).map((m) => ({ ...m, filename: 'Sodium.jar' })));
+      await install(dir, 'sodium');
+      assert.deepEqual(await fs.readdir(mods), [`sodium.jar${end}`]);
+      assert.equal(await fs.readFile(path.join(mods, `sodium.jar${end}`), 'utf8'), 'jar sodium');
+      assert.deepEqual((await readManifest(dir)).map((m) => m.filename), ['sodium.jar']);
+      await fs.rm(dir, { recursive: true });
+    }
+  });
+
   it('installs a needed library again after the player deleted its file', async () => {
     const dir = path.join(base, 'deleted');
     await install(dir, 'fabricapi');

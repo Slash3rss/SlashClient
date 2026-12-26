@@ -76,8 +76,15 @@ export interface InstallContext {
 
 /** The loader version a profile starts with: its own, or the newest stable one when it has none set. */
 export async function pickLoaderVersion(loader: Loader, gameVersion: string, loaderVersion: string): Promise<string> {
-  if (loaderVersion) return loaderVersion;
-  const all = await loaderVersions(loader, gameVersion, true);
+  // the list for 26.1 used to have the NeoForge of 26.1.2 too: a profile saved with one would start that other game
+  const foreign = !!loaderVersion && loader === 'neoforge' && /^\d\d+\.\d+(\.\d+)?$/.test(gameVersion) && !loaderVersion.startsWith(neoforgePrefix(gameVersion));
+  if (loaderVersion && !foreign) return loaderVersion;
+  const all = await loaderVersions(loader, gameVersion, true).catch((err) => {
+    if (foreign) return [];
+    throw err;
+  });
+  // no list (offline): it starts as it did so far
+  if (foreign && !all.length) return loaderVersion;
   if (!all.length) throw new Error(t('{0} nie wspiera jeszcze wersji {1}.', LOADER_NAMES[loader], gameVersion));
   return (all.find((v) => v.stable) ?? all[0]).version;
 }
@@ -136,9 +143,11 @@ async function forgeVersions(gameVersion: string, cached: boolean): Promise<Load
     .sort((a, b) => compareVersions(b.version, a.version));
 }
 
-/** NeoForge numbers follow the game: MC 1.21.1 → 21.1.x, MC 26.3 → 26.3.x. */
+/** What NeoForge's numbers start with for a game version: MC 1.21 → 21.0.x, 1.21.1 → 21.1.x, 26.1 → 26.1.0.x, 26.1.2 → 26.1.2.x. */
+const neoforgePrefix = (gameVersion: string) => `${gameVersion.replace(/^1\./, '')}${gameVersion.split('.').length === 2 ? '.0' : ''}.`;
+
 async function neoforgeVersions(gameVersion: string, cached: boolean): Promise<LoaderVersion[]> {
-  const prefix = `${gameVersion.replace(/^1\./, '')}${gameVersion.split('.').length === 2 && gameVersion.startsWith('1.') ? '.0' : ''}.`;
+  const prefix = neoforgePrefix(gameVersion);
   const { versions } = await listFrom<{ versions: string[] }>('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge', 'neoforge-versions', cached);
   return versions
     .filter((v) => v.startsWith(prefix))

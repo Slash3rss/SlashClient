@@ -44,6 +44,28 @@ describe('downloadAll', () => {
     await assert.rejects(downloadAll([{ url, dest: path.join(dir, 'b.bin'), sha1: '0'.repeat(40) }]), /SHA1/);
     assert.deepEqual(await fs.readdir(dir), []);
   });
+
+  it('writes nothing more once it has failed', async () => {
+    const dir = await tmp();
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL) => {
+      if (String(input).endsWith('/gone')) return new Response('', { status: 404 });
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response('ok');
+    }) as typeof fetch;
+    try {
+      const good = Array.from({ length: 60 }, (_, i) => ({ url: `https://files.test/${i}`, dest: path.join(dir, `${i}.jar`) }));
+      await assert.rejects(downloadAll([{ url: 'https://files.test/gone', dest: path.join(dir, 'gone.jar') }, ...good], undefined, { concurrency: 4 }), /gone\.jar/);
+      // the caller puts the old mods back now
+      const left = (await fs.readdir(dir)).sort();
+      assert.ok(left.length < 60 && !left.some((f) => f.endsWith('.part')));
+      await new Promise((r) => setTimeout(r, 200));
+      assert.deepEqual((await fs.readdir(dir)).sort(), left);
+    } finally {
+      globalThis.fetch = real;
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('modpacks', () => {

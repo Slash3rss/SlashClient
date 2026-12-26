@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { downloadAll, type ProgressFn } from './download';
 import { keepDamaged, readJsonList } from './jsonList';
-import { inTurn } from './modrinth';
+import { inTurn, sameFile } from './modrinth';
 import { readNbt } from './nbt';
 import { zipWorld } from './worlds';
 import { t } from '../shared/i18n';
@@ -209,7 +209,10 @@ export async function installDatapack(
     const manifest = await readDatapackManifest(gameDir);
     // the old version goes only once the new one is here: a failed download leaves the world as it was
     for (const old of manifest.filter((m) => m.world === world && m.projectId === file.projectId && m.filename !== filename)) {
-      await fs.rm(path.join(dir, plainName(old.filename)), { force: true }).catch(() => {});
+      // (a new name that differs only in capitals is the same file on Windows and macOS)
+      const before = path.join(dir, plainName(old.filename));
+      const after = path.join(dir, filename);
+      await (await sameFile(before, after) ? fs.rename(before, after) : fs.rm(before, { force: true })).catch(() => {});
     }
     await writeDatapackManifest(gameDir, [...manifest.filter((m) => !(m.world === world && (m.projectId === file.projectId || m.filename === filename))), entry]);
   });
