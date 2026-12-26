@@ -2,7 +2,7 @@
 // name, nick, avatar and what it wears, its ways to sign in, sessions and phones, a ban with a reason and an
 // end, its own log, a copy of its data (GDPR), deleting it with a copy kept for a while, and the list of
 // deleted accounts to restore from.
-import { PROVIDERS, SLOTS, ApiError, api, confirmModal, el, errorText, fmtDate, ago, icon, promptModal, toast } from './common.js';
+import { PROVIDERS, SLOTS, ApiError, api, confirmModal, el, errorText, fmtDate, ago, icon, promptModal, redraw, toast } from './common.js';
 
 /** What the server's refusals mean here (the site's own texts do not know these). */
 const ERRORS = {
@@ -52,14 +52,15 @@ export function accountSections(u, ctx) {
   const self = u.id === ctx.me.id;
   /**
    * A change saved: the sections show the answer (those open stay open) and the list's row follows; a change of
-   * the name or nick (`whole`) draws the whole drawer again, its head shows them.
+   * the name or nick (`whole`) draws the whole drawer again, its head shows them. `saved`: the form it came from
+   * (see `redraw`), the others keep what is typed in them.
    */
-  const send = async (method, path, body, done, whole = false) => {
+  const send = async (method, path, body, done, { whole = false, saved } = {}) => {
     const d = await run(() => api(method, path, body));
     if (!d) return;
     toast(done);
     if (whole) return ctx.changed();
-    draw(d);
+    draw(d, saved);
     ctx.relist?.();
   };
 
@@ -71,7 +72,7 @@ export function accountSections(u, ctx) {
       el('option', { value: '', textContent: d.avatars.minecraft.length ? `Twarz Minecrafta (${d.avatars.minecraft[0].name || 'pierwsze konto'})` : 'Domyślny (litera)', selected: d.avatarSource === '' }),
       ...d.avatars.minecraft.slice(1).map((m) => el('option', { value: m.uuid, textContent: `Twarz Minecrafta: ${m.name || m.uuid.slice(0, 8)}`, selected: d.avatarSource === m.uuid })),
       d.avatars.provider ? el('option', { value: 'provider', textContent: 'Obrazek z logowania (Discord, Google…)', selected: d.avatarSource === 'provider' }) : '');
-    const form = el('form', { class: 'acc-form', onsubmit: async (e) => {
+    const form = el('form', { class: 'acc-form', dataset: { keep: 'details' }, onsubmit: async (e) => {
       e.preventDefault();
       const body = {};
       if (name.value.trim() !== d.name) body.name = name.value.trim();
@@ -81,7 +82,7 @@ export function accountSections(u, ctx) {
       if (avatar.value !== d.avatarSource) body.avatarSource = avatar.value;
       if (!Object.keys(body).length) return toast('Nic się nie zmieniło.');
       if (body.handle && !await confirmModal({ title: `Zmienić nick @${d.handle} na @${nick}?`, text: `Znajomi zobaczą nowy nick od razu. Stary adres profilu /u/${d.handle} będzie prowadził do nowego, dopóki nikt nie zajmie starego nicku.`, ok: 'Zmień nick' })) return;
-      await send('POST', `/v1/admin/users/${u.id}/account`, body, 'Dane konta zapisane.', !!(body.name || body.handle));
+      await send('POST', `/v1/admin/users/${u.id}/account`, body, 'Dane konta zapisane.', { whole: !!(body.name || body.handle), saved: 'details' });
     } },
     el('label', {}, 'Nazwa', name),
     el('label', {}, 'Nick', handle),
@@ -94,6 +95,7 @@ export function accountSections(u, ctx) {
 
   /** One set's editor: a list per slot of what the player may wear (and what they wear now). */
   function setEditor(d, set, target) {
+    const keep = `set:${target ?? ''}`;
     const bySlot = {};
     for (const i of d.wearable) (bySlot[i.slot] ??= []).push(i);
     const selects = {};
@@ -112,9 +114,9 @@ export function accountSections(u, ctx) {
       const loadout = {};
       for (const [slot, sel] of Object.entries(selects)) if (sel.value !== (set?.[slot] ?? '')) loadout[slot] = sel.value;
       if (!Object.keys(loadout).length) return toast('Nic się nie zmieniło.');
-      await send('POST', `/v1/admin/users/${u.id}/account`, { ...(target ? { character: target } : {}), loadout }, 'Wygląd zapisany.');
+      await send('POST', `/v1/admin/users/${u.id}/account`, { ...(target ? { character: target } : {}), loadout }, 'Wygląd zapisany.', { saved: keep });
     };
-    return el('form', { class: 'acc-form acc-set', onsubmit: save }, ...rows, el('button', { type: 'submit' }, icon('fa-solid fa-floppy-disk'), 'Zapisz wygląd'));
+    return el('form', { class: 'acc-form acc-set', dataset: { keep }, onsubmit: save }, ...rows, el('button', { type: 'submit' }, icon('fa-solid fa-floppy-disk'), 'Zapisz wygląd'));
   }
 
   function looks(d) {
@@ -169,10 +171,10 @@ export function accountSections(u, ctx) {
       rows.length ? el('table', { class: 'ledger-table' }, el('tbody', {}, ...rows)) : el('p', { class: 'muted small', textContent: 'Żaden admin nic tu jeszcze nie zmieniał.' }));
   }
 
-  function draw(d) {
+  function draw(d, saved) {
     // the sections open now stay open (by their place: the same ones are drawn each time)
     const open = [...box.querySelectorAll(':scope > details')].map((s) => s.open);
-    box.replaceChildren(
+    redraw(box, saved,
       d.ban ? el('div', { class: 'acc-ban' }, icon('fa-solid fa-ban'), el('div', { class: 'grow' },
         el('b', { textContent: d.ban.until ? `Zablokowany do ${fmtDate(d.ban.until)}` : 'Zablokowany na zawsze' }),
         el('small', { textContent: d.ban.reason ? `Powód: ${d.ban.reason}` : 'Bez podanego powodu' })),

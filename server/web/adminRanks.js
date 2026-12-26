@@ -68,7 +68,7 @@ function discordField(r, d, main) {
   sel.addEventListener('change', async () => {
     const role = roles.find((x) => x.id === sel.value);
     const done = await guard(() => api('POST', `/v1/admin/discord-roles/ranks/${encodeURIComponent(r.id)}`, { roleId: sel.value, roleName: role?.name ?? '' }));
-    if (done) { toast(sel.value ? `Ranga ${r.name} nadaje teraz rolę ${role?.name ?? sel.value} na Discordzie.` : `Ranga ${r.name} nie nadaje już roli na Discordzie.`); ranksPage(main, r.id); }
+    if (done) { toast(sel.value ? `Ranga ${r.name} nadaje teraz rolę ${role?.name ?? sel.value} na Discordzie.` : `Ranga ${r.name} nie nadaje już roli na Discordzie.`); ranksPage(main, { part: r.id }); }
   });
   return el('label', { class: 'st-field' }, el('span', { textContent: 'Rola na Discordzie' }), sel);
 }
@@ -114,13 +114,13 @@ function rankCard(r, discord, main) {
   const file = el('input', { type: 'file', accept: 'image/png', class: 'hidden' });
   file.addEventListener('change', async () => {
     const picked = file.files?.[0];
-    if (picked && await guard(() => uploadIcon(r.id, picked))) { toast('Ikona zapisana.'); ranksPage(main, r.id); }
+    if (picked && await guard(() => uploadIcon(r.id, picked))) { toast('Ikona zapisana.'); ranksPage(main, { part: r.id }); }
   });
   const iconTools = isNew ? '' : el('div', { class: 'row' },
     el('span', { class: 'small muted', textContent: 'Ikona:' }), rankBadge({ color: r.color, icon: r.iconUrl }),
     el('button', { onclick: () => file.click() }, icon('fa-solid fa-upload'), r.iconUrl ? 'Zmień (PNG 16/32 px)' : 'Wgraj (PNG 16/32 px)'), file,
     r.iconUrl ? el('button', { onclick: async () => {
-      if (await guard(() => api('DELETE', `/v1/admin/ranks/${encodeURIComponent(r.id)}/icon`))) { toast('Ikona usunięta: znowu logo w kolorze rangi.'); ranksPage(main, r.id); }
+      if (await guard(() => api('DELETE', `/v1/admin/ranks/${encodeURIComponent(r.id)}/icon`))) { toast('Ikona usunięta: znowu logo w kolorze rangi.'); ranksPage(main, { part: r.id }); }
     } }, icon('fa-solid fa-eraser'), 'Usuń ikonę') : '');
   const card = el('details', { class: 'glass card sup-tier', dataset: { keep: r.id } },
     el('summary', { class: 'row' }, isNew ? el('b', { class: 'grow', textContent: '+ Nowa ranga' }) : el('span', { class: 'grow row' }, rankChip({ ...r, icon: r.iconUrl }), el('span', { class: 'muted small', textContent: `${r.id} · kolejność ${r.priority}` })),
@@ -165,6 +165,8 @@ export function userRanksSection(userId, changed) {
     const pick = el('select', {}, ...defs.filter((d) => !d.auto).map((d) => el('option', { value: d.id, textContent: `${d.name} (${d.id})${d.enabled ? '' : ' – wyłączona'}`, disabled: !!held[d.id] })));
     const until = el('input', { type: 'date', title: 'Do kiedy (puste: na zawsze)' });
     const give = el('button', { class: 'primary', onclick: async () => {
+      // half a date gives an empty value, which would mean "for good"
+      if (until.validity.badInput) return toast('Dokończ wpisywanie daty albo ją wyczyść.', true);
       const expiresAt = until.value ? new Date(`${until.value}T23:59:59`).getTime() : null;
       const r = await guard(() => api('POST', `/v1/admin/users/${userId}/ranks`, { rank: pick.value, expiresAt }));
       if (r) { toast('Ranga nadana.'); draw(r); changed?.(); }

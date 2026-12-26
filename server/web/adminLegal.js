@@ -152,10 +152,11 @@ async function editor(doc, lang) {
     timer = setTimeout(livePreview, 350);
   });
 
-  function load(next, body) {
+  /** `sent`: the text that was saved; one changed since then, while the answer was on its way, stays in the field. */
+  function load(next, sent) {
     state = next;
-    base = body ?? (state.draft ?? state.published)?.body ?? '';
-    area.value = base;
+    base = (state.draft ?? state.published)?.body ?? '';
+    if (sent === undefined || area.value === sent) area.value = base;
     showStatus();
     livePreview();
     renderHistory();
@@ -164,8 +165,9 @@ async function editor(doc, lang) {
   const major = el('input', { type: 'checkbox' });
   const note = el('input', { type: 'text', placeholder: 'Krótko: co się zmieniło (pokazywane w historii i w powiadomieniu)', maxLength: 300 });
   const saveDraft = el('button', { onclick: async () => {
-    const r = await guard(() => api('POST', `/v1/admin/legal/${doc}/${lang}/draft`, { body: area.value }));
-    if (r) { toast('Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.'); load(r); }
+    const sent = area.value;
+    const r = await guard(() => api('POST', `/v1/admin/legal/${doc}/${lang}/draft`, { body: sent }));
+    if (r) { toast('Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.'); load(r, sent); }
   } }, icon('fa-solid fa-floppy-disk'), 'Zapisz jako szkic');
   const publish = el('button', { class: 'primary', onclick: async () => {
     const what = `${state.name} (${LANG_NAMES[lang]})`;
@@ -184,12 +186,13 @@ async function editor(doc, lang) {
       warning: major.checked ? 'Ważna zmiana: zalogowani gracze dostaną powiadomienie o zmianie.' : undefined,
       ok: 'Opublikuj', okIcon: 'fa-solid fa-upload', icon: 'fa-solid fa-upload',
     })) return;
-    const r = await guard(() => api('POST', `/v1/admin/legal/${doc}/${lang}/publish`, { body: area.value, major: major.checked, note: note.value }));
+    const sent = area.value;
+    const r = await guard(() => api('POST', `/v1/admin/legal/${doc}/${lang}/publish`, { body: sent, major: major.checked, note: note.value }));
     if (r) {
       toast('Opublikowano. Data „Ostatnia aktualizacja” jest już nowa.');
       major.checked = false;
       note.value = '';
-      load(r);
+      load(r, sent);
     }
   } }, icon('fa-solid fa-upload'), 'Opublikuj');
 

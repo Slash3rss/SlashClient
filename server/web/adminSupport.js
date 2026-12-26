@@ -140,7 +140,7 @@ function providerCard(p, main) {
       if (Object.keys(keys).length) body[m] = keys;
     }
     const res = await call('POST', `/v1/admin/support/providers/${p.id}`, body);
-    if (res) { toast(done); reload(main, keep); }
+    if (res) { toast(done); reload(main, extra ? { part: keep } : keep); }
   };
   const result = el('p', { class: 'small muted' });
   const test = el('button', { type: 'button', onclick: async () => {

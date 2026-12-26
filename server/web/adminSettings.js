@@ -70,7 +70,8 @@ function inputFor(def, value, onValue) {
     }
     case 'datetime': {
       const input = el('input', { type: 'datetime-local', value: toLocal(value) });
-      input.addEventListener('change', () => onValue(fromLocal(input.value)));
+      // half a date reads as an empty one: the value stays as it was until it is whole
+      input.addEventListener('change', () => { if (!input.validity.badInput) onValue(fromLocal(input.value)); });
       return { node: input, set: (v) => { input.value = toLocal(v); } };
     }
     default: {

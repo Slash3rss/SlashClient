@@ -297,7 +297,7 @@ describe("the site's files in browsers", () => {
     return { ok, ...out };
   }
 
-  it('keeps versioned CSS and JS for good, pictures a day, and checks pages and the rest every time', async () => {
+  it('keeps versioned CSS and JS for good, pictures a month, fonts a day, and checks pages and the rest every time', async () => {
     const web = path.join(dir, 'web');
     mkdirSync(path.join(web, 'img'), { recursive: true });
     mkdirSync(path.join(web, 'vendor', 'fonts'), { recursive: true });
@@ -317,14 +317,14 @@ describe("the site's files in browsers", () => {
     assert.equal((await serve(web, '/style.css', undefined, 'old')).headers['Cache-Control'], 'no-cache');
     assert.equal((await serve(web, '/', undefined, version)).headers['Cache-Control'], 'no-cache');
     const picture = await serve(web, '/img/cape.png');
-    assert.equal(picture.headers['Cache-Control'], 'public, max-age=86400, stale-while-revalidate=604800');
+    assert.equal(picture.headers['Cache-Control'], 'public, max-age=2592000');
     assert.ok(picture.headers['Last-Modified']);
     assert.equal((await serve(web, '/vendor/fonts/x.woff2')).headers['Cache-Control'], 'public, max-age=86400, stale-while-revalidate=604800');
     // pictures elsewhere are checked every time
     assert.equal((await serve(web, '/logo.png')).headers['Cache-Control'], 'no-cache');
     const again = await serve(web, '/img/cape.png', picture.headers['Last-Modified']);
     assert.equal(again.status, 304);
-    assert.equal(again.headers['Cache-Control'], 'public, max-age=86400, stale-while-revalidate=604800');
+    assert.equal(again.headers['Cache-Control'], 'public, max-age=2592000');
   });
 
   it('serves a file changed on disk at once, though it keeps files in memory', async () => {

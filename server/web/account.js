@@ -291,6 +291,8 @@ function renderAccount(reload = false) {
   share.addEventListener('change', async () => {
     const u = await guard(() => api('POST', '/v1/me', { showServer: share.checked }));
     if (u) me = u;
+    // not saved: the switch must not say the server is hidden while friends still see it
+    share.checked = me.showServer;
   });
   // the Minecraft accounts of this account; one can go while another way to sign in is left
   if (me.minecraft?.length) {

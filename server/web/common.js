@@ -377,16 +377,23 @@ export function hasUnsaved() {
   for (const e of editors) if (!e.node.isConnected) editors.delete(e);
   return [...editors].some((e) => e.dirty());
 }
-const typedIn = (node) => JSON.stringify([...node.querySelectorAll('input, textarea, select')].map((f) => (f.type === 'checkbox' ? f.checked : f.value)));
+const fieldsOf = (node) => [...node.querySelectorAll('input, textarea, select, .cp-trigger')];
+const valueOf = (f) => (f.type === 'checkbox' ? f.checked : f.value);
+const typedIn = (node) => JSON.stringify(fieldsOf(node).map(valueOf));
 /** What the fields of each card marked `data-keep` held when it was drawn (see `redraw`). */
 const drawnWith = new WeakMap();
 /**
  * Draws a page of the admin panel again, after saving one of its cards. A card (or form) marked `data-keep`, with a
  * name of its own on the page, that has something typed and not saved stays as it is: saving one does not throw
- * away what is typed in another. `saved` is the name of the one just saved, which shows what the server has now.
+ * away what is typed in another. `saved` is the name of the one just saved, which shows what the server has now;
+ * `{ part: name }` when only something beside its fields was saved (an icon, a key deleted): what was typed goes over
+ * to the card drawn again.
  */
 export function redraw(box, saved, ...children) {
   const keep = '[data-keep]';
+  const part = saved?.part;
+  const parted = part && [...box.querySelectorAll(keep)].find((n) => n.dataset.keep === part);
+  if (part) saved = part;
   const kept = new Map([...box.querySelectorAll(keep)].filter((n) => n.dataset.keep !== saved && typedIn(n) !== drawnWith.get(n)).map((n) => [n.dataset.keep, n]));
   const focused = document.activeElement;
   box.replaceChildren(...children);
@@ -394,9 +401,24 @@ export function redraw(box, saved, ...children) {
     const old = kept.get(node.dataset.keep);
     if (!old) drawnWith.set(node, typedIn(node));
     else if (old !== node) node.replaceWith(old);
+    if (parted && node.dataset.keep === part) retype(parted, node);
   }
   // moved in the page, the field being typed in loses the cursor
   if (focused !== document.activeElement && box.contains(focused)) focused.focus({ preventScroll: true });
+}
+/** Puts what was typed in a card since it was drawn into the same card drawn again. */
+function retype(old, node) {
+  const drawn = JSON.parse(drawnWith.get(old) ?? '[]');
+  const from = fieldsOf(old), to = fieldsOf(node);
+  if (old.open) node.open = true;
+  if (from.length !== to.length || drawn.length !== to.length) return;
+  from.forEach((f, i) => {
+    const v = valueOf(f);
+    if (f.type === 'file' || v === drawn[i]) return;
+    if (f.type === 'checkbox') to[i].checked = v;
+    else to[i].value = v;
+    to[i].dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
 /**
  * A tab of the admin panel with views inside (a list, one clan) shows them all in its one `#main`. This loads the
@@ -505,8 +527,10 @@ function openModal({ title, text, list, warning, ok, okIcon, danger, cancel, hea
       e.preventDefault();
       if (!field) return close('');
       const v = field.input.value;
-      if (field.required && !v.trim()) {
-        error.textContent = field.requiredText;
+      // half a date gives an empty value, which would mean "no date"
+      const half = field.input.validity.badInput;
+      if (half || (field.required && !v.trim())) {
+        error.textContent = half ? L('Dokończ wpisywanie albo wyczyść pole.', 'Finish typing or clear the field.') : field.requiredText;
         field.input.classList.add('bad');
         field.input.focus();
         return;

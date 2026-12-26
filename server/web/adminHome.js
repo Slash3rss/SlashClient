@@ -61,10 +61,12 @@ async function upload(file) {
   return data.url;
 }
 
-async function editor() {
+async function editor(next = lang) {
   const main = $('#main');
-  let state = await guard(() => api('GET', `/v1/admin/home/${lang}`));
+  let state = await guard(() => api('GET', `/v1/admin/home/${next}`));
   if (!state) return;
+  // only now: until it loads, the screen (and what is saved from it) is still the language before
+  lang = next;
   let content = clone(state.content);
   let base = JSON.stringify(content);
   const dirty = () => JSON.stringify(content) !== base;
@@ -323,11 +325,19 @@ async function editor() {
   }
 
   // ---- saving, publishing, history ----
-  function load(next) {
+  /** `sent`: the content that was saved; a section changed since then, while the answer was on its way, keeps what was typed. */
+  function load(next, sent) {
     state = next;
+    const now = content;
     content = clone(state.content);
     base = JSON.stringify(content);
     for (const s of meta.sections) {
+      const typed = JSON.stringify(now[s.id]);
+      if (sent && (typed !== JSON.stringify(sent[s.id]) || typed === JSON.stringify(content[s.id]))) {
+        content[s.id] = now[s.id];
+        markChip(s.id);
+        continue;
+      }
       const fresh = sectionCard(s);
       cards[s.id]?.replaceWith(fresh);
       cards[s.id] = fresh;
@@ -338,8 +348,9 @@ async function editor() {
   }
   const note = el('input', { type: 'text', maxLength: 300, placeholder: 'Krótko: co się zmieniło (do historii i dziennika)' });
   const saveDraft = el('button', { onclick: async () => {
-    const r = await send('draft', { content });
-    if (r) { toast('Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.'); load(r); }
+    const sent = clone(content);
+    const r = await send('draft', { content: sent });
+    if (r) { toast('Szkic zapisany. Strona pokazuje dalej opublikowaną wersję.'); load(r, sent); }
   } }, icon('fa-solid fa-floppy-disk'), 'Zapisz szkic');
   const publish = el('button', { class: 'primary', onclick: async () => {
     // what goes live: the sections edited since the last save, the draft, the note for the history
@@ -353,8 +364,9 @@ async function editor() {
       title: `Opublikować stronę główną (${LANG_NAMES[lang]})?`, text: 'Odwiedzający od razu zobaczą tę treść.', list: rows,
       ok: 'Opublikuj', okIcon: 'fa-solid fa-upload', icon: 'fa-solid fa-upload',
     })) return;
-    const r = await send('publish', { content, note: note.value });
-    if (r) { toast('Opublikowano. Strona główna pokazuje już nową treść.'); note.value = ''; load(r); }
+    const sent = clone(content);
+    const r = await send('publish', { content: sent, note: note.value });
+    if (r) { toast('Opublikowano. Strona główna pokazuje już nową treść.'); note.value = ''; load(r, sent); }
   } }, icon('fa-solid fa-upload'), 'Opublikuj');
   const resetAll = el('button', { onclick: async () => {
     if (!await confirmModal({ title: `Przywrócić domyślną treść wszystkich sekcji (${LANG_NAMES[lang]})?`, text: 'Zmiana trafi na stronę po zapisaniu lub opublikowaniu.', ok: 'Przywróć wszystko', okIcon: 'fa-solid fa-rotate-left', danger: true })) return;
@@ -398,8 +410,7 @@ async function editor() {
   const langs = el('div', { class: 'row hm-langs' }, ...Object.keys(LANG_NAMES).map((l) => el('button', {
     class: l === lang ? 'primary' : '', onclick: async () => {
       if (l === lang || (dirty() && !await confirmModal(DISCARD))) return;
-      lang = l;
-      editor();
+      editor(l);
     },
   }, icon('fa-solid fa-language'), `${l.toUpperCase()} — ${LANG_NAMES[l]}`, meta.langs[l].draftAt > meta.langs[l].publishedAt ? el('span', { class: 'chip gold', textContent: 'szkic' }) : '')));
   const jump = el('div', { class: 'row hm-jump' }, ...meta.sections.map((s) => el('button', { class: 'chip', onclick: () => cards[s.id].scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon(s.icon), s.name)));

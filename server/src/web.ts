@@ -73,11 +73,13 @@ function pageOf(pathname: string): string | undefined {
 /**
  * How long a browser keeps a file. Everything is checked on each visit (a cheap 304 when unchanged),
  * so an update reaches everyone at once, except: the CSS and JS the site links with this server's
- * version (`?v=`, a new address after every deploy) are kept for good, and the pictures and fonts
- * under /img and /vendor a day (then shown while checked again in the background for a week).
+ * version (`?v=`, a new address after every deploy) are kept for good, the pictures under /img
+ * thirty days (a changed picture needs a new name), and the pictures and fonts under /vendor a day
+ * (then shown while checked again in the background for a week).
  */
 function cacheControl(rel: string, type: string, version: string | undefined): string {
   if (version === VERSION && (type.startsWith('text/css') || type.startsWith('text/javascript'))) return 'public, max-age=31536000, immutable';
+  if (/^img[\\/]/.test(rel) && type.startsWith('image/')) return 'public, max-age=2592000';
   if (/^(img|vendor)[\\/]/.test(rel) && /^(image|font)\//.test(type)) return 'public, max-age=86400, stale-while-revalidate=604800';
   return 'no-cache';
 }

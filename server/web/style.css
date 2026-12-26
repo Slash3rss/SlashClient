@@ -526,6 +526,16 @@ button.chip.active { background: var(--accent); color: #fff; }
 .site-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .site-banner a { color: inherit; font-weight: 700; text-decoration: underline; white-space: nowrap; }
 .site-banner .site-banner-close { width: 28px; height: 28px; flex-shrink: 0; background: transparent; border-color: transparent; color: inherit; }
+/* back to the top of a long page (toTop.js), above the announcement when there is one */
+.to-top { position: fixed; z-index: 19; right: 16px; bottom: 16px; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  color: var(--text); background: rgba(17, 22, 34, .92); border: 1px solid rgba(96, 165, 250, .4); box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .2s, visibility .2s; }
+.to-top.shown { opacity: 1; visibility: visible; transform: none; }
+.to-top:hover { border-color: var(--accent-light); }
+html:has(.site-banner) .to-top { bottom: 96px; }
+html.reduce-motion .to-top { transition: none; }
+/* on a phone the footer's links end above the button */
+@media (max-width: 700px) { footer.foot { margin-bottom: 60px; } }
 /* Twitch and Kick (profileStream.js, accountStreams.js, adminStreams.js): Kick's green "K", Twitch's purple */
 .kick-mark { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; border-radius: 3px; background: #53fc18; color: #0b0e14; font-weight: 900; font-size: .85em; line-height: 1; font-style: normal; flex-shrink: 0; }
 i.fa-twitch { color: #a970ff; }

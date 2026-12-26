@@ -108,7 +108,7 @@ function nav(c: Content, lang: Lang): string {
     langShow && str(langLabel) ? langButton(lang, undefined, esc(str(langLabel))) : '',
     n.hideAdmin ? '' : `<a class="btn hidden" id="nav-admin" href="/admin" title="${esc(str(n.admin))}"><i class="fa-solid fa-shield-halved"></i> <span class="label">${esc(str(n.admin))}</span></a>`,
     n.hideAccount ? '' : `<a class="btn" id="nav-account" href="${UI[lang].account}" title="${esc(str(n.accountTitle) || str(n.account))}"><i class="fa-solid fa-user"></i> <span class="label">${esc(str(n.account))}</span></a>`,
-    n.hideDownload ? '' : `<a class="btn primary" href="#pobierz"><i class="fa-solid fa-download"></i> <span class="label">${esc(str(n.download))}</span></a>`,
+    n.hideDownload ? '' : `<a class="btn primary" href="#pobierz" title="${esc(str(n.download))}"><i class="fa-solid fa-download"></i> <span class="label">${esc(str(n.download))}</span></a>`,
   ].filter(Boolean);
   return `
       <nav class="nav-links">
@@ -118,6 +118,18 @@ function nav(c: Content, lang: Lang): string {
         ${buttons.join('\n        ')}
       </div>
       `;
+}
+
+/** The site's own pictures that also come 800 px wide (`<name>-800.jpg`, for phones), and how wide they are. */
+const SMALLER: Record<string, number> = {
+  'bench-game': 1600, 'bench-launcher': 984, 'clips-launcher': 984, 'friends-game': 1600, 'friends-launcher': 984,
+  'hero-menu': 1600, 'hud-editor': 1600, 'hud-game': 1600, 'phone-launcher': 1280,
+};
+/** A picture's address, with the smaller one for screens that need no more (`sizes`: how wide it is shown). */
+function picture(src: string, sizes: string): string {
+  const name = /^\/img\/([\w-]+)\.jpg$/.exec(src)?.[1];
+  const width = name && SMALLER[name];
+  return `src="${esc(src)}"${width ? ` srcset="/img/${name}-800.jpg 800w, ${src} ${width}w" sizes="${sizes}"` : ''}`;
 }
 
 function hero(c: Content, lang: Lang): string {
@@ -146,7 +158,7 @@ function hero(c: Content, lang: Lang): string {
         <div class="float-cape fc1 cape" data-cape="galaxy" aria-hidden="true"></div>
         <div class="float-cape fc2 cape" data-cape="ember" aria-hidden="true"></div>
         <figure class="hero-shot" id="hero-shot">
-          <img src="${esc(str(h.image))}" alt="${esc(str(h.imageAlt))}" width="1600" height="900">
+          <img ${picture(str(h.image), '(max-width: 1100px) 100vw, 1100px')} alt="${esc(str(h.imageAlt))}" width="1600" height="900">
         </figure>
       </div>
     </section>
@@ -169,13 +181,13 @@ function block(b: Item, i: number, lang: Lang): string {
   const media = cosmetics
     ? `
           <div class="show-media figure-stage">
-            <div class="figure" id="cosmetic-3d" aria-label="${UI[lang].figure}"></div>
+            <div class="figure" id="cosmetic-3d" role="img" aria-label="${UI[lang].figure}"></div>
             <div class="figure-caption" id="cosmetic-3d-caption"></div>
           </div>`
     : pictures.length
       ? `
           <div class="show-media${pictures.length > 1 ? ' stack' : ''}">
-            ${pictures.map(([src, alt, cls]) => `<img class="${cls}" src="${esc(str(src))}" alt="${esc(str(alt))}" loading="lazy">`).join('\n            ')}
+            ${pictures.map(([src, alt, cls]) => `<img class="${cls}" ${picture(str(src), '(max-width: 900px) 100vw, 580px')} alt="${esc(str(alt))}" loading="lazy">`).join('\n            ')}
           </div>`
       : '';
   return `
