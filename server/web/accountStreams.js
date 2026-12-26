@@ -1,7 +1,7 @@
 // The account page's "Streamy" card: link a Twitch or Kick channel (not a way to sign in, only to
 // show friends and the profile when the player is live), unlink it, and the two choices: hide the
 // live status from friends, and be told when friends go live. The server keeps it (streams/streams.ts).
-import { ApiError, L, api, confirmModal, el, english, errorText, guard, icon, toast } from './common.js';
+import { ApiError, L, api, confirmModal, el, english, errorText, guard, icon, stillWaiting, toast } from './common.js';
 import { platformIcon } from './profileStream.js';
 
 const NAMES = { twitch: 'Twitch', kick: 'Kick' };
@@ -37,7 +37,7 @@ export async function streamsCard() {
       const started = Date.now();
       while (Date.now() - started < 10 * 60_000) {
         await new Promise((r) => setTimeout(r, 1500));
-        const res = await api('GET', `/v1/me/streams/poll?state=${encodeURIComponent(s)}`);
+        const res = await api('GET', `/v1/me/streams/poll?state=${encodeURIComponent(s)}`).catch(stillWaiting);
         if (res.pending) continue;
         state = res.streams;
         toast(L(`Połączono kanał ${NAMES[platform]}.`, `${NAMES[platform]} channel linked.`));

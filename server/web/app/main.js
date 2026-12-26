@@ -218,7 +218,11 @@ async function signInWith(provider) {
     while (Date.now() - started < 10 * 60_000) {
       await new Promise((r) => setTimeout(r, 1500));
       if (box?.cancelled) throw new ApiError('cancelled', 400);
-      const res = await api('GET', `/v1/auth/poll?state=${encodeURIComponent(state)}`);
+      // the network away for a moment (Wi-Fi to mobile, the server restarting) does not end the sign-in: asked again
+      const res = await api('GET', `/v1/auth/poll?state=${encodeURIComponent(state)}`).catch((err) => {
+        if (err.status && err.status < 500) throw err;
+        return { pending: true };
+      });
       if (res.pending) continue;
       token.set(res.token);
       return;
@@ -345,8 +349,8 @@ const byActivity = (a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0);
 async function onEvent(e) {
   if (e.type === 'ready') {
     S.me = { ...S.me, ...e.me };
-    // reconnected after a while away: anything may have changed
-    await Promise.all([loadFriends(), loadGroups(), loadClan(), loadCommunities()]);
+    // reconnected after a while away: anything may have changed (the launcher may have handed the history over too)
+    await Promise.all([loadFriends(), loadGroups(), loadClan(), loadCommunities(), wrapsChanged()]);
     await catchUp();
     return rerender();
   }

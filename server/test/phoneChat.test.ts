@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { before, describe, it } from 'node:test';
 import { messageKey, newDeviceKey, rewrap } from '../../src/main/chatCrypto.ts';
 
@@ -225,6 +226,74 @@ describe('the phone app: the open conversation', () => {
     assert.deepEqual(calls, ['POST /v1/communities/c/channels/g/read']);
     onVisible();
     assert.equal(calls.length, 1);
+  });
+});
+
+describe('the phone app: live messages', () => {
+  it('one waiting for its sender\'s keys keeps its place, and its deletion is not lost', async () => {
+    const ola = await crypto_.newDeviceKey(false);
+    const sealed = async (id: number, from: string, key: unknown, text: string) => ({
+      id, group: 'g1', from, at: id, text: await crypto_.encrypt(text, key, [{ device: phoneKey.device, pub: phoneKey.publicKey }], crypto_.groupAad('g1', from)),
+    });
+    const view = root();
+    pages['/v1/groups/g1/messages'] = [];
+    now.groupSenders = { ala: [ala.publicKey] };
+    e2e.groupsChanged();
+    await chat.openChat(view, 'group', 'g1', undefined, info());
+    await chat.onEvent({ type: 'group-message', message: await sealed(1, 'ala', ala, 'START') });
+    // Ola writes from a device this phone has not seen: her keys are asked for first
+    now.groupSenders = { ala: [ala.publicKey], ola: [ola.publicKey] };
+    const messages = [await sealed(2, 'ola', ola, 'PYTANIE'), await sealed(3, 'ala', ala, 'ODPOWIEDZ'), await sealed(4, 'ola', ola, 'SKASOWANA')];
+    const answers = g.fetch;
+    g.fetch = async (at: string, init: unknown) => {
+      if (at.endsWith('/keys')) await new Promise((r) => setTimeout(r, 60));
+      return answers(at, init);
+    };
+    await new Promise((r) => setTimeout(r, 2100));
+    await Promise.all([
+      ...messages.map((message) => chat.onEvent({ type: 'group-message', message })),
+      chat.onEvent({ type: 'group-message-delete', message: { id: 4, group: 'g1', from: 'ola', at: 4, text: '', deleted: true } }),
+    ]);
+    g.fetch = answers;
+    now.groupSenders = undefined;
+    e2e.groupsChanged();
+    assert.match(view.textContent, /START.*PYTANIE.*ODPOWIEDZ/s);
+    assert.ok(!view.textContent.includes('SKASOWANA'), view.textContent);
+  });
+});
+
+/** One function of main.js on its own (the file starts the whole app when it is loaded), with what it uses given. */
+const alone = (name: string, uses: Record<string, unknown>) => {
+  const src = readFileSync(new URL('main.js', web), 'utf8').replaceAll('\r\n', '\n');
+  const at = src.indexOf(`async function ${name}(`);
+  return new Function(...Object.keys(uses), `${src.slice(at, src.indexOf('\n}\n', at) + 2)}; return ${name};`)(...Object.values(uses));
+};
+
+describe('the phone app: connection lost for a moment', () => {
+  it('does not end a sign-in, a refusal does', async () => {
+    const { ApiError } = await import(String(new URL('api.js', web)));
+    const token = { got: '', set(v: string) { this.got = v; } };
+    const run = (answers: unknown[]) => alone('signInWith', {
+      window: { open: () => ({ location: {}, close() {} }) }, loginCode: () => ({}), ApiError, token, setTimeout: (fn: () => void) => queueMicrotask(fn),
+      api: async (method: string) => {
+        const next = method === 'POST' ? { state: 's', url: 'https://x' } : answers.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      },
+    })('discord');
+    await run([{ pending: true }, new ApiError('offline', 0), new ApiError('http_502', 502), { token: 'T' }]);
+    assert.equal(token.got, 'T');
+    await assert.rejects(run([new ApiError('provider_denied', 400), { token: 'T2' }]), /provider_denied/);
+  });
+
+  it('asks for the history handed over meanwhile before it opens the locked messages again', async () => {
+    const order: string[] = [];
+    const step = (name: string) => async () => { order.push(name); };
+    await alone('onEvent', {
+      S: { me: {} }, loadFriends: step('friends'), loadGroups: step('groups'), loadClan: step('clan'), loadCommunities: step('communities'),
+      wrapsChanged: step('wraps'), catchUp: step('catchUp'), rerender() {}, chatEvent() {},
+    })({ type: 'ready', me: {} });
+    assert.ok(order.includes('wraps') && order.at(-1) === 'catchUp', order.join());
   });
 });
 

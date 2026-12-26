@@ -179,7 +179,7 @@ async function post(text, c) {
     const mine = c.kind === 'community' ? res.message : { ...(await open(res.message, c)), text };
     if (chat !== c) return true;
     // the live event may have come first
-    if (!c.messages.some((m) => m.id === mine.id)) c.messages.push(mine);
+    if (!c.messages.some((m) => m.id === mine.id)) putPage(c, [mine]);
     render(true);
     return true;
   } catch (err) {
@@ -189,8 +189,18 @@ async function post(text, c) {
   }
 }
 
-/** A live event for the open conversation; true when it was its. */
-export async function onEvent(e) {
+let events = Promise.resolve();
+/**
+ * A live event for the open conversation; true when it was its. Messages go one after another: one may wait
+ * for its sender's keys, and an answer or its own deletion must not get ahead of it.
+ */
+export function onEvent(e) {
+  if (!e.message) return take(e);
+  const done = events.then(() => take(e));
+  events = done.catch(() => {});
+  return done;
+}
+async function take(e) {
   const c = chat;
   if (!c) return false;
   const m = e.message;
@@ -198,7 +208,7 @@ export async function onEvent(e) {
     if (m.from !== c.id && m.to !== c.id) return false;
     const opened = await open(m, c);
     // another conversation is open by now
-    if (chat !== c) return onEvent(e);
+    if (chat !== c) return take(e);
     upsert(opened, e.type === 'message');
     if (e.type === 'message' && m.from === c.id) {
       c.typing.textContent = '';
@@ -221,7 +231,7 @@ export async function onEvent(e) {
   }
   if (c.kind === 'group' && e.type?.startsWith('group-message') && m?.group === c.id) {
     const opened = await open(m, c);
-    if (chat !== c) return onEvent(e);
+    if (chat !== c) return take(e);
     upsert(opened, e.type === 'group-message');
     if (e.type === 'group-message' && m.from !== c.info.me) markRead();
     return true;
@@ -238,7 +248,7 @@ export async function onEvent(e) {
 function upsert(m, fresh) {
   const i = chat.messages.findIndex((x) => x.id === m.id);
   if (i >= 0) chat.messages[i] = { ...chat.messages[i], unreadable: undefined, sealed: undefined, ...m, ...(m.deleted ? { text: '' } : {}) };
-  else if (fresh) chat.messages.push(m);
+  else if (fresh) putPage(chat, [m]);
   else return;
   const scroll = chat.list.parentElement;
   const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 120;

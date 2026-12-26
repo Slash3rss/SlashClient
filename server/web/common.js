@@ -868,6 +868,12 @@ export function linkWith(provider) {
   return providerWindow(provider, { askMove: true });
 }
 
+/** While waiting for a provider's page: the network away for a moment, or the server restarting, does not end it (asked again). */
+export function stillWaiting(err) {
+  if (err.status && err.status < 500) throw err;
+  return { pending: true };
+}
+
 /** The provider's page in a new window, and the server asked until that window is done: what the sign-in gave. */
 async function providerWindow(provider, startBody) {
   const popup = window.open('about:blank', 'slashclient-login', 'width=520,height=720');
@@ -892,7 +898,7 @@ async function providerWindow(provider, startBody) {
     while (Date.now() - started < 10 * 60_000) {
       await new Promise((r) => setTimeout(r, 1500));
       if (box?.cancelled) throw new ApiError('cancelled', 400);
-      const res = await api('GET', `/v1/auth/poll?state=${encodeURIComponent(state)}`);
+      const res = await api('GET', `/v1/auth/poll?state=${encodeURIComponent(state)}`).catch(stillWaiting);
       if (res.pending) continue;
       popup?.close();
       return res;
