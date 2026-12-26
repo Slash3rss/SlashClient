@@ -38,6 +38,10 @@ describe('community invite links and game servers in the launcher', () => {
     assert.equal(versionFromPing('Velocity 1.8.x-1.21.4'), '1.21.4');
     assert.equal(versionFromPing('BungeeCord 1.8-1.21'), '1.21');
     assert.equal(versionFromPing('Velocity 3.4.0'), undefined);
+    assert.equal(versionFromPing('Paper 26.3'), '26.3');
+    assert.equal(versionFromPing('Velocity 1.7.2-26.3'), '26.3');
+    assert.equal(versionFromPing('BungeeCord 1.8.x-26.1.2'), '26.1.2');
+    assert.equal(versionFromPing('Velocity 1.7.2-1.21.11'), '1.21.11');
     assert.equal(versionFromPing(undefined), undefined);
   });
 

@@ -84,6 +84,11 @@ export function initCloudProfiles(d: CloudDeps) {
   /** Fills the card; the same profile again only when `force` (the store is redrawn often, the check reads files and asks the server). */
   async function render(profileId: string, force = false) {
     if (!force && shown === profileId && last?.signedIn) return;
+    // another profile than before: what is known of the old one must not decide what is sent or replaced here
+    if (shown !== profileId) {
+      last = undefined;
+      for (const id of ['#cloud-auto', '#cloud-sync', '#cloud-upload', '#cloud-download']) $<HTMLButtonElement>(id).disabled = true;
+    }
     shown = profileId;
     const status = $('#cloud-status');
     status.textContent = t('Sprawdzam…');
@@ -95,6 +100,8 @@ export function initCloudProfiles(d: CloudDeps) {
       if (shown !== profileId) return;
       status.textContent = errorText(err);
       last = undefined;
+      // syncing asks everything anew: the way to try again
+      $<HTMLButtonElement>('#cloud-sync').disabled = false;
       return;
     }
     if (shown !== profileId) return;

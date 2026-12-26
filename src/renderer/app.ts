@@ -1610,7 +1610,7 @@ const askShareLog = () => ask(t('Udostępnić log publicznie?'), t('Udostępnij'
   detail: t('Log zostanie wysłany na serwer SlashClient (trzymany 90 dni), a link skopiowany do schowka. Każdy, kto dostanie link, zobaczy jego treść. Ścieżki z Twoją nazwą użytkownika i tokeny zostaną ukryte.'),
 });
 /** What a bug report sends, shown before it goes: the report itself is written on the site. */
-function askBugReport(d: Record<string, string | undefined> & { mods?: string[] }): Promise<boolean> {
+function askBugReport(d: Record<string, string | undefined> & { mods?: string[] }, log: string): Promise<boolean> {
   const rows = ([['Launcher', d.launcher], ['Minecraft', [d.game, d.loader].filter(Boolean).join(', ')], [t('System'), d.os], [t('Procesor'), d.cpu],
     [t('Karta graficzna'), d.gpu], ['RAM', [d.ram, d.memory && t('dla gry {0}', d.memory)].filter(Boolean).join(', ')], ['Java', d.java], [t('Ekran'), d.screen],
     [t('Mody'), d.mods?.length ? `${d.mods.slice(0, 6).join(', ')}${d.mods.length > 6 ? ` +${d.mods.length - 6}` : ''}` : '']] as [string, string | undefined][]).filter(([, v]) => v);
@@ -1631,7 +1631,7 @@ function askBugReport(d: Record<string, string | undefined> & { mods?: string[] 
   return confirmDialog({
     title: t('Zgłosić błąd?'), ok: t('Dalej na stronie'), okIcon: 'fa-bug',
     body: [note(t('Otworzy się strona SlashClient. Zaloguj się na niej i opisz, co się stało. Dane poniżej i log gry będą już czekać, a przed wysłaniem możesz je usunąć.')), list,
-      ...(logText().trim() ? [note(t('Log leży na serwerze 90 dni i zobaczy go każdy, kto ma link. Ścieżki z Twoją nazwą użytkownika i tokeny zostaną ukryte.'))] : [])],
+      ...(log.trim() ? [note(t('Log leży na serwerze 90 dni i zobaczy go każdy, kto ma link. Ścieżki z Twoją nazwą użytkownika i tokeny zostaną ukryte.'))] : [])],
   });
 }
 $('#log-share').addEventListener('click', () => busy($<HTMLButtonElement>('#log-share'), async () => {
@@ -1809,7 +1809,7 @@ $('#crash-install').addEventListener('click', () => busy($<HTMLButtonElement>('#
 $('#crash-bug').addEventListener('click', () => busy($<HTMLButtonElement>('#crash-bug'), async () => {
   const { profileId } = crash;
   const log = crashLog();
-  if (!(await askBugReport(await api.bugDetails(profileId).catch(() => ({}))))) return;
+  if (!(await askBugReport(await api.bugDetails(profileId).catch(() => ({})), log))) return;
   try {
     await api.reportBug(log, profileId);
   } catch (err) {
@@ -2888,7 +2888,11 @@ function renderServers() {
   appear(cards.filter((_, i) => !shownServers.has(page[i].ip)));
   for (const s of page) shownServers.add(s.ip);
   $('#server-list').replaceChildren(...cards);
-  if (!servers.length) $('#server-list').replaceChildren(...skeletons('server', 5));
+  if (!servers.length && serversFailed) {
+    const again = el('button', { type: 'button' }, el('i', { className: 'fa-solid fa-rotate' }), ' ', t('Spróbuj ponownie'));
+    again.addEventListener('click', () => loadServers());
+    $('#server-list').replaceChildren(el('p', { className: 'muted', textContent: serversFailed }), again);
+  } else if (!servers.length) $('#server-list').replaceChildren(...skeletons('server', 5));
   else if (!list.length) $('#server-list').append(el('p', { className: 'muted appear', textContent: 'Brak serwerów pasujących do filtrów.' }));
   $('#servers-more').classList.toggle('hidden', list.length <= shown);
   pingVisible(page);
@@ -2925,7 +2929,10 @@ function pingVisible(page: ListedServer[]) {
   for (let i = pinging; i < 6; i++) next();
 }
 
+/** Why the list could not be loaded, shown in its place until it is asked for again. */
+let serversFailed = '';
 async function loadServers(force = false) {
+  serversFailed = '';
   const btn = $<HTMLButtonElement>('#servers-refresh');
   btn.disabled = true;
   btn.querySelector('i')?.classList.add('spin-icon');
@@ -2941,7 +2948,10 @@ async function loadServers(force = false) {
     fillSelect(sel, [{ value: '', label: t('Wszystkie tryby') }, ...modes.map((m) => ({ value: m, label: m }))], current);
     renderServers();
   } catch (err) {
-    toast(t('Nie udało się pobrać listy serwerów: {0}', errorText(err)), true);
+    serversFailed = t('Nie udało się pobrać listy serwerów: {0}', errorText(err));
+    if (servers.length) toast(serversFailed, true);
+    // the list from before, or the reason with a button
+    renderServers();
   } finally {
     btn.disabled = false;
     btn.querySelector('i')?.classList.remove('spin-icon');
@@ -2967,10 +2977,10 @@ $('#servers-more').addEventListener('click', () => {
   renderServers();
 });
 $('#servers-refresh').addEventListener('click', () => loadServers(true));
-// Load the list the first time the tab is opened.
+// Load the list the first time the tab is opened (and again after it failed).
 document.querySelector('.nav[data-view="servers"]')?.addEventListener('click', () => {
-  if (!servers.length) loadServers();
-}, { once: true });
+  if (!servers.length && !$<HTMLButtonElement>('#servers-refresh').disabled) loadServers();
+});
 // back to the list from a server's page; votes asked again (one may have signed in meanwhile)
 document.querySelector('.nav[data-view="servers"]')?.addEventListener('click', () => {
   if (serverPages.isOpen()) serverPages.close();
@@ -3096,8 +3106,11 @@ async function applyUpdates(items: { type: string; projectId: string; latestVers
   if (!items.length) return;
   try {
     await api.updateContent(contentProfileId(), items);
-  } catch {
-    // reported in the task panel
+  } catch (err) {
+    // they stay on the list; which of a longer batch went in is asked the next time
+    toast(errorText(err), true);
+    updatesAt = 0;
+    return refreshInstalled(true);
   }
   updates = updates.filter((u) => !items.some((i) => i.projectId === u.projectId && i.source === u.source));
   await refreshInstalled(true);

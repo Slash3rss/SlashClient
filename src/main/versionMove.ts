@@ -251,7 +251,8 @@ export async function applyMove(opts: ApplyOptions): Promise<MoveReport> {
       const file = next.files.find((x) => x.primary) ?? next.files[0];
       if (!file) continue;
       const filename = path.basename(file.filename);
-      const tmp = path.join(gameDir, 'mods', `.move-${filename}`);
+      // not a .jar until it is in place: one left by a launcher closed halfway would be loaded by the game next to the old version
+      const tmp = path.join(gameDir, 'mods', `.move-${filename}.part`);
       // two old files of one mod (two versions, or one both on and off) become the same new file: it comes once
       if (swaps.some((s) => s.tmp === tmp)) {
         swaps.push({ item, f, next, filename, tmp, extra: true });

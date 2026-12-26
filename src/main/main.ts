@@ -924,30 +924,54 @@ handle('content:checkUpdates', async (profileId: string) => {
 });
 /** What the player is told when a mod went in without some library it needs. */
 const lacks = (missing: string[]) => (missing.length ? [t('Nie udało się doinstalować wymaganych bibliotek: {0}.', [...new Set(missing)].join(', '))] : []);
+/**
+ * Mods being swapped for other versions (`holds`): not while the game runs, and no Play until it is done. Windows
+ * does not let go of a jar the game runs from, so the old version would stay next to the new one.
+ */
+async function swappingMods<T>(profileId: string, holds: boolean, work: () => Promise<T>): Promise<T> {
+  if (!holds) return work();
+  // several mods updated one by one may overlap: the last one lets the profile go
+  const others = swaps.get(profileId) ?? 0;
+  if (!others && updating.has(profileId)) throw new Error(t('Poczekaj, aż skończy się aktualizacja profilu.'));
+  if (!others && profileBusy(profileId)) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
+  swaps.set(profileId, others + 1);
+  updating.add(profileId);
+  try {
+    return await work();
+  } finally {
+    const left = swaps.get(profileId)! - 1;
+    if (left) swaps.set(profileId, left);
+    else {
+      swaps.delete(profileId);
+      doneUpdating(profileId);
+    }
+  }
+}
+const swaps = new Map<string, number>();
 /** Updates (or changes the version of) installed items, one task for the whole batch. */
 handle('content:update', async (profileId: string, items: Pick<UpdateInfo, 'type' | 'projectId' | 'latestVersionId' | 'title' | 'source'>[]) => {
   const { profile, gameDir, gameVersion } = await profileTarget(profileId);
-  // Windows does not let go of a jar the game runs from: the old version would stay next to the new one
-  if (profileBusy(profileId) && items.some((i) => i.type === 'mod')) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
-  const before = await readManifest(gameDir);
-  const task = startTask(items.length === 1 ? t('Aktualizowanie: {0}', items[0].title) : t('Aktualizowanie {0} elementów', items.length));
-  const missing: string[] = [];
-  try {
-    for (const [i, item] of items.entries()) {
-      task.progress(t('{0} ({1}/{2})', item.title, i + 1, items.length), i, items.length);
-      if (item.source === 'curseforge') {
-        curseforge();
-        const res = await installCurseForgeProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep');
-        missing.push(...res.missing, ...res.manual.map((m) => m.title));
-      } else missing.push(...(await installProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep')).missing);
+  return swappingMods(profileId, items.some((i) => i.type === 'mod'), async () => {
+    const before = await readManifest(gameDir);
+    const task = startTask(items.length === 1 ? t('Aktualizowanie: {0}', items[0].title) : t('Aktualizowanie {0} elementów', items.length));
+    const missing: string[] = [];
+    try {
+      for (const [i, item] of items.entries()) {
+        task.progress(t('{0} ({1}/{2})', item.title, i + 1, items.length), i, items.length);
+        if (item.source === 'curseforge') {
+          curseforge();
+          const res = await installCurseForgeProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep');
+          missing.push(...res.missing, ...res.manual.map((m) => m.title));
+        } else missing.push(...(await installProject(gameDir, item.projectId, item.type, gameVersion, profile.loader, undefined, item.latestVersionId, 'keep')).missing);
+      }
+      task.finish(true, [items.length === 1 ? t('Zaktualizowano {0}.', items[0].title) : t('Zaktualizowano {0} elementów.', items.length), ...lacks(missing)].join(' '));
+    } catch (err) {
+      task.finish(false, (err as Error).message);
+      throw err;
+    } finally {
+      await keepSkipped(profile, gameDir, before);
     }
-    task.finish(true, [items.length === 1 ? t('Zaktualizowano {0}.', items[0].title) : t('Zaktualizowano {0} elementów.', items.length), ...lacks(missing)].join(' '));
-  } catch (err) {
-    task.finish(false, (err as Error).message);
-    throw err;
-  } finally {
-    await keepSkipped(profile, gameDir, before);
-  }
+  });
 });
 // ---------- statistics ----------
 
@@ -1157,29 +1181,30 @@ handle('content:install', async (profileId: string, projectId: string, type: Con
   const { profile, gameDir, gameVersion } = await profileTarget(profileId);
   if (type === 'mod' && profile.loader === 'vanilla') throw new Error('Ten profil nie ma mod loadera. Ustaw Fabric w ustawieniach profilu.');
   // the same when this replaces the version there is
-  if (type === 'mod' && profileBusy(profileId) && (await installedProjectIds(gameDir)).has(projectId)) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
-  const before = await readManifest(gameDir);
-  const task = startTask(t('Instalowanie: {0}', title ?? ''), icon);
-  try {
-    const progress = (done: number, total: number, stats: { bytes: number; totalBytes: number; speed: number }) => task.progress(t('Pobieranie'), done, total, stats);
-    let titles: string[];
-    let missing: string[];
-    let manual: ManualFile[] = [];
-    if (source === 'curseforge') {
-      curseforge();
-      ({ installed: titles, manual, missing } = await installCurseForgeProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
-      if (manual.length) await rememberManual(profile, manual);
-    } else ({ installed: titles, missing } = await installProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
-    const done = titles.length > 1 ? t('Zainstalowano {0} i zależności: {1}', titles[0], titles.slice(1).join(', ')) : titles.length ? t('Zainstalowano {0}', titles[0]) : '';
-    const byHand = manual.length ? t('Do pobrania ręcznie ze strony CurseForge: {0}', manual.map((m) => m.title).join(', ')) : '';
-    task.finish(true, [done, byHand, ...lacks(missing)].filter(Boolean).join(' · '));
-    return { titles, manual };
-  } catch (err) {
-    task.finish(false, (err as Error).message);
-    throw err;
-  } finally {
-    await keepSkipped(profile, gameDir, before);
-  }
+  return swappingMods(profileId, type === 'mod' && (await installedProjectIds(gameDir)).has(projectId), async () => {
+    const before = await readManifest(gameDir);
+    const task = startTask(t('Instalowanie: {0}', title ?? ''), icon);
+    try {
+      const progress = (done: number, total: number, stats: { bytes: number; totalBytes: number; speed: number }) => task.progress(t('Pobieranie'), done, total, stats);
+      let titles: string[];
+      let missing: string[];
+      let manual: ManualFile[] = [];
+      if (source === 'curseforge') {
+        curseforge();
+        ({ installed: titles, manual, missing } = await installCurseForgeProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
+        if (manual.length) await rememberManual(profile, manual);
+      } else ({ installed: titles, missing } = await installProject(gameDir, projectId, type, gameVersion, profile.loader, progress, versionId));
+      const done = titles.length > 1 ? t('Zainstalowano {0} i zależności: {1}', titles[0], titles.slice(1).join(', ')) : titles.length ? t('Zainstalowano {0}', titles[0]) : '';
+      const byHand = manual.length ? t('Do pobrania ręcznie ze strony CurseForge: {0}', manual.map((m) => m.title).join(', ')) : '';
+      task.finish(true, [done, byHand, ...lacks(missing)].filter(Boolean).join(' · '));
+      return { titles, manual };
+    } catch (err) {
+      task.finish(false, (err as Error).message);
+      throw err;
+    } finally {
+      await keepSkipped(profile, gameDir, before);
+    }
+  });
 });
 /** The profile as it is now: its form saved during a long download put a new object in its place, and changes to the old one are lost. */
 function asSaved(profile: Profile): Profile {
@@ -1992,18 +2017,23 @@ async function putBackReplaced() {
     }).finally(() => doneUpdating(profile.id)));
   }
 }
-const cloudProfiles = registerCloudProfiles({
-  handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
-  startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!socialToken(),
-  pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage, profile.cloudSkip, true),
-  // the account's copy replaces the files right after the snapshot, until the hold is let go
-  snapshot: async (profile, label) => {
+/**
+ * For work that replaces a profile's files: from its snapshot until the hold is let go the profile is marked,
+ * so when the launcher is closed halfway the old files come back at the next start (putBackReplaced).
+ */
+const replacing = {
+  snapshot: async (profile: Profile, label: string) => {
     const snapshot = await snapshotBefore(profile, label);
     await markReplacing(snapshotsDirOf(profile), snapshot.id);
     return snapshot;
   },
-  restore: restoreBefore, defaults: newMemory,
-  hold: (profileId, on) => void (on ? updating.add(profileId) : stopReplacing(profileId).finally(() => doneUpdating(profileId))),
+  hold: (profileId: string, on: boolean) => void (on ? updating.add(profileId) : stopReplacing(profileId).finally(() => doneUpdating(profileId))),
+};
+const cloudProfiles = registerCloudProfiles({
+  handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
+  startTask: (title) => startTask(title), session: shareSession, signedIn: () => !!socialToken(),
+  pack: (profile, out, parts, onStage) => packProfile(profile, out, parts, onStage, profile.cloudSkip, true),
+  ...replacing, restore: restoreBefore, defaults: newMemory,
   add: (profile) => {
     store.profiles.push(profile);
     store.settings.selectedProfileId = profile.id;
@@ -2013,8 +2043,7 @@ const cloudProfiles = registerCloudProfiles({
 });
 registerVersionMove({
   handle, profiles: () => store.profiles, gameDir: profileGameDir, running: profileBusy, persist,
-  hold: (profileId, on) => void (on ? updating.add(profileId) : doneUpdating(profileId)),
-  startTask: (title) => startTask(title), resolveVersion: resolveVersionId, snapshot: snapshotBefore,
+  ...replacing, startTask: (title) => startTask(title), resolveVersion: resolveVersionId,
   loaderSupports: async (loader, gameVersion) => loader === 'vanilla' || (await loaderVersions(loader, gameVersion).catch(() => [])).length > 0,
   source: { ...modrinthSource, curseforge: (...args) => (curseforge(), curseForgeMoveCheck(...args)) },
   backupWorlds: async (gameDir, onProgress) => {
@@ -2590,7 +2619,8 @@ async function startGame(profileId: string, accountId: string, server: string | 
     clipConverter.unwatch(clipsDir, autoWebm() ? clipsSince() : Infinity);
     // the game is gone: its LAN world too, and the ports into friends' worlds
     lan.gameEnded(profile.id);
-    if (!games.size) lan.stop();
+    // (not under a game still starting: it may be about to join one of them)
+    if (!games.size && !launching.size) lan.stop();
     // an update waiting for the game: installed once what follows the game (settings, the session) is written
     installAfterLastGame();
     const killRequested = running.killRequested;
@@ -3652,6 +3682,11 @@ handle('game:join', (address: string) => {
 handle('social:activity', () => social.currentActivity());
 handle('social:loginDev', (name: string) => socialCall(async () => social.signedIn(await social.call('POST', '/v1/auth/dev', { name }, false))));
 let browserLogin = 0;
+/** While waiting for the browser: the network away for a moment, or the server restarting, does not end the sign-in (asked again). */
+const stillWaiting = (err: unknown): never => {
+  if (err instanceof SocialError && err.httpStatus && err.httpStatus < 500) throw err;
+  return { pending: true } as never;
+};
 /**
  * Opens Discord, Microsoft, Google or GitHub in the browser and waits (up to 10 minutes) until the
  * player is back. `link` adds that provider to the signed-in account instead.
@@ -3694,7 +3729,7 @@ handle('social:loginOAuth', (provider: string, link: boolean) => socialCall(asyn
       await new Promise((r) => setTimeout(r, ended ? 0 : 2000));
       if (attempt !== browserLogin) throw new SocialError('cancelled');
       if (ended?.err) throw ended.err;
-      const res = ended?.res ?? await social.call<Result>('GET', `/v1/auth/poll?state=${state}`, undefined, false);
+      const res = ended?.res ?? await social.call<Result>('GET', `/v1/auth/poll?state=${state}`, undefined, false).catch(stillWaiting);
       if (res.pending) continue;
       if (res.linked) {
         social.updateUser(res.user);
@@ -3726,7 +3761,7 @@ handle('social:linkStream', (platform: string) => socialCall(async () => {
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 2000));
     if (attempt !== browserLogin) throw new SocialError('cancelled');
-    const res = await social.call<{ pending?: boolean; streams?: unknown }>('GET', `/v1/me/streams/poll?state=${encodeURIComponent(state)}`);
+    const res = await social.call<{ pending?: boolean; streams?: unknown }>('GET', `/v1/me/streams/poll?state=${encodeURIComponent(state)}`).catch(stillWaiting);
     if (!res.pending) return res.streams;
   }
   throw new SocialError('login_expired');

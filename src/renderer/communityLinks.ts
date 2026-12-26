@@ -53,9 +53,10 @@ export function linkStatusText(l: Pick<InviteLink, 'expiresAt' | 'maxUses' | 'us
 
 /** A Minecraft version from what a server says of itself ("Paper 1.21.4", "Velocity 1.8-1.21.4"): the newest; undefined when none. */
 export function versionFromPing(text: string | undefined): string | undefined {
-  const all = [...(text ?? '').matchAll(/\b1\.(\d{1,2})(?:\.(\d{1,2}))?\b/g)];
+  // 1.21.11 and before, 26.1 and later (a proxy's own number, like Velocity 3.4.0, is neither)
+  const all = [...(text ?? '').matchAll(/(?<![\d.])(1|2[6-9])\.(\d{1,2})(?:\.(\d{1,2}))?\b/g)];
   if (!all.length) return undefined;
-  const key = (m: RegExpMatchArray) => Number(m[1]) * 100 + Number(m[2] ?? 0);
+  const key = (m: RegExpMatchArray) => Number(m[1]) * 10_000 + Number(m[2]) * 100 + Number(m[3] ?? 0);
   return all.reduce((a, b) => (key(b) > key(a) ? b : a))[0];
 }
 
