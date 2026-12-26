@@ -2794,7 +2794,8 @@ export function createApp(cfg: Config) {
           // a launcher that went back to an older version waits for a release newer than the one it left
           const text = version ? await downloads.versionFileText(version, name)
             : await (beta ? downloads.betaFileText(name) : downloads.fileText(name)).then((t) => t && holdForPaused(t, req.headers['x-user-staging-id']));
-          res.writeHead(text === undefined ? 404 : 200, { 'Content-Type': 'text/yaml; charset=utf-8', 'Cache-Control': 'no-cache' });
+          // the home page only asks whether there is one (?strona): "no" is not an error in the browser's console
+          res.writeHead(text !== undefined ? 200 : url.searchParams.has('strona') ? 204 : 404, { 'Content-Type': 'text/yaml; charset=utf-8', 'Cache-Control': 'no-cache' });
           res.end(text ?? '');
         } else {
           const to = version ? await downloads.versionFileLink(version, name) : beta ? await downloads.betaFileLink(name) : await downloads.fileLink(name);

@@ -644,8 +644,25 @@ function capeReady(id, n) {
   return ready;
 }
 
+/** Runs `fn` once the element is on the screen or nearly: what nobody scrolls to is not downloaded. */
+const waiting = new WeakMap();
+let nearby;
+export function whenNear(node, fn) {
+  waiting.set(node, [...(waiting.get(node) ?? []), fn]);
+  nearby ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) if (isIntersecting) {
+      nearby.unobserve(target);
+      const run = waiting.get(target) ?? [];
+      waiting.delete(target);
+      for (const f of run) f();
+    }
+  }, { rootMargin: '300px' });
+  nearby.observe(node);
+}
+
 /** Makes a cape's picture (an element with the cape as its background) play its frames while it is on the page (still with animations off). */
-export function animateCape(node, id) {
+export const animateCape = (node, id) => whenNear(node, () => playCape(node, id));
+function playCape(node, id) {
   void framesOfCapes().then(async (frames) => {
     const n = frames.get(id);
     if (!n) return;

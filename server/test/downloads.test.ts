@@ -138,6 +138,8 @@ describe('downloads', () => {
       await new Promise<void>((r) => none.server.listen(0, '127.0.0.1', r));
       const at = `http://127.0.0.1:${(none.server.address() as AddressInfo).port}`;
       assert.equal((await fetch(`${at}/aktualizacje/latest-android.yml`)).status, 404);
+      // the home page's question whether there is one
+      assert.equal((await fetch(`${at}/aktualizacje/latest-android.yml?strona`)).status, 204);
       const page = await fetch(`${at}/pobierz/android`);
       assert.equal(page.status, 404);
       assert.match(await page.text(), /Android/);
