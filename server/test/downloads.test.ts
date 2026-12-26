@@ -275,4 +275,18 @@ describe('when GitHub is slow or down', () => {
     await d.link('windows');
     assert.equal(calls, 3);
   });
+
+  it('keeps the last latest.yml also when only its signed link cannot be had', async (t) => {
+    let down = false;
+    const d = createDownloads({ repo: 'x/y', token: 'klucz', fetchImpl: (async (url: string) => {
+      if (url.endsWith('/latest')) return Response.json({ tag_name: 'v0.5.0', assets: [{ name: 'latest.yml', url: 'https://api/plik', browser_download_url: 'x' }] });
+      if (down) throw new Error('timeout');
+      return url === 'https://api/plik' ? new Response(null, { status: 302, headers: { location: 'https://podpisany' } }) : new Response('version: 0.5.0');
+    }) as never });
+    assert.equal(await d.fileText('latest.yml'), 'version: 0.5.0');
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6 * 60_000 });
+    t.mock.method(console, 'error', () => undefined);
+    down = true;
+    assert.equal(await d.fileText('latest.yml'), 'version: 0.5.0');
+  });
 });

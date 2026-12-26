@@ -319,7 +319,8 @@ export function createCommunities(deps: Deps) {
     if (is('invited', () => store.hasInvite(c.id, me))) return 'invited';
     if (c.members >= L.members) return 'full';
     if (c.visibility === 'private') return 'invite';
-    if (is('requested', () => store.hasRequest(c.id, me))) return 'requested';
+    // open since they asked: they come in like anyone else
+    if (c.joinMode !== 'open' && is('requested', () => store.hasRequest(c.id, me))) return 'requested';
     return c.joinMode;
   }
 

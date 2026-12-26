@@ -333,8 +333,14 @@ describe('community chat extras', () => {
     // logged
     const log = (await call('GET', `/v1/communities/${c.id}/log`, c.owner.token)).body.log;
     assert.ok(log.some((e: any) => e.action === 'mute' && e.detail === '5 min'));
-    // lifted
+    // leaving and coming back does not lift it
+    assert.equal((await call('POST', `/v1/communities/${c.id}/leave`, c.member.token)).status, 200);
+    assert.equal((await call('POST', `/v1/communities/${c.id}/join`, c.member.token)).status, 200);
+    assert.equal((await post(c, c.member, 'hej')).body.error, 'community_muted');
+    // lifted, also for the next time they come back
     assert.equal((await timeout(c.mod, c.member, 0)).status, 200);
+    assert.equal((await call('POST', `/v1/communities/${c.id}/leave`, c.member.token)).status, 200);
+    assert.equal((await call('POST', `/v1/communities/${c.id}/join`, c.member.token)).status, 200);
     assert.equal((await react(c, c.member, m.id, '👍')).status, 200);
     // ends by itself: a timeout that is over holds nothing back
     const store = app.communities.store;

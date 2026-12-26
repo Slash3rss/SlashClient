@@ -188,6 +188,14 @@ describe('communities over HTTP', () => {
     assert.equal(states.find((c: any) => c.id === asked.id).state, 'requested');
     const reqs = (await call('GET', `/v1/communities/${asked.id}/requests`, owner.token)).body.requests;
     assert.deepEqual(reqs.map((r: any) => r.id), [p.user.id]);
+    // opened to everyone meanwhile: who asked before may come in too
+    const eager = await login('Eager');
+    assert.equal((await call('POST', `/v1/communities/${asked.id}/join`, eager.token)).body.status, 'requested');
+    const mode = (joinMode: string) => call('POST', `/v1/communities/${asked.id}/settings`, owner.token, { joinMode });
+    assert.equal((await mode('open')).status, 200);
+    assert.equal((await call('GET', `/v1/communities/${asked.id}`, eager.token)).body.community.state, 'open');
+    assert.equal((await call('POST', `/v1/communities/${asked.id}/join`, eager.token)).body.status, 'joined');
+    assert.equal((await mode('request')).status, 200);
     assert.equal((await call('GET', `/v1/communities/${asked.id}/requests`, p.token)).status, 404);
     assert.equal((await call('POST', `/v1/communities/${asked.id}/requests/${p.user.id}/accept`, owner.token)).status, 200);
     assert.equal((await call('GET', `/v1/communities/${asked.id}`, p.token)).body.community.role, 'member');

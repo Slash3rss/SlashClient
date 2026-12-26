@@ -317,6 +317,11 @@ describe('custom roles and own channels over HTTP', () => {
     await give(c, c.owner, c.vip, keeper.id);
     assert.equal((await newChannel(c, c.vip, { name: 'pvp' })).status, 200);
     assert.equal((await newChannel(c, c.member, { name: 'pvp2' })).status, 403);
+    // but not the admins' channel hidden from them: neither opened to themselves nor deleted
+    const secret = `/v1/communities/${c.id}/channels/${(await newChannel(c, c.owner, { name: 'admini', readRole: 'admin' })).body.channel.id}`;
+    assert.equal((await call('POST', secret, c.vip.token, { readRole: 'member' })).status, 403);
+    assert.equal((await call('DELETE', secret, c.vip.token)).status, 403);
+    assert.equal((await call('POST', secret, c.admin.token, { name: 'narada' })).status, 200);
     // the keeper loses the role while their request is still on its way: it is checked once the body is in
     const slow = await new Promise<{ send: () => Promise<number> }>((ready) => {
       const req = http.request(`${base}/v1/communities/${c.id}/channels`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.vip.token}` } });

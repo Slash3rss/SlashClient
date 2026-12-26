@@ -285,17 +285,15 @@ export function createDownloads(opts: { repo: string; androidRepo?: () => string
   async function cachedText(key: string, to: () => Promise<string | undefined>): Promise<string | undefined> {
     const hit = texts.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.text;
-    return once(`text ${key}`, async () => {
+    return once(`text ${key}`, async () => (await orLast<{ at: number; text?: string }>(hit, async () => {
       const url = await to();
-      if (!url) return undefined;
-      return (await orLast(hit, async () => {
-        const res = await github(url, { headers: { 'User-Agent': 'SlashClient-server' } });
-        if (!res.ok) throw new Error(`GitHub ${res.status}`);
-        const got = { at: Date.now(), text: await res.text() };
-        keep(texts, key, got);
-        return got;
-      })).text;
-    });
+      if (!url) return { at: 0 };
+      const res = await github(url, { headers: { 'User-Agent': 'SlashClient-server' } });
+      if (!res.ok) throw new Error(`GitHub ${res.status}`);
+      const got = { at: Date.now(), text: await res.text() };
+      keep(texts, key, got);
+      return got;
+    })).text);
   }
   /** A small text file of the latest release (latest.yml…). */
   const fileText = (name: string) => cachedText(isAndroidFile(name) ? `${opts.androidRepo?.()}/${name}` : name, () => fileLink(name));

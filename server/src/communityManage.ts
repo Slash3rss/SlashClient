@@ -2,7 +2,7 @@ import type http from 'node:http';
 import type { Db } from './db.ts';
 import { RANK, type ChannelRow, type CommunityLimits, type CommunityRole, type CommunityRow, type CommunityStore, type MemberRow } from './communityStore.ts';
 import {
-  CHANNEL_ROLES, ROLE_PERMISSIONS, allowed, allowedOn, cleanChannelName, cleanColor, cleanPermissions, cleanRoleName, mayManageRole, offensiveName,
+  CHANNEL_ROLES, ROLE_PERMISSIONS, allowed, allowedOn, canRead, cleanChannelName, cleanColor, cleanPermissions, cleanRoleName, mayManageRole, offensiveName,
   type Actor, type CommunityRoleStore, type CustomRoleRow, type RolePermission,
 } from './communityRoles.ts';
 
@@ -14,7 +14,7 @@ import {
  * - GET  /v1/communities/:id/channels                every channel with who reads and writes it (`manageChannels`)
  * - POST /v1/communities/:id/channels                a new text channel { name, readRole?, postRole?, readRoles?, writeRoles? }
  * - POST /v1/communities/:id/channels/order          { order: every channel's id, the top first }
- * - POST /v1/communities/:id/channels/:ch            renamed, or who reads and writes it (the built-in two: only who writes)
+ * - POST /v1/communities/:id/channels/:ch            renamed, or who reads and writes it (the built-in two: only who writes); one hidden from the caller: 403
  * - DELETE /v1/communities/:id/channels/:ch          an own channel and its messages
  * - GET  /v1/communities/:id/roles                   the custom roles (any member), the permissions they may have
  * - POST /v1/communities/:id/roles                   a new role { name, color, permissions } (at the bottom)
@@ -158,8 +158,10 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
       const me = authed(req);
       // the body first: nothing may change between the checks and the write (another request meanwhile)
       const raw = await body(req);
-      const { c } = manager(id, me, 'manageChannels');
+      const { c, a } = manager(id, me, 'manageChannels');
       const ch = store.channel(id, chId) ?? fail(404, 'not_found');
+      // a role for the channels does not open the admins' own ones to itself
+      if (!canRead(a, ch)) fail(403, 'not_allowed');
       const custom = ch.kind === 'custom';
       // the built-in two keep their names and stay readable by everyone
       if (!custom && ((raw.name !== undefined && raw.name !== ch.name) || (raw.readRole !== undefined && raw.readRole !== 'member') || (Array.isArray(raw.readRoles) && raw.readRoles.length))) fail(400, 'builtin_channel');
@@ -181,8 +183,10 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     }],
     ['DELETE', route(`/${ID}/channels/${ID}`), (req, [id, chId]) => {
       const me = authed(req);
-      const { c } = manager(id, me, 'manageChannels');
+      const { c, a } = manager(id, me, 'manageChannels');
       const ch = store.channel(id, chId) ?? fail(404, 'not_found');
+      // a role for the channels does not open the admins' own ones to itself
+      if (!canRead(a, ch)) fail(403, 'not_allowed');
       if (ch.kind !== 'custom') fail(400, 'builtin_channel');
       ctx.limitChanges(me);
       // those who had it open hear it is gone (then the list comes without it)

@@ -224,6 +224,8 @@ CREATE TABLE IF NOT EXISTS community_requests (community_id TEXT NOT NULL REFERE
 CREATE INDEX IF NOT EXISTS community_requests_user ON community_requests(uuid);
 CREATE TABLE IF NOT EXISTS community_bans (community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
   by_uuid TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, PRIMARY KEY (community_id, uuid));
+CREATE TABLE IF NOT EXISTS community_mutes (community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+  until INTEGER NOT NULL, PRIMARY KEY (community_id, uuid));
 CREATE TABLE IF NOT EXISTS community_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
   message_id INTEGER NOT NULL, reporter TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, reason TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, resolved_at INTEGER, resolved_by TEXT, outcome TEXT, UNIQUE (message_id, reporter));
@@ -354,7 +356,9 @@ CREATE INDEX IF NOT EXISTS community_pins_channel ON community_pins(channel_id, 
 
   /** A new member reads what was written before as read (but may scroll back to it: it is a forum, not a private chat). */
   addMember(id: string, uuid: string, role: CommunityRole = 'member', now = Date.now()) {
-    this.sql.prepare('INSERT INTO community_members (community_id, uuid, role, joined_at) VALUES (?, ?, ?, ?)').run(id, uuid, role, now);
+    // whoever left while muted is still muted when they come back
+    const mute = this.sql.prepare('SELECT until FROM community_mutes WHERE community_id = ? AND uuid = ?').get(id, uuid) as { until: number } | undefined;
+    this.sql.prepare('INSERT INTO community_members (community_id, uuid, role, joined_at, muted_until) VALUES (?, ?, ?, ?, ?)').run(id, uuid, role, now, mute?.until ?? 0);
     this.sql.prepare(`INSERT OR REPLACE INTO community_reads (channel_id, uuid, read_id)
       SELECT ch.id, ?, COALESCE((SELECT MAX(x.id) FROM community_messages x WHERE x.channel_id = ch.id), 0) FROM community_channels ch WHERE ch.community_id = ?`).run(uuid, id);
     this.sql.prepare('DELETE FROM community_invites WHERE community_id = ? AND uuid = ?').run(id, uuid);
@@ -362,7 +366,10 @@ CREATE INDEX IF NOT EXISTS community_pins_channel ON community_pins(channel_id, 
     this.recount(id);
   }
 
-  removeMember(id: string, uuid: string): boolean {
+  removeMember(id: string, uuid: string, now = Date.now()): boolean {
+    // a mute that lasts is kept for when they come back; the ones that are over go
+    this.sql.prepare('DELETE FROM community_mutes WHERE until <= ? OR (community_id = ? AND uuid = ?)').run(now, id, uuid);
+    this.sql.prepare('INSERT INTO community_mutes (community_id, uuid, until) SELECT community_id, uuid, muted_until FROM community_members WHERE community_id = ? AND uuid = ? AND muted_until > ?').run(id, uuid, now);
     const gone = Number(this.sql.prepare('DELETE FROM community_members WHERE community_id = ? AND uuid = ?').run(id, uuid).changes) > 0;
     this.sql.prepare('DELETE FROM community_reads WHERE uuid = ? AND channel_id IN (SELECT id FROM community_channels WHERE community_id = ?)').run(uuid, id);
     this.recount(id);

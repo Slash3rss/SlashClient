@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
+import { messageKey, newDeviceKey, rewrap } from '../../src/main/chatCrypto.ts';
 
 // The phone app's open conversation (web/app/chat.js) and its key (e2e.js), with just enough of a
 // browser around them: a small DOM, a storage and a server that answers from `pages`.
@@ -54,7 +55,7 @@ const pages: Record<string, unknown[]> = {};
 const keys: Record<string, { device: string; publicKey: string }> = {};
 const stored = new Map<string, unknown>();
 /** What the fake browser and server do next. */
-const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false, groupSenders: undefined as Record<string, string[]> | undefined };
+const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false, groupSenders: undefined as Record<string, string[]> | undefined, wraps: [] as unknown[] };
 let onVisible = () => {};
 let chat: any, e2e: any, crypto_: any, phoneKey: any, ala: any;
 
@@ -105,7 +106,7 @@ before(async () => {
     else if (at === '/v1/keys' && now.revoked) {
       status = 403;
       body = { error: 'device_revoked' };
-    } else if (at.includes('/wraps')) body = { wraps: [] };
+    } else if (at.includes('/wraps')) body = { wraps: now.wraps.splice(0) };
     else if (at === '/v1/gifs') body = { enabled: true, provider: 'giphy' };
     else if (at.startsWith('/v1/gifs/search')) body = { provider: 'giphy', results: [GIF] };
     else if (at.includes('?limit=')) body = { messages: pages[at.split('?')[0]] ?? [], canPost: true };
@@ -174,6 +175,27 @@ describe('the phone app: the open conversation', () => {
     await page;
     assert.ok(!view.textContent.includes('NOWA39'), 'no gap before the page');
     assert.match(view.textContent, /DALEJ0.*DALEJ39.*NA ŻYWO/s);
+  });
+
+  it('the history handed over is opened in place, and what is being written stays', async () => {
+    const launcher = newDeviceKey();
+    // two messages from before this phone had a key; only the newer one is on the page read again
+    const sealed = async (id: number, text: string) => ({ id, from: 'ala', to: 'me', at: id, text: await crypto_.encrypt(text, ala, [{ device: launcher.device, pub: launcher.publicKey }], 'ala|me') });
+    const old = await sealed(1, 'DAWNA'), last = await sealed(2, 'OSTATNIA');
+    const view = root();
+    pages['/v1/messages/ala'] = [old, last];
+    made.length = 0;
+    await chat.openChat(view, 'dm', 'ala', undefined, info());
+    assert.ok(!/DAWNA|OSTATNIA/.test(view.textContent));
+    const input = made.find((n) => n.on.input) as any;
+    input.value = 'piszę wła';
+    now.wraps = [old, last].map((m, i) => ({ kind: 'm', id: m.id, field: 'text', seq: i + 1,
+      ...rewrap(messageKey(m.text, launcher, 'ala|me')!, launcher, { device: phoneKey.device, pub: phoneKey.publicKey }, 'ala|me') }));
+    assert.equal(await e2e.wrapsChanged(), 2);
+    pages['/v1/messages/ala'] = [last];
+    await chat.catchUp();
+    assert.match(view.textContent, /DAWNA.*OSTATNIA/s);
+    assert.equal(input.value, 'piszę wła');
   });
 
   it('a GIF picked goes to the chat its picker was opened in', async () => {
