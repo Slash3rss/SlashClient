@@ -112,8 +112,8 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
     return raw as string[];
   }
 
-  const done = (c: CommunityRow, me: string) => {
-    listChanged(c.id);
+  const done = (c: CommunityRow, me: string, changed = true) => {
+    if (changed) listChanged(c.id);
     return { community: ctx.memberView(store.community(c.id)!, store.member(c.id, me)!, me) };
   };
 
@@ -148,11 +148,13 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
       const { c } = manager(id, me, 'manageChannels');
       const order = orderFrom(raw.order, store.channels(id).map((ch) => ch.id));
       ctx.limitChanges(me);
-      if (order.some((ch, i) => store.channels(id)[i].id !== ch)) {
+      const now = store.channels(id);
+      const moved = order.some((ch, i) => now[i].id !== ch);
+      if (moved) {
         roles.reorderChannels(id, order);
         store.log(id, me, 'channel_order');
       }
-      return done(c, me);
+      return done(c, me, moved);
     }],
     ['POST', route(`/${ID}/channels/${ID}`), async (req, [id, chId]) => {
       const me = authed(req);
@@ -179,7 +181,7 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
         const label = (n: string, x: ChannelRow) => (x.kind === 'custom' ? `#${n}` : x.kind);
         store.log(id, me, 'channel_edit', '', renamed ? `${label(ch.name, ch)} → #${name}` : label(name, ch));
       }
-      return { channel: channelView(store.channel(id, ch.id)!), ...done(c, me) };
+      return { channel: channelView(store.channel(id, ch.id)!), ...done(c, me, renamed || access) };
     }],
     ['DELETE', route(`/${ID}/channels/${ID}`), (req, [id, chId]) => {
       const me = authed(req);
@@ -237,11 +239,12 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
         }
       }
       ctx.limitChanges(me);
-      if (list.some((r) => n - order.indexOf(r.id) !== r.position)) {
+      const moved = list.some((r) => n - order.indexOf(r.id) !== r.position);
+      if (moved) {
         roles.reorder(id, order);
         store.log(id, me, 'role_order');
       }
-      return done(c, me);
+      return done(c, me, moved);
     }],
     ['POST', route(`/${ID}/roles/${ID}`), async (req, [id, rid]) => {
       const me = authed(req);
@@ -252,11 +255,12 @@ export function communityManageRoutes(ctx: Ctx): [string, RegExp, Handler][] {
       if (!mayManageRole(a, current)) fail(403, 'not_allowed');
       const r = roleFrom(id, a, raw, current);
       ctx.limitChanges(me);
-      if (r.name !== current.name || r.color !== current.color || r.permissions.join() !== current.permissions.join()) {
+      const changed = r.name !== current.name || r.color !== current.color || r.permissions.join() !== current.permissions.join();
+      if (changed) {
         roles.update(id, rid, r);
         store.log(id, me, 'role_edit', '', r.name === current.name ? r.name : `${current.name} → ${r.name}`);
       }
-      return { role: roleView(roles.role(id, rid)!), ...done(c, me) };
+      return { role: roleView(roles.role(id, rid)!), ...done(c, me, changed) };
     }],
     ['DELETE', route(`/${ID}/roles/${ID}`), (req, [id, rid]) => {
       const me = authed(req);

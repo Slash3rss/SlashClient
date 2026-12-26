@@ -560,7 +560,14 @@ CREATE TABLE IF NOT EXISTS achievements (uuid TEXT NOT NULL REFERENCES users(uui
 CREATE TABLE IF NOT EXISTS achievement_counters (uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uuid, key));
 CREATE TABLE IF NOT EXISTS play_server_days (uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, server TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uuid, server, day));
 `);
+    // unlocked while it paid nothing: a reward set later does not go to those who had it by then (unpaid() below)
+    if (!(sql.prepare('PRAGMA table_info(achievements)').all() as { name: string }[]).some((c) => c.name === 'settled')) sql.exec('ALTER TABLE achievements ADD COLUMN settled INTEGER NOT NULL DEFAULT 0');
     this.messages = new MessageCounter(sql);
+  }
+
+  /** Everyone who has an achievement keeps what they got for it: called before a reward of 0 changes. */
+  settle(id: string) {
+    this.sql.prepare('UPDATE achievements SET settled = 1 WHERE id = ?').run(id);
   }
 
   /** Adds play time to a day, never past the day's cap; returns how much it added (0 once the day is full). */
@@ -769,7 +776,7 @@ CREATE TABLE IF NOT EXISTS play_server_days (uuid TEXT NOT NULL REFERENCES users
 
   /** Unlocked achievements not paid yet (from before the sparks, or a payout that failed): [uuid, id]. */
   unpaid(): { uuid: string; id: string; unlocked_at: number }[] {
-    return this.sql.prepare("SELECT a.uuid, a.id, a.unlocked_at FROM achievements a WHERE NOT EXISTS (SELECT 1 FROM sparks_ledger l WHERE l.uuid = a.uuid AND l.reason = 'achievement' AND l.ref = a.id)").all() as { uuid: string; id: string; unlocked_at: number }[];
+    return this.sql.prepare("SELECT a.uuid, a.id, a.unlocked_at FROM achievements a WHERE a.settled = 0 AND NOT EXISTS (SELECT 1 FROM sparks_ledger l WHERE l.uuid = a.uuid AND l.reason = 'achievement' AND l.ref = a.id)").all() as { uuid: string; id: string; unlocked_at: number }[];
   }
 }
 

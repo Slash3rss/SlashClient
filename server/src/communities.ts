@@ -55,6 +55,8 @@ interface Deps {
   push: (userId: string, event: unknown) => void;
   /** One event to every connected launcher of these accounts (serialised once). */
   pushMany: (users: ReadonlySet<string>, event: unknown) => void;
+  /** Whether the player is connected now. */
+  connected: (user: string) => boolean;
   /** 'offline' for players not connected or invisible. */
   status: (userId: string) => string;
   /** `retryAfter`: seconds to wait (slow mode), sent as Retry-After and in the body. */
@@ -97,6 +99,10 @@ interface Deps {
 }
 
 type Handler = (req: http.IncomingMessage, params: string[], url: URL) => Promise<unknown> | unknown;
+
+/** How many members hear at once that their list changed, and the rest after them (a thousand connected: 12 s). */
+const LIST_BATCH = 20;
+const LIST_REST_MS = 250;
 
 const VISIBILITIES: Visibility[] = ['public', 'private'];
 const JOIN_MODES: JoinMode[] = ['open', 'request'];
@@ -384,7 +390,26 @@ export function createCommunities(deps: Deps) {
   }
   /** Members whose list shows something new (name, logo, role…): they fetch /mine again. */
   function listChanged(id: string, users: Iterable<string> = store.memberSet(id)) {
-    pushMany(new Set(users), { type: 'communities', id });
+    const online = new Set([...users].filter(deps.connected));
+    if (online.size <= LIST_BATCH) return pushMany(online, { type: 'communities', id });
+    // each of them asks for their whole list at once: a big community hears it a few at a time, so everyone else
+    // keeps being answered. A change made meanwhile only puts those already told back in the queue.
+    const queued = waiting.get(id);
+    if (queued) {
+      for (const u of online) queued.add(u);
+      return;
+    }
+    waiting.set(id, online);
+    tellSome(id);
+  }
+  const waiting = new Map<string, Set<string>>();
+  function tellSome(id: string) {
+    const left = waiting.get(id)!;
+    const now = new Set([...left].slice(0, LIST_BATCH));
+    for (const u of now) left.delete(u);
+    pushMany(now, { type: 'communities', id });
+    if (left.size) setTimeout(() => tellSome(id), LIST_REST_MS).unref();
+    else waiting.delete(id);
   }
   /** The moderators hear of a request or a report. */
   function toStaff(id: string, event: unknown) {

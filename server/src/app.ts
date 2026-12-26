@@ -1282,7 +1282,7 @@ export function createApp(cfg: Config) {
 
   // communities: big groups with roles, a directory and a chat kept on the server (communities.ts)
   const communities = createCommunities({
-    db, authed, admin, body, push, pushMany, clientIp, editWindowMs,
+    db, authed, admin, body, push, pushMany, clientIp, editWindowMs, connected: (userId) => sockets.has(userId),
     limits: liveSettings(settings, Object.fromEntries(Object.keys(COMMUNITY_LIMITS).map((k) => [k, `communities.${k}`])) as Record<keyof CommunityLimits, string>),
     status: (userId) => presenceOf(userId).status,
     limitCreate: limiter('communities.createPerMinute'), limitJoin: limiter('communities.joinPerMinute'), limitChanges: limiter('communities.changesPerMinute'), limitLogos: limiter('communities.logosPerMinute'),
@@ -1761,10 +1761,15 @@ export function createApp(cfg: Config) {
       // avatarSource: 'provider', or the uuid of one of the account's Minecraft accounts ('minecraft' = the first)
       if (avatarSource !== undefined) {
         const mc = typeof avatarSource === 'string' ? avatarSource.toLowerCase().replace(/-/g, '') : '';
+        const before = db.user(me)!.avatar;
         if (avatarSource === 'provider') db.setAvatarSource(me, 'provider');
         else if (avatarSource === 'minecraft') db.setAvatarSource(me, '');
         else if (db.minecraftAccounts(me).some((m) => m.uuid === mc)) db.setAvatarSource(me, `mc:${mc}`);
         else throw new HttpError(400, 'bad_request');
+        if (db.user(me)!.avatar !== before) {
+          for (const f of db.friends(me)) push(f.id, { type: 'friends' });
+          push(me, { type: 'friends' });
+        }
       }
       if (typeof showServer === 'boolean') {
         db.setShowServer(me, showServer);
@@ -1850,8 +1855,8 @@ export function createApp(cfg: Config) {
         broadcastPresence(other.id);
         return { status: 'friends', ...friendList(me) };
       }
-      db.addRequest(me, other.id);
-      push(other.id, { type: 'friends', request: db.user(me) });
+      // asked again while it waits: the other player is not notified each time
+      if (db.addRequest(me, other.id)) push(other.id, { type: 'friends', request: db.user(me) });
       return { status: 'sent', ...friendList(me) };
     }],
     ['POST', /^\/v1\/friends\/requests\/([\w-]+)\/accept$/, (req, [from]) => {
@@ -2339,7 +2344,8 @@ export function createApp(cfg: Config) {
   ];
 
   /** Skins by Minecraft uuid, kept an hour so the page does not ask Mojang on every visit. */
-  const skins = new Map<string, { at: number; data: Buffer; slim: boolean } | null>();
+  const SKIN_KEPT_MS = 3_600_000;
+  const skins = new Map<string, { at: number; skin: { data: Buffer; slim: boolean } | null }>();
   /** Asking Mojang for a skin not kept yet, per address: random uuids would get the server's address throttled there (and sign-ins with it). */
   const limitSkinLookups = limiter('security.skinLookupsPerMinute');
   /** A small cache that forgets its oldest entry when full (instead of everything at once). */
@@ -2351,30 +2357,38 @@ export function createApp(cfg: Config) {
   async function skinOf(uuid: string, ip?: string): Promise<{ data: Buffer; slim: boolean } | undefined> {
     if (!/^[0-9a-f]{32}$/.test(uuid)) return undefined;
     const kept = skins.get(uuid);
-    if (kept !== undefined && (kept === null || Date.now() - kept.at < 3_600_000)) return kept ?? undefined;
-    if (ip !== undefined) limitSkinLookups(ip);
+    if (kept && Date.now() - kept.at < SKIN_KEPT_MS) return kept.skin ?? undefined;
+    let skin: { data: Buffer; slim: boolean } | null | undefined;
+    try {
+      if (ip !== undefined) limitSkinLookups(ip);
+      skin = await askSkin(uuid);
+    } catch (err) {
+      if (!kept) throw err;
+    }
+    if (skin !== undefined) keep(skins, uuid, { at: Date.now(), skin });
+    // Mojang busy: the skin from before stays, and Mojang is asked again in five minutes
+    else if (kept) kept.at = Date.now() - SKIN_KEPT_MS + 300_000;
+    return (skin === undefined ? kept?.skin : skin) ?? undefined;
+  }
+
+  /** A player's skin from Mojang; null when they have none, undefined when Mojang does not say now. */
+  async function askSkin(uuid: string): Promise<{ data: Buffer; slim: boolean } | null | undefined> {
     const doFetch = cfg.fetchImpl ?? fetch;
     const profile = await doFetch(`https://sessionserver.mojang.com/session/minecraft/profile/${uuid}`, { signal: AbortSignal.timeout(10_000) });
     if (!profile.ok) {
-      // only "no such player" is kept: Mojang being busy (429, 5xx) is asked again next time
-      if (profile.status === 204 || profile.status === 404) keep(skins, uuid, null);
-      return undefined;
+      // only "no such player" is an answer: Mojang being busy (429, 5xx) is asked again
+      return profile.status === 204 || profile.status === 404 ? null : undefined;
     }
     const prop = ((await profile.json()) as { properties?: { name: string; value: string }[] }).properties?.find((p) => p.name === 'textures');
     const textures = prop ? JSON.parse(Buffer.from(prop.value, 'base64').toString('utf8')) as { textures?: { SKIN?: { url: string; metadata?: { model?: string } } } } : undefined;
     const link = textures?.textures?.SKIN?.url;
     // only Mojang's own picture server
-    if (!link || !/^https?:\/\/textures\.minecraft\.net\//.test(link)) {
-      keep(skins, uuid, null);
-      return undefined;
-    }
+    if (!link || !/^https?:\/\/textures\.minecraft\.net\//.test(link)) return null;
     const png = await doFetch(link.replace(/^http:/, 'https:'), { signal: AbortSignal.timeout(10_000) });
     if (!png.ok) return undefined;
     const data = Buffer.from(await png.arrayBuffer());
     if (data.length > 256 * 1024) return undefined;
-    const found = { at: Date.now(), data, slim: textures?.textures?.SKIN?.metadata?.model === 'slim' };
-    keep(skins, uuid, found);
-    return found;
+    return { data, slim: textures?.textures?.SKIN?.metadata?.model === 'slim' };
   }
 
   /** The face cut out of a player's skin, kept with the skin (an hour). */
@@ -2905,6 +2919,9 @@ export function createApp(cfg: Config) {
   }
   function settlePresence(userId: string) {
     const p = presenceFrom(userId);
+    const before = presences.get(userId);
+    // going invisible looks like leaving: "offline" from now, not from the last time they really left
+    if (p?.status === 'invisible' && before && before.status !== 'invisible') db.touch(userId);
     if (p) presences.set(userId, p);
     else presences.delete(userId);
   }
@@ -2990,11 +3007,15 @@ export function createApp(cfg: Config) {
       const set = sockets.get(me);
       set?.delete(ws);
       if (!set?.size) {
+        // someone invisible was offline to their friends all along: leaving must not say they were here until now
+        const unseen = presences.get(me)?.status === 'invisible';
         sockets.delete(me);
         presences.delete(me);
         lanClosed(me);
-        db.touch(me);
-        broadcastPresence(me);
+        if (!unseen) {
+          db.touch(me);
+          broadcastPresence(me);
+        }
       } else {
         const closed = lanSockets.has(ws) && settleLan(me);
         if (socketPresence.has(ws)) settlePresence(me);

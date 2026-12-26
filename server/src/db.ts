@@ -1012,8 +1012,9 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
     return !!this.stmt('SELECT 1 FROM requests WHERE from_uuid = ? AND to_uuid = ?').get(from, to);
   }
 
-  addRequest(from: string, to: string) {
-    this.stmt('INSERT OR IGNORE INTO requests (from_uuid, to_uuid, created_at) VALUES (?, ?, ?)').run(from, to, Date.now());
+  /** False when the same request was waiting already. */
+  addRequest(from: string, to: string): boolean {
+    return this.stmt('INSERT OR IGNORE INTO requests (from_uuid, to_uuid, created_at) VALUES (?, ?, ?)').run(from, to, Date.now()).changes > 0;
   }
 
   removeRequest(from: string, to: string): boolean {

@@ -162,12 +162,11 @@ export function adminUserExtrasRoutes(ctx: UserExtrasContext): [string, RegExp, 
     const at = now();
     const s = ach.store.stats(uuid, at, wallet);
     const have = ach.store.unlocked(uuid);
-    const paid = new Map((sql.prepare("SELECT ref, amount FROM sparks_ledger WHERE uuid = ? AND reason = 'achievement'").all(uuid) as { ref: string; amount: number }[]).map((r) => [r.ref, r.amount]));
     const list = ach.registry.all().map((a) => {
       const v = a.group === 'manual' ? null : value(a, s);
       const it = a.reward ? item(a.reward) : undefined;
       return {
-        id: a.id, name: a.name, group: a.group, category: a.category, goal: a.goal, value: v, sparks: a.sparks, paid: paid.get(a.id) ?? 0,
+        id: a.id, name: a.name, group: a.group, category: a.category, goal: a.goal, value: v, sparks: a.sparks, paid: wallet.payout(uuid, a.id),
         unlockedAt: have.get(a.id) ?? null, reward: it ? { id: it.id, name: it.name } : null,
         manual: a.group === 'manual', enabled: a.enabled !== false, hidden: !!a.hidden,
         // still reached: taken away, it comes back at the next check (without paying again)
@@ -312,8 +311,7 @@ export function adminUserExtrasRoutes(ctx: UserExtrasContext): [string, RegExp, 
       inTransaction(sql, () => {
         if (!ach.store.remove(id, aid)) fail(400, 'not_held');
         if (clawback !== true) return;
-        const paid = (sql.prepare("SELECT amount FROM sparks_ledger WHERE uuid = ? AND reason = 'achievement' AND ref = ?").get(id, aid) as { amount: number } | undefined)?.amount ?? 0;
-        taken = Math.min(paid, wallet.balance(id));
+        taken = Math.min(wallet.payout(id, aid), wallet.balance(id));
         if (taken > 0) wallet.change(id, -taken, 'admin', aid, `Odebrano osiągnięcie „${a.name}”`, me);
         if (a.reward && db.grants(id).includes(a.reward)) {
           db.revoke(id, a.reward);

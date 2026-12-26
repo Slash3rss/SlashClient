@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { offensive } from './clans.ts';
 import { RANK, type ChannelRow, type CommunityRole, type MemberRow } from './communityStore.ts';
+import { statements } from './statements.ts';
 
 /**
  * Communities' own channels, custom roles and the moderation log's pages (0.9.30). The routes are in
@@ -155,7 +156,7 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
   list(id: string): CustomRoleRow[] {
     let roles = this.cache.get(id);
     if (!roles) {
-      roles = (this.sql.prepare(`SELECT ${ROLE_COLUMNS} FROM community_roles WHERE community_id = ? ORDER BY position DESC`).all(id) as unknown as RawRole[]).map(toRole);
+      roles = (statements(this.sql)(`SELECT ${ROLE_COLUMNS} FROM community_roles WHERE community_id = ? ORDER BY position DESC`).all(id) as unknown as RawRole[]).map(toRole);
       if (this.cache.size > 2000) this.cache.clear();
       this.cache.set(id, roles);
     }
@@ -180,15 +181,15 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
   /** A new role goes to the bottom (position 1; the others move up). */
   create(id: string, r: { name: string; color: string; permissions: RolePermission[] }, now = Date.now()): string {
     const rid = randomBytes(9).toString('base64url');
-    this.sql.prepare('UPDATE community_roles SET position = position + 1 WHERE community_id = ?').run(id);
-    this.sql.prepare('INSERT INTO community_roles (id, community_id, name, color, permissions, position, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+    statements(this.sql)('UPDATE community_roles SET position = position + 1 WHERE community_id = ?').run(id);
+    statements(this.sql)('INSERT INTO community_roles (id, community_id, name, color, permissions, position, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
       .run(rid, id, r.name, r.color, JSON.stringify(r.permissions), now);
     this.cache.delete(id);
     return rid;
   }
 
   update(id: string, rid: string, r: { name: string; color: string; permissions: RolePermission[] }) {
-    this.sql.prepare('UPDATE community_roles SET name = ?, color = ?, permissions = ? WHERE id = ? AND community_id = ?').run(r.name, r.color, JSON.stringify(r.permissions), rid, id);
+    statements(this.sql)('UPDATE community_roles SET name = ?, color = ?, permissions = ? WHERE id = ? AND community_id = ?').run(r.name, r.color, JSON.stringify(r.permissions), rid, id);
     this.cache.delete(id);
   }
 
@@ -196,10 +197,10 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
   remove(id: string, rid: string) {
     const r = this.role(id, rid);
     if (!r) return;
-    this.sql.prepare('DELETE FROM community_roles WHERE id = ?').run(rid);
-    this.sql.prepare('UPDATE community_roles SET position = position - 1 WHERE community_id = ? AND position > ?').run(id, r.position);
-    this.sql.prepare('UPDATE community_members SET custom_role = NULL WHERE community_id = ? AND custom_role = ?').run(id, rid);
-    for (const ch of this.sql.prepare('SELECT id, read_roles AS readRoles, write_roles AS writeRoles FROM community_channels WHERE community_id = ?').all(id) as { id: string; readRoles: string | null; writeRoles: string | null }[]) {
+    statements(this.sql)('DELETE FROM community_roles WHERE id = ?').run(rid);
+    statements(this.sql)('UPDATE community_roles SET position = position - 1 WHERE community_id = ? AND position > ?').run(id, r.position);
+    statements(this.sql)('UPDATE community_members SET custom_role = NULL WHERE community_id = ? AND custom_role = ?').run(id, rid);
+    for (const ch of statements(this.sql)('SELECT id, read_roles AS readRoles, write_roles AS writeRoles FROM community_channels WHERE community_id = ?').all(id) as { id: string; readRoles: string | null; writeRoles: string | null }[]) {
       const read = JSON.parse(ch.readRoles || '[]') as string[], write = JSON.parse(ch.writeRoles || '[]') as string[];
       if (read.includes(rid) || write.includes(rid)) this.setAccessLists(ch.id, read.filter((x) => x !== rid), write.filter((x) => x !== rid));
     }
@@ -209,18 +210,18 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
   /** New positions: `order` the ids from the highest. */
   reorder(id: string, order: string[]) {
     const n = order.length;
-    const set = this.sql.prepare('UPDATE community_roles SET position = ? WHERE id = ? AND community_id = ?');
+    const set = statements(this.sql)('UPDATE community_roles SET position = ? WHERE id = ? AND community_id = ?');
     order.forEach((rid, i) => set.run(n - i, rid, id));
     this.cache.delete(id);
   }
 
   setMemberRole(id: string, uuid: string, rid: string | null) {
-    this.sql.prepare('UPDATE community_members SET custom_role = ? WHERE community_id = ? AND uuid = ?').run(rid, id, uuid);
+    statements(this.sql)('UPDATE community_members SET custom_role = ? WHERE community_id = ? AND uuid = ?').run(rid, id, uuid);
   }
 
   /** How many members have each role. */
   counts(id: string): Map<string, number> {
-    const rows = this.sql.prepare('SELECT custom_role AS role, COUNT(*) AS n FROM community_members WHERE community_id = ? AND custom_role IS NOT NULL GROUP BY custom_role').all(id) as { role: string; n: number }[];
+    const rows = statements(this.sql)('SELECT custom_role AS role, COUNT(*) AS n FROM community_members WHERE community_id = ? AND custom_role IS NOT NULL GROUP BY custom_role').all(id) as { role: string; n: number }[];
     return new Map(rows.map((r) => [r.role, r.n]));
   }
 
@@ -228,7 +229,7 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
   holdersWith(id: string, perms: RolePermission[]): string[] {
     const roles = this.list(id).filter((r) => r.permissions.some((p) => perms.includes(p))).map((r) => r.id);
     if (!roles.length) return [];
-    return (this.sql.prepare(`SELECT uuid FROM community_members WHERE community_id = ? AND custom_role IN (${roles.map(() => '?').join(',')})`).all(id, ...roles) as { uuid: string }[]).map((r) => r.uuid);
+    return (statements(this.sql)(`SELECT uuid FROM community_members WHERE community_id = ? AND custom_role IN (${roles.map(() => '?').join(',')})`).all(id, ...roles) as { uuid: string }[]).map((r) => r.uuid);
   }
 
   // ---------- channels ----------
@@ -241,42 +242,42 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
     if (ch.readRole === 'member') return undefined;
     const roles = (['owner', 'admin', 'moderator'] as CommunityRole[]).filter((r) => RANK[r] >= RANK[ch.readRole] || RANK[r] >= RANK.admin);
     const custom = ch.readRoles.filter((r) => this.role(id, r));
-    const rows = this.sql.prepare(`SELECT uuid FROM community_members WHERE community_id = ? AND (role IN (${roles.map(() => '?').join(',')})${custom.length ? ` OR custom_role IN (${custom.map(() => '?').join(',')})` : ''})`)
+    const rows = statements(this.sql)(`SELECT uuid FROM community_members WHERE community_id = ? AND (role IN (${roles.map(() => '?').join(',')})${custom.length ? ` OR custom_role IN (${custom.map(() => '?').join(',')})` : ''})`)
       .all(id, ...roles, ...custom) as { uuid: string }[];
     return new Set(rows.map((r) => r.uuid));
   }
 
   channelCount(id: string): number {
-    return (this.sql.prepare('SELECT COUNT(*) AS n FROM community_channels WHERE community_id = ?').get(id) as { n: number }).n;
+    return (statements(this.sql)('SELECT COUNT(*) AS n FROM community_channels WHERE community_id = ?').get(id) as { n: number }).n;
   }
 
   /** A custom channel at the end of the list. */
   addChannel(id: string, c: { name: string; readRole: CommunityRole; postRole: CommunityRole; readRoles: string[]; writeRoles: string[] }, now = Date.now()): string {
     const ch = randomBytes(9).toString('base64url');
-    const position = (this.sql.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_channels WHERE community_id = ?').get(id) as { n: number }).n;
-    this.sql.prepare(`INSERT INTO community_channels (id, community_id, kind, name, post_role, position, created_at, read_role, read_roles, write_roles) VALUES (?, ?, 'custom', ?, ?, ?, ?, ?, ?, ?)`)
+    const position = (statements(this.sql)('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM community_channels WHERE community_id = ?').get(id) as { n: number }).n;
+    statements(this.sql)(`INSERT INTO community_channels (id, community_id, kind, name, post_role, position, created_at, read_role, read_roles, write_roles) VALUES (?, ?, 'custom', ?, ?, ?, ?, ?, ?, ?)`)
       .run(ch, id, c.name, c.postRole, position, now, c.readRole, c.readRoles.length ? JSON.stringify(c.readRoles) : null, c.writeRoles.length ? JSON.stringify(c.writeRoles) : null);
     return ch;
   }
 
   updateChannel(ch: string, c: { name: string; readRole: CommunityRole; postRole: CommunityRole; readRoles: string[]; writeRoles: string[] }) {
-    this.sql.prepare('UPDATE community_channels SET name = ?, read_role = ?, post_role = ? WHERE id = ?').run(c.name, c.readRole, c.postRole, ch);
+    statements(this.sql)('UPDATE community_channels SET name = ?, read_role = ?, post_role = ? WHERE id = ?').run(c.name, c.readRole, c.postRole, ch);
     this.setAccessLists(ch, c.readRoles, c.writeRoles);
   }
 
   private setAccessLists(ch: string, read: string[], write: string[]) {
-    this.sql.prepare('UPDATE community_channels SET read_roles = ?, write_roles = ? WHERE id = ?').run(read.length ? JSON.stringify(read) : null, write.length ? JSON.stringify(write) : null, ch);
+    statements(this.sql)('UPDATE community_channels SET read_roles = ?, write_roles = ? WHERE id = ?').run(read.length ? JSON.stringify(read) : null, write.length ? JSON.stringify(write) : null, ch);
   }
 
   /** The channel and everything in it (messages, reactions, pins, reads), and its open reports. */
   removeChannel(id: string, ch: string) {
-    this.sql.prepare('DELETE FROM community_reports WHERE community_id = ? AND message_id IN (SELECT id FROM community_messages WHERE channel_id = ?)').run(id, ch);
-    this.sql.prepare('DELETE FROM community_channels WHERE id = ? AND community_id = ?').run(ch, id);
+    statements(this.sql)('DELETE FROM community_reports WHERE community_id = ? AND message_id IN (SELECT id FROM community_messages WHERE channel_id = ?)').run(id, ch);
+    statements(this.sql)('DELETE FROM community_channels WHERE id = ? AND community_id = ?').run(ch, id);
   }
 
   /** New positions: `order` every channel's id, the first at the top. */
   reorderChannels(id: string, order: string[]) {
-    const set = this.sql.prepare('UPDATE community_channels SET position = ? WHERE id = ? AND community_id = ?');
+    const set = statements(this.sql)('UPDATE community_channels SET position = ? WHERE id = ? AND community_id = ?');
     order.forEach((ch, i) => set.run(i, ch, id));
   }
 
@@ -285,7 +286,7 @@ CREATE INDEX IF NOT EXISTS community_members_custom_role ON community_members(co
   /** A page of the log, the newest first: older than `before` (an entry's id), only these actions when given. */
   logPage(id: string, limit: number, before?: number, actions?: string[]): { id: number; at: number; by: string; action: string; target: string; detail: string }[] {
     const only = actions?.length ? `AND action IN (${actions.map(() => '?').join(',')})` : '';
-    return this.sql.prepare(`SELECT id, at, by_uuid AS by, action, target, detail FROM community_log WHERE community_id = ? AND id < ? ${only} ORDER BY id DESC LIMIT ?`)
+    return statements(this.sql)(`SELECT id, at, by_uuid AS by, action, target, detail FROM community_log WHERE community_id = ? AND id < ? ${only} ORDER BY id DESC LIMIT ?`)
       .all(id, before ?? Number.MAX_SAFE_INTEGER, ...(actions ?? []), limit) as never;
   }
 }

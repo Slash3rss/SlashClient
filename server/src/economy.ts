@@ -93,6 +93,12 @@ CREATE TABLE IF NOT EXISTS shop_prices (id TEXT PRIMARY KEY, price INTEGER CHECK
     });
   }
 
+  /** What a player still has from an achievement's payout: without what an admin took back before (it is paid only once, ever). */
+  payout(uuid: string, achievement: string): number {
+    const row = this.sql.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM sparks_ledger WHERE uuid = ? AND ref = ? AND (reason = 'achievement' OR (reason = 'admin' AND amount < 0))").get(uuid, achievement) as { n: number };
+    return row.n;
+  }
+
   /** Whether an achievement was paid already. */
   paid(uuid: string, achievement: string): boolean {
     return !!this.sql.prepare("SELECT 1 FROM sparks_ledger WHERE uuid = ? AND reason = 'achievement' AND ref = ?").get(uuid, achievement);

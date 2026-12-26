@@ -5,6 +5,7 @@ import type { Db } from './db.ts';
 import type { createCommunities } from './communities.ts';
 import { may, type CommunityRole, type CommunityRow } from './communityStore.ts';
 import { serverKeyOf } from './presence.ts';
+import { statements } from './statements.ts';
 
 /**
  * Communities, more of them (server 0.9.30+; older launchers ignore the new fields):
@@ -104,28 +105,28 @@ CREATE TABLE IF NOT EXISTS community_extras (community_id TEXT PRIMARY KEY REFER
   create(community: string, by: string, expiresAt: number, maxUses: number, now = Date.now()): LinkRow {
     for (;;) {
       const code = newLinkCode();
-      const done = this.sql.prepare('INSERT OR IGNORE INTO community_links (code, community_id, by_uuid, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?)')
+      const done = statements(this.sql)('INSERT OR IGNORE INTO community_links (code, community_id, by_uuid, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?)')
         .run(code, community, by, now, expiresAt, maxUses);
       if (Number(done.changes)) return this.link(code)!;
     }
   }
 
   link(code: string): LinkRow | undefined {
-    return this.sql.prepare(`SELECT ${LINK_COLUMNS} FROM community_links WHERE code = ?`).get(code) as LinkRow | undefined;
+    return statements(this.sql)(`SELECT ${LINK_COLUMNS} FROM community_links WHERE code = ?`).get(code) as LinkRow | undefined;
   }
 
   /** A community's links that still work, the newest first; the dead ones go away. */
   links(community: string, now = Date.now()): LinkRow[] {
-    this.sql.prepare('DELETE FROM community_links WHERE community_id = ? AND ((expires_at > 0 AND expires_at <= ?) OR (max_uses > 0 AND uses >= max_uses))').run(community, now);
-    return this.sql.prepare(`SELECT ${LINK_COLUMNS} FROM community_links WHERE community_id = ? ORDER BY created_at DESC, code`).all(community) as never;
+    statements(this.sql)('DELETE FROM community_links WHERE community_id = ? AND ((expires_at > 0 AND expires_at <= ?) OR (max_uses > 0 AND uses >= max_uses))').run(community, now);
+    return statements(this.sql)(`SELECT ${LINK_COLUMNS} FROM community_links WHERE community_id = ? ORDER BY created_at DESC, code`).all(community) as never;
   }
 
   used(code: string) {
-    this.sql.prepare('UPDATE community_links SET uses = uses + 1 WHERE code = ?').run(code);
+    statements(this.sql)('UPDATE community_links SET uses = uses + 1 WHERE code = ?').run(code);
   }
 
   revoke(community: string, code: string): boolean {
-    return Number(this.sql.prepare('DELETE FROM community_links WHERE community_id = ? AND code = ?').run(community, code).changes) > 0;
+    return Number(statements(this.sql)('DELETE FROM community_links WHERE community_id = ? AND code = ?').run(community, code).changes) > 0;
   }
 
   // ---------- verified, the game server ----------
@@ -138,18 +139,18 @@ CREATE TABLE IF NOT EXISTS community_extras (community_id TEXT PRIMARY KEY REFER
   extrasOf(communities: string[]): Map<string, { verified: boolean; server: string; serverVersion: string }> {
     const ids = [...new Set(communities)];
     if (!ids.length) return new Map();
-    const rows = this.sql.prepare(`SELECT community_id AS id, verified, server, server_version AS serverVersion FROM community_extras WHERE community_id IN (${ids.map(() => '?').join(',')})`)
+    const rows = statements(this.sql)(`SELECT community_id AS id, verified, server, server_version AS serverVersion FROM community_extras WHERE community_id IN (${ids.map(() => '?').join(',')})`)
       .all(...ids) as { id: string; verified: number; server: string; serverVersion: string }[];
     return new Map(rows.map((r) => [r.id, { verified: !!r.verified, server: r.server, serverVersion: r.serverVersion }]));
   }
 
   setVerified(community: string, verified: boolean, by: string, now = Date.now()) {
-    this.sql.prepare(`INSERT INTO community_extras (community_id, verified, verified_at, verified_by) VALUES (?, ?, ?, ?)
+    statements(this.sql)(`INSERT INTO community_extras (community_id, verified, verified_at, verified_by) VALUES (?, ?, ?, ?)
       ON CONFLICT(community_id) DO UPDATE SET verified = excluded.verified, verified_at = excluded.verified_at, verified_by = excluded.verified_by`).run(community, verified ? 1 : 0, now, by);
   }
 
   setServer(community: string, server: string, version: string) {
-    this.sql.prepare(`INSERT INTO community_extras (community_id, server, server_version) VALUES (?, ?, ?)
+    statements(this.sql)(`INSERT INTO community_extras (community_id, server, server_version) VALUES (?, ?, ?)
       ON CONFLICT(community_id) DO UPDATE SET server = excluded.server, server_version = excluded.server_version`).run(community, server, version);
   }
 }

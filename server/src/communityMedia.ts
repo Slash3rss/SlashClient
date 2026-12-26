@@ -8,6 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { withDefaults } from './settings.ts';
 import { uploadSlots, type UploadSlot } from './uploadSlots.ts';
 import { cleanOverrides, effective, type ChatMediaLimits, type LimitsView, type OverrideStore } from './chatMediaLimits.ts';
+import { statements } from './statements.ts';
 
 /**
  * Pictures and polls in a community's chat (server 0.9.30+).
@@ -204,132 +205,132 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
   private static readonly IMAGE = `id, community_id AS community, channel_id AS channel, owner, size, width, height, created_at AS createdAt, message_id AS messageId, gone, removed_at AS removedAt, removed_by AS removedBy`;
 
   addImage(r: Omit<ImageRow, 'messageId' | 'gone' | 'removedAt' | 'removedBy'>) {
-    this.sql.prepare('INSERT INTO community_images (id, community_id, channel_id, owner, size, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    statements(this.sql)('INSERT INTO community_images (id, community_id, channel_id, owner, size, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(r.id, r.community, r.channel, r.owner, r.size, r.width, r.height, r.createdAt);
   }
 
   image(id: string): ImageRow | undefined {
-    return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE id = ?`).get(id) as ImageRow | undefined;
+    return statements(this.sql)(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE id = ?`).get(id) as ImageRow | undefined;
   }
 
   imageOf(mid: number): ImageRow | undefined {
-    return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE message_id = ?`).get(mid) as ImageRow | undefined;
+    return statements(this.sql)(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE message_id = ?`).get(mid) as ImageRow | undefined;
   }
 
   /** The pictures of a page of messages, in one query. */
   imagesOf(mids: number[]): ImageRow[] {
     if (!mids.length) return [];
-    return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE message_id IN (${mids.map(() => '?').join(',')})`).all(...mids) as unknown as ImageRow[];
+    return statements(this.sql)(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE message_id IN (${mids.map(() => '?').join(',')})`).all(...mids) as unknown as ImageRow[];
   }
 
   attachImage(id: string, mid: number) {
-    this.sql.prepare('UPDATE community_images SET message_id = ? WHERE id = ?').run(mid, id);
+    statements(this.sql)('UPDATE community_images SET message_id = ? WHERE id = ?').run(mid, id);
   }
 
   /** Pictures sent by one player since then, and their bytes. */
   sentSince(owner: string, since: number): number {
-    return (this.sql.prepare('SELECT COUNT(*) AS n FROM community_images WHERE owner = ? AND created_at > ?').get(owner, since) as { n: number }).n;
+    return (statements(this.sql)('SELECT COUNT(*) AS n FROM community_images WHERE owner = ? AND created_at > ?').get(owner, since) as { n: number }).n;
   }
 
   /** The ids of uploads no message took, to drop. */
   stale(now: number): string[] {
-    return (this.sql.prepare('SELECT id FROM community_images WHERE message_id IS NULL AND created_at < ?').all(now - ORPHAN_MS) as { id: string }[]).map((r) => r.id);
+    return (statements(this.sql)('SELECT id FROM community_images WHERE message_id IS NULL AND created_at < ?').all(now - ORPHAN_MS) as { id: string }[]).map((r) => r.id);
   }
 
   /** Pictures still kept whose message is gone with its author's account or its channel (no foreign key takes them). */
   detached(): string[] {
-    return (this.sql.prepare('SELECT id FROM community_images WHERE gone = 0 AND message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM community_messages)').all() as { id: string }[]).map((r) => r.id);
+    return (statements(this.sql)('SELECT id FROM community_images WHERE gone = 0 AND message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM community_messages)').all() as { id: string }[]).map((r) => r.id);
   }
 
   markGone(id: string) {
-    this.sql.prepare('UPDATE community_images SET gone = 1 WHERE id = ?').run(id);
+    statements(this.sql)('UPDATE community_images SET gone = 1 WHERE id = ?').run(id);
   }
 
   /** Taken down by someone (its file goes too): the message says so. */
   markRemoved(id: string, by: string, now = Date.now()) {
-    this.sql.prepare('UPDATE community_images SET gone = 1, removed_at = ?, removed_by = ? WHERE id = ?').run(now, by, id);
+    statements(this.sql)('UPDATE community_images SET gone = 1, removed_at = ?, removed_by = ? WHERE id = ?').run(now, by, id);
   }
 
   /** Pictures kept in a community now (sent or about to be), and their bytes. */
   usage(community: string): { bytes: number; count: number } {
-    const r = this.sql.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM community_images WHERE community_id = ? AND gone = 0').get(community) as { n: number; bytes: number };
+    const r = statements(this.sql)('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM community_images WHERE community_id = ? AND gone = 0').get(community) as { n: number; bytes: number };
     return { bytes: Number(r.bytes), count: Number(r.n) };
   }
 
   /** Pictures one member sent to one community since then. */
   sentTo(community: string, owner: string, since: number): number {
-    return (this.sql.prepare('SELECT COUNT(*) AS n FROM community_images WHERE community_id = ? AND owner = ? AND created_at > ?').get(community, owner, since) as { n: number }).n;
+    return (statements(this.sql)('SELECT COUNT(*) AS n FROM community_images WHERE community_id = ? AND owner = ? AND created_at > ?').get(community, owner, since) as { n: number }).n;
   }
 
   /** A channel's pictures still there, newest first, by their message's id (messages not deleted). */
   channelImages(channel: string, before: number, limit: number): ImageRow[] {
-    return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE.split(', ').map((c) => `i.${c}`).join(', ')} FROM community_images i
+    return statements(this.sql)(`SELECT ${CommunityMediaStore.IMAGE.split(', ').map((c) => `i.${c}`).join(', ')} FROM community_images i
       JOIN community_messages m ON m.id = i.message_id
       WHERE i.channel_id = ? AND i.gone = 0 AND m.deleted_at IS NULL AND i.message_id < ? ORDER BY i.message_id DESC LIMIT ?`).all(channel, before, limit) as unknown as ImageRow[];
   }
 
   /** Communities with a sent picture older than that, still kept. */
   communitiesWithOld(before: number): string[] {
-    return (this.sql.prepare('SELECT community_id AS c FROM community_images WHERE gone = 0 AND message_id IS NOT NULL GROUP BY community_id HAVING MIN(created_at) < ?').all(before) as { c: string }[]).map((r) => r.c);
+    return (statements(this.sql)('SELECT community_id AS c FROM community_images WHERE gone = 0 AND message_id IS NOT NULL GROUP BY community_id HAVING MIN(created_at) < ?').all(before) as { c: string }[]).map((r) => r.c);
   }
 
   /** A community's sent pictures older than that, still kept. */
   oldIn(community: string, before: number): ImageRow[] {
-    return this.sql.prepare(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE community_id = ? AND gone = 0 AND message_id IS NOT NULL AND created_at < ?`).all(community, before) as unknown as ImageRow[];
+    return statements(this.sql)(`SELECT ${CommunityMediaStore.IMAGE} FROM community_images WHERE community_id = ? AND gone = 0 AND message_id IS NOT NULL AND created_at < ?`).all(community, before) as unknown as ImageRow[];
   }
 
   deleteImage(id: string) {
-    this.sql.prepare('DELETE FROM community_images WHERE id = ?').run(id);
+    statements(this.sql)('DELETE FROM community_images WHERE id = ?').run(id);
   }
 
   /** A deleted account's pictures whose files are gone: nothing about them is kept. */
   forgetOwner(owner: string) {
-    this.sql.prepare('DELETE FROM community_images WHERE owner = ? AND gone = 1').run(owner);
+    statements(this.sql)('DELETE FROM community_images WHERE owner = ? AND gone = 1').run(owner);
   }
 
   /** Every picture's id kept (to find files nobody needs any more). */
   imageIds(): Set<string> {
-    return new Set((this.sql.prepare('SELECT id FROM community_images WHERE gone = 0').all() as { id: string }[]).map((r) => r.id));
+    return new Set((statements(this.sql)('SELECT id FROM community_images WHERE gone = 0').all() as { id: string }[]).map((r) => r.id));
   }
 
   imagesOfCommunity(community: string): string[] {
-    return (this.sql.prepare('SELECT id FROM community_images WHERE community_id = ?').all(community) as { id: string }[]).map((r) => r.id);
+    return (statements(this.sql)('SELECT id FROM community_images WHERE community_id = ?').all(community) as { id: string }[]).map((r) => r.id);
   }
 
   addPoll(mid: number, community: string, channel: string, p: PollDraft) {
-    this.sql.prepare('INSERT INTO community_polls (message_id, community_id, channel_id, question, options, multiple, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    statements(this.sql)('INSERT INTO community_polls (message_id, community_id, channel_id, question, options, multiple, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(mid, community, channel, p.question, JSON.stringify(p.options), p.multiple ? 1 : 0, p.endsAt);
   }
 
   private static readonly POLL = `message_id AS messageId, community_id AS community, channel_id AS channel, question, options, multiple, ends_at AS endsAt, closed_at AS closedAt, closed_by AS closedBy`;
 
   poll(mid: number): (Omit<PollRow, 'options'> & { options: string[] }) | undefined {
-    const r = this.sql.prepare(`SELECT ${CommunityMediaStore.POLL} FROM community_polls WHERE message_id = ?`).get(mid) as PollRow | undefined;
+    const r = statements(this.sql)(`SELECT ${CommunityMediaStore.POLL} FROM community_polls WHERE message_id = ?`).get(mid) as PollRow | undefined;
     return r && { ...r, options: JSON.parse(r.options) as string[] };
   }
 
   /** The polls of a page of messages, in one query. */
   pollsOf(mids: number[]): (Omit<PollRow, 'options'> & { options: string[] })[] {
     if (!mids.length) return [];
-    return (this.sql.prepare(`SELECT ${CommunityMediaStore.POLL} FROM community_polls WHERE message_id IN (${mids.map(() => '?').join(',')})`).all(...mids) as unknown as PollRow[])
+    return (statements(this.sql)(`SELECT ${CommunityMediaStore.POLL} FROM community_polls WHERE message_id IN (${mids.map(() => '?').join(',')})`).all(...mids) as unknown as PollRow[])
       .map((r) => ({ ...r, options: JSON.parse(r.options) as string[] }));
   }
 
   removePoll(mid: number) {
-    this.sql.prepare('DELETE FROM community_poll_votes WHERE message_id = ?').run(mid);
-    this.sql.prepare('DELETE FROM community_polls WHERE message_id = ?').run(mid);
+    statements(this.sql)('DELETE FROM community_poll_votes WHERE message_id = ?').run(mid);
+    statements(this.sql)('DELETE FROM community_polls WHERE message_id = ?').run(mid);
   }
 
   closePoll(mid: number, by: string, now = Date.now()): boolean {
-    return Number(this.sql.prepare('UPDATE community_polls SET closed_at = ?, closed_by = ? WHERE message_id = ? AND closed_at IS NULL').run(now, by, mid).changes) > 0;
+    return Number(statements(this.sql)('UPDATE community_polls SET closed_at = ?, closed_by = ? WHERE message_id = ? AND closed_at IS NULL').run(now, by, mid).changes) > 0;
   }
 
   /** One's votes replaced by these (none: the vote taken back). */
   vote(mid: number, uuid: string, options: number[], now = Date.now()) {
     this.sql.exec('BEGIN');
     try {
-      this.sql.prepare('DELETE FROM community_poll_votes WHERE message_id = ? AND uuid = ?').run(mid, uuid);
-      const add = this.sql.prepare('INSERT INTO community_poll_votes (message_id, uuid, option, at) VALUES (?, ?, ?, ?)');
+      statements(this.sql)('DELETE FROM community_poll_votes WHERE message_id = ? AND uuid = ?').run(mid, uuid);
+      const add = statements(this.sql)('INSERT INTO community_poll_votes (message_id, uuid, option, at) VALUES (?, ?, ?, ?)');
       for (const o of options) add.run(mid, uuid, o, now);
       this.sql.exec('COMMIT');
     } catch (err) {
@@ -339,8 +340,8 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
   }
 
   counts(mid: number): { votes: Map<number, number>; voters: number } {
-    const rows = this.sql.prepare('SELECT option, COUNT(*) AS n FROM community_poll_votes WHERE message_id = ? GROUP BY option').all(mid) as { option: number; n: number }[];
-    const voters = (this.sql.prepare('SELECT COUNT(DISTINCT uuid) AS n FROM community_poll_votes WHERE message_id = ?').get(mid) as { n: number }).n;
+    const rows = statements(this.sql)('SELECT option, COUNT(*) AS n FROM community_poll_votes WHERE message_id = ? GROUP BY option').all(mid) as { option: number; n: number }[];
+    const voters = (statements(this.sql)('SELECT COUNT(DISTINCT uuid) AS n FROM community_poll_votes WHERE message_id = ?').get(mid) as { n: number }).n;
     return { votes: new Map(rows.map((r) => [r.option, r.n])), voters };
   }
 
@@ -349,10 +350,10 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
     const out = new Map<number, { votes: Map<number, number>; voters: number }>();
     if (!mids.length) return out;
     const marks = mids.map(() => '?').join(',');
-    for (const r of this.sql.prepare(`SELECT message_id AS mid, COUNT(DISTINCT uuid) AS n FROM community_poll_votes WHERE message_id IN (${marks}) GROUP BY message_id`).all(...mids) as { mid: number; n: number }[]) {
+    for (const r of statements(this.sql)(`SELECT message_id AS mid, COUNT(DISTINCT uuid) AS n FROM community_poll_votes WHERE message_id IN (${marks}) GROUP BY message_id`).all(...mids) as { mid: number; n: number }[]) {
       out.set(r.mid, { votes: new Map(), voters: r.n });
     }
-    for (const r of this.sql.prepare(`SELECT message_id AS mid, option, COUNT(*) AS n FROM community_poll_votes WHERE message_id IN (${marks}) GROUP BY message_id, option`).all(...mids) as { mid: number; option: number; n: number }[]) {
+    for (const r of statements(this.sql)(`SELECT message_id AS mid, option, COUNT(*) AS n FROM community_poll_votes WHERE message_id IN (${marks}) GROUP BY message_id, option`).all(...mids) as { mid: number; option: number; n: number }[]) {
       out.get(r.mid)?.votes.set(r.option, r.n);
     }
     return out;
@@ -362,14 +363,14 @@ CREATE TABLE IF NOT EXISTS community_poll_votes (message_id INTEGER NOT NULL REF
   votesIn(mids: number[], uuid: string): Map<number, number[]> {
     const out = new Map<number, number[]>();
     if (!mids.length) return out;
-    for (const r of this.sql.prepare(`SELECT message_id AS mid, option FROM community_poll_votes WHERE uuid = ? AND message_id IN (${mids.map(() => '?').join(',')}) ORDER BY option`).all(uuid, ...mids) as { mid: number; option: number }[]) {
+    for (const r of statements(this.sql)(`SELECT message_id AS mid, option FROM community_poll_votes WHERE uuid = ? AND message_id IN (${mids.map(() => '?').join(',')}) ORDER BY option`).all(uuid, ...mids) as { mid: number; option: number }[]) {
       out.set(r.mid, [...(out.get(r.mid) ?? []), r.option]);
     }
     return out;
   }
 
   votesOf(mid: number, uuid: string): number[] {
-    return (this.sql.prepare('SELECT option FROM community_poll_votes WHERE message_id = ? AND uuid = ? ORDER BY option').all(mid, uuid) as { option: number }[]).map((r) => r.option);
+    return (statements(this.sql)('SELECT option FROM community_poll_votes WHERE message_id = ? AND uuid = ? ORDER BY option').all(mid, uuid) as { option: number }[]).map((r) => r.option);
   }
 }
 

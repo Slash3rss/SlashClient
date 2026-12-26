@@ -191,8 +191,11 @@ export function achievementsAdminRoutes(deps: Deps): [string, RegExp, Handler][]
       const now = or404(id);
       const input = await deps.body(req);
       const next = validate(input, now, failCode);
-      if (now.custom) registry.saveCustom(next, me);
-      else registry.setOverride(id, diff(builtIn(id)!, next), me);
+      inTransaction(db.sql, () => {
+        if (!now.sparks) store.settle(id);
+        if (now.custom) registry.saveCustom(next, me);
+        else registry.setOverride(id, diff(builtIn(id)!, next), me);
+      });
       db.log(me, 'ach_edit', id, [
         next.goal !== now.goal ? `cel ${now.goal}→${next.goal}` : '',
         (next.server ?? '') !== (now.server ?? '') ? `serwer ${now.server || '—'}→${next.server || '—'}` : '',
@@ -208,7 +211,10 @@ export function achievementsAdminRoutes(deps: Deps): [string, RegExp, Handler][]
       const me = deps.admin(req);
       const def = builtIn(id) ?? fail(404, 'not_found');
       const now = or404(id);
-      registry.setOverride(id, undefined, me);
+      inTransaction(db.sql, () => {
+        if (!now.sparks) store.settle(id);
+        registry.setOverride(id, undefined, me);
+      });
       db.log(me, 'ach_reset', id, def.name);
       const unlocked = await recheck(def, now);
       return { ...state(), unlocked };
@@ -259,8 +265,7 @@ export function achievementsAdminRoutes(deps: Deps): [string, RegExp, Handler][]
       inTransaction(db.sql, () => {
         if (!store.remove(p!.uuid, id)) fail(400, 'not_held');
         if (clawback === true) {
-          const paid = (db.sql.prepare("SELECT amount FROM sparks_ledger WHERE uuid = ? AND reason = 'achievement' AND ref = ?").get(p!.uuid, id) as { amount: number } | undefined)?.amount ?? 0;
-          taken = Math.min(paid, wallet.balance(p!.uuid));
+          taken = Math.min(wallet.payout(p!.uuid, id), wallet.balance(p!.uuid));
           if (taken > 0) wallet.change(p!.uuid, -taken, 'admin', id, `Odebrano osiągnięcie „${a.name}”`, me);
           if (a.reward) db.revoke(p!.uuid, a.reward);
         }

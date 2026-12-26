@@ -298,11 +298,16 @@ export function createGifs(opts: { settings: Settings; fetchImpl?: typeof fetch;
     let at: string = target;
     let upstream: Response | undefined;
     for (let hops = 0; hops < 3; hops++) {
+      // only the wait for the answer is limited: the file itself comes as fast as the player's connection takes it
+      const wait = new AbortController();
+      const timer = setTimeout(() => wait.abort(new Error('timeout')), 20_000);
       try {
-        upstream = await fetchImpl(at, { redirect: 'manual', headers: { 'User-Agent': 'SlashClient-server', Accept: 'image/webp,image/gif,image/*,video/mp4' }, signal: AbortSignal.timeout(20_000) });
+        upstream = await fetchImpl(at, { redirect: 'manual', headers: { 'User-Agent': 'SlashClient-server', Accept: 'image/webp,image/gif,image/*,video/mp4' }, signal: wait.signal });
       } catch (err) {
         console.error('gify (plik):', (err as Error).message);
         return send(502, 'gifs_failed');
+      } finally {
+        clearTimeout(timer);
       }
       if (upstream.status < 300 || upstream.status >= 400) break;
       const to = upstream.headers.get('location');
