@@ -2,7 +2,7 @@
 // a player gets a day and a week, the bonus for finishing all of them, the pool (switch each on and
 // off, its target, reward and weight, new ones from a metric the server counts itself) and how many
 // players got and finished each. The server checks everything again; this only asks.
-import { $, changedFrom, confirmModal, el, fmtDate, guard, icon, api, inView, openView, redraw, toast } from './common.js';
+import { $, changedFrom, confirmModal, el, fmtDate, guard, icon, api, inView, mayDrop, openView, redraw, toast, watchUnsaved } from './common.js';
 import { sparks } from './sparks.js';
 
 let data;
@@ -28,7 +28,7 @@ export async function challengesPage(main = $('#main'), saved) {
 function settingsCard(main) {
   const s = data.settings;
   const enabled = el('input', { type: 'checkbox', checked: s.enabled });
-  const num = (value, max) => el('input', { type: 'number', min: 0, max, step: 1, value });
+  const num = (value, max) => el('input', { type: 'number', required: true, min: 0, max, step: 1, value });
   const daily = num(s.daily, 10);
   const weekly = num(s.weekly, 10);
   const dailyBonus = num(s.dailyBonus, 10000);
@@ -141,7 +141,7 @@ function editor(main, id) {
   const c = now ? { ...now, server: now.server ?? '', icon: now.icon ?? '' } : { id: '', period: 'daily', metric: 'play_minutes', target: 30, sparks: 15, weight: 1, enabled: true, name: '', nameEn: '', icon: '', server: '', custom: true };
   const field = (label, input, hint) => el('label', { class: 'field' }, el('span', { textContent: label }), input, hint ? el('small', { class: 'muted', textContent: hint }) : '');
   const text = (key, placeholder) => el('input', { type: 'text', value: c[key] ?? '', maxLength: 80, placeholder, oninput: (e) => { c[key] = e.target.value; preview(); } });
-  const num = (key, min, max) => el('input', { type: 'number', min, max, step: 1, value: c[key], oninput: (e) => { c[key] = Number(e.target.value); preview(); } });
+  const num = (key, min, max) => el('input', { type: 'number', required: true, min, max, step: 1, value: c[key], oninput: (e) => { c[key] = Number(e.target.value); preview(); } });
   const slug = el('input', { type: 'text', value: c.id, maxLength: 40, placeholder: 'np. d_skyup_60', disabled: !isNew, oninput: () => { c.id = slug.value.trim(); } });
   const period = el('select', { onchange: () => { c.period = period.value; syncMetric(); preview(); } },
     ...Object.entries(PERIOD_NAMES).map(([v, t]) => el('option', { value: v, textContent: t, selected: c.period === v })));
@@ -231,8 +231,9 @@ function editor(main, id) {
       el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-check'), isNew ? 'Utwórz' : 'Zapisz'),
       now && (now.custom || now.overridden) ? el('button', { type: 'button', class: now.custom ? 'danger' : '', onclick: remove }, icon(`fa-solid ${now.custom ? 'fa-trash' : 'fa-rotate-left'}`), now.custom ? 'Usuń' : 'Przywróć domyślne') : ''));
 
+  watchUnsaved(form, () => (isNew && !!c.id) || Object.keys(changedFrom(first, read())).length > 0);
   main.replaceChildren(
-    el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe wyzwanie' : now.preview }), el('button', { onclick: () => renderList(main) }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
+    el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe wyzwanie' : now.preview }), el('button', { onclick: async () => { if (await mayDrop() && inView(main, view)) renderList(main); } }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
     form);
   window.scrollTo(0, 0);
 }

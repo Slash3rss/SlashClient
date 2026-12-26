@@ -398,6 +398,8 @@ export function hasUnsaved() {
   for (const e of editors) if (!e.node.isConnected) editors.delete(e);
   return [...editors].some((e) => e.dirty());
 }
+/** Whether what is on screen may go: nothing unsaved in it, or the admin said to drop it. */
+export const mayDrop = async () => !hasUnsaved() || !!await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true });
 const fieldsOf = (node) => [...node.querySelectorAll('input, textarea, select, .cp-trigger')];
 const valueOf = (f) => (f.type === 'checkbox' ? f.checked : f.value);
 const typedIn = (node) => JSON.stringify(fieldsOf(node).map(valueOf));

@@ -2,7 +2,7 @@
 // editor with a live preview of the card, the reward picked from the catalog (with how each item can
 // be got now), and the players who have one (given and taken by hand for the manual ones). The
 // server checks everything again (achievementsAdmin.ts); this only asks.
-import { $, changedFrom, confirmModal, cosmeticEl, el, fmtDate, guard, icon, api, inView, openView, toast } from './common.js';
+import { $, changedFrom, confirmModal, cosmeticEl, el, fmtDate, guard, icon, api, inView, mayDrop, openView, toast, watchUnsaved } from './common.js';
 import { sparks } from './sparks.js';
 
 const CATEGORY_NAMES = {
@@ -22,6 +22,14 @@ const go = (hash) => {
 };
 /** Whether the address changed by the browser (back, a pasted link), so the page should follow it. */
 export const foreignHash = () => location.hash !== own;
+/** Follows it, unless the editor on screen has changes the admin keeps: then the address goes back to the editor's. */
+export async function followHash() {
+  const main = $('#main');
+  const { view } = main;
+  if (!await mayDrop()) return history.replaceState(null, '', own);
+  // another place opened while the question waited stays
+  if (main.isConnected && main.view === view) await achievementsPage(main);
+}
 /** What the list shows. */
 const filter = { q: '', category: '', kind: '' };
 
@@ -114,7 +122,7 @@ function editor(main, id) {
   const metric = el('select', { disabled: !a.custom, onchange: () => { a.metric = metric.value; a.manual = a.metric === 'manual'; syncGoal(); preview(); } },
     ...(a.custom ? [el('option', { value: 'manual', textContent: 'Przyznawane ręcznie (admin wybiera graczy)', selected: a.metric === 'manual' })] : []),
     ...data.metrics.map((m) => el('option', { value: m.id, textContent: `${m.name} (najwyżej ${m.max})`, selected: a.metric === m.id })));
-  const goal = el('input', { type: 'number', min: 1, step: 1, value: a.goal, oninput: () => { a.goal = Number(goal.value); preview(); } });
+  const goal = el('input', { type: 'number', required: true, min: 1, step: 1, value: a.goal, oninput: () => { a.goal = Number(goal.value); preview(); } });
   const goalHint = el('small', { class: 'muted' });
   // the server of a metric of one server: its address, subdomains count too
   const serverIn = el('input', { type: 'text', value: a.server, maxLength: 253, placeholder: 'np. skyup.pl', oninput: () => { a.server = serverOf(serverIn.value); preview(); } });
@@ -127,7 +135,7 @@ function editor(main, id) {
     goalHint.textContent = m ? `Od 1 do ${m.max}. Obniżenie odblokuje osiągnięcie od razu wszystkim, którzy już tyle mają (z wypłatą); podwyższenie nikomu go nie zabierze.` : 'Ręczne: gracze dostają je od admina poniżej.';
   };
   syncGoal();
-  const sparksIn = el('input', { type: 'number', min: 0, max: data.maxSparks, step: 1, value: a.sparks, oninput: () => { a.sparks = Number(sparksIn.value); preview(); } });
+  const sparksIn = el('input', { type: 'number', required: true, min: 0, max: data.maxSparks, step: 1, value: a.sparks, oninput: () => { a.sparks = Number(sparksIn.value); preview(); } });
   const category = el('select', { onchange: () => { a.category = category.value; preview(); } }, ...data.categories.map((c) => el('option', { value: c, textContent: CATEGORY_NAMES[c] ?? c, selected: a.category === c })));
   const check = (key, label, hint) => {
     const box = el('input', { type: 'checkbox', checked: !!a[key], onchange: () => { a[key] = box.checked; preview(); } });
@@ -203,8 +211,7 @@ function editor(main, id) {
   const first = body();
   /** From a link in "how to get": another achievement's editor. */
   async function openOther(other) {
-    if (Object.keys(changedFrom(first, body())).length && !await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true })) return;
-    if (!inView(main, view)) return;
+    if (!await mayDrop() || !inView(main, view)) return;
     go(`achievements:${other}`);
     editor(main, other);
   }
@@ -272,8 +279,9 @@ function editor(main, id) {
         ? el('small', { class: 'muted', textContent: `Ma je ${now.holders} graczy: nie da się go usunąć, można je wyłączyć.` })
         : el('button', { type: 'button', class: 'danger', onclick: remove }, icon('fa-solid fa-trash'), 'Usuń')) : ''));
 
+  watchUnsaved(form, () => Object.keys(changedFrom(first, body())).length > 0);
   main.replaceChildren(
-    el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe osiągnięcie' : a.name }), el('button', { onclick: back }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
+    el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe osiągnięcie' : a.name }), el('button', { onclick: async () => { if (await mayDrop() && inView(main, view)) back(); } }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
     form, now ? holdersSection(now) : '');
 }
 

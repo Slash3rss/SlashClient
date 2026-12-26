@@ -58,24 +58,34 @@ export function gifText(ref) {
   return text();
 }
 
+/** Whether pictures go through the server, as it last said; until it does they do, so GIPHY and Tenor never see an address by accident. */
+let proxied = true;
 let config;
-/** Whether the server has GIFs (the button hides without), asked once in a while. */
+/** Whether the server has GIFs (the button hides without), asked once in a while; soon again when it did not answer. */
 export function gifConfig() {
-  if (!config || Date.now() - config.at > 5 * 60_000) {
-    config = { at: Date.now(), value: api('GET', '/v1/gifs').then((c) => ({ enabled: c?.enabled === true, provider: c?.provider === 'tenor' ? 'tenor' : 'giphy', proxy: c?.proxy === true }), () => ({ enabled: false, provider: 'giphy', proxy: false })) };
+  if (!config || Date.now() > config.until) {
+    const mine = config = { until: Date.now() + 5 * 60_000, value: api('GET', '/v1/gifs').then((c) => {
+      proxied = c?.proxy === true;
+      return { enabled: c?.enabled === true, provider: c?.provider === 'tenor' ? 'tenor' : 'giphy' };
+    }, () => {
+      mine.until = Date.now() + 15_000;
+      return { enabled: false, provider: 'giphy' };
+    }) };
   }
   return config.value;
 }
-let proxied = false;
-void gifConfig().then((c) => (proxied = c.proxy));
 
-/** Where an <img> loads a CDN file from: through the server, or the CDN itself when the admin turned that off. */
-const src = (url) => (proxied ? `/v1/gifs/media?u=${encodeURIComponent(url)}` : url);
+/** An <img> of a CDN file: through the server, or from the CDN itself when the admin turned that off. */
+function picture(url, props) {
+  const img = el('img', props);
+  void gifConfig().then(() => { img.src = proxied ? `/v1/gifs/media?u=${encodeURIComponent(url)}` : url; });
+  return img;
+}
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function image(ref, alt, w, h) {
   const still = reduced() && ref.s;
-  return el('img', { src: src(still ? ref.s : ref.a), alt: alt || 'GIF', width: w, height: h, loading: 'lazy', draggable: 'false' });
+  return picture(still ? ref.s : ref.a, { alt: alt || 'GIF', width: w, height: h, loading: 'lazy', draggable: 'false' });
 }
 
 /** A GIF or sticker message: a tap shows it big (moving, even with reduced motion: it was asked for). */
@@ -85,7 +95,7 @@ export function gifCard(ref) {
   const w = Math.round(ref.w * scale);
   const h = Math.round(ref.h * scale);
   const card = el('button', { class: `gif-card${ref.k === 'sticker' ? ' sticker' : ''}`, type: 'button', 'aria-label': ref.t || 'GIF', onclick: () => {
-    const back = el('div', { class: 'gif-big', onclick: () => back.remove() }, el('img', { src: src(ref.f), alt: ref.t || 'GIF' }), ref.t ? el('div', { class: 'muted small', textContent: ref.t }) : '');
+    const back = el('div', { class: 'gif-big', onclick: () => back.remove() }, picture(ref.f, { alt: ref.t || 'GIF' }), ref.t ? el('div', { class: 'muted small', textContent: ref.t }) : '');
     document.body.append(back);
   } }, image(ref, ref.t, w, h));
   if (ref.k === 'gif') card.append(el('span', { class: 'gif-tag', textContent: 'GIF' }));

@@ -34,7 +34,10 @@ class FakeNode {
     this.textContent = '';
     this.append(...nodes);
   }
-  setAttribute() {}
+  attrs: Record<string, string> = {};
+  setAttribute(k: string, v: string) {
+    this.attrs[k] = v;
+  }
   on: Record<string, (e?: unknown) => void> = {};
   addEventListener(type: string, fn: () => void) {
     this.on[type] = fn;
@@ -56,7 +59,7 @@ const pages: Record<string, unknown[]> = {};
 const keys: Record<string, { device: string; publicKey: string }> = {};
 const stored = new Map<string, unknown>();
 /** What the fake browser and server do next. */
-const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false, groupSenders: undefined as Record<string, string[]> | undefined, wraps: [] as unknown[] };
+const now = { visible: 'visible', keysMs: 0, readFails: 0, revoked: false, groupSenders: undefined as Record<string, string[]> | undefined, wraps: [] as unknown[], gifStatus: 200, gifProxy: true };
 let onVisible = () => {};
 let chat: any, e2e: any, crypto_: any, phoneKey: any, ala: any;
 
@@ -108,7 +111,10 @@ before(async () => {
       status = 403;
       body = { error: 'device_revoked' };
     } else if (at.includes('/wraps')) body = { wraps: now.wraps.splice(0) };
-    else if (at === '/v1/gifs') body = { enabled: true, provider: 'giphy' };
+    else if (at === '/v1/gifs') {
+      status = now.gifStatus;
+      body = { enabled: true, provider: 'giphy', proxy: now.gifProxy };
+    }
     else if (at.startsWith('/v1/gifs/search')) body = { provider: 'giphy', results: [GIF] };
     else if (at.includes('?limit=')) body = { messages: pages[at.split('?')[0]] ?? [], canPost: true };
     return new Response(JSON.stringify(body), { status });
@@ -358,6 +364,38 @@ describe('the phone app: its key', () => {
       assert.equal((await api('GET', '/v1/gifs')).enabled, true);
     } finally {
       AbortSignal.timeout = timeout;
+    }
+  });
+
+  it('GIFs go through the server until it says they need not, and follow a change in the panel', async () => {
+    const { gifCard } = await import(String(new URL('gif.js', web)));
+    const real = Date.now;
+    let ahead = 0;
+    Date.now = () => real() + ahead;
+    const shown = async () => {
+      gifCard({ v: 1, p: 'giphy', k: 'gif', id: 'kot', t: 'kot', w: 200, h: 100, a: GIF.preview, f: GIF.full });
+      await new Promise((r) => setTimeout(r, 5));
+      const img = made.findLast((n) => n.attrs.loading === 'lazy')!;
+      return ((img as any).src ?? img.attrs.src) as string;
+    };
+    const through = `/v1/gifs/media?u=${encodeURIComponent(GIF.preview)}`;
+    try {
+      // asked again after a while: the server does not answer for a moment
+      ahead = 6 * 60_000;
+      now.gifStatus = 502;
+      assert.equal(await shown(), through);
+      // switched off in the panel
+      ahead += 20_000;
+      now.gifStatus = 200;
+      now.gifProxy = false;
+      assert.equal(await shown(), GIF.preview);
+      // and on again
+      ahead += 6 * 60_000;
+      now.gifProxy = true;
+      assert.equal(await shown(), through);
+    } finally {
+      Date.now = real;
+      now.gifStatus = 200;
     }
   });
 

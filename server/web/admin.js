@@ -1,6 +1,6 @@
 // The admin panel: numbers, accounts (ban, sign out, role, cape, delete), cosmetics and the log.
 import { USER_EXTRAS_ACTIONS } from './adminUserExtrasActions.js';
-import { $, PROVIDERS, partnerBanner, uploadPicture, SLOTS, ago, api, avatarEl, capeEl, confirmModal, cosmeticEl, el, errorText, fmtDate, guard, hasUnsaved, icon, promptModal, redraw, signInDev, signInWith, signOut, toast, token, partnerIconControls } from './common.js';
+import { $, PROVIDERS, partnerBanner, uploadPicture, SLOTS, ago, api, avatarEl, capeEl, confirmModal, cosmeticEl, el, errorText, fmtDate, guard, hasUnsaved, icon, mayDrop, promptModal, redraw, signInDev, signInWith, signOut, toast, token, partnerIconControls } from './common.js';
 
 // Each tab's code is fetched the first time the tab opens (or the pointer rests on its button), so the panel
 // shows up without parsing all of them first. The server versions these import() addresses like static imports.
@@ -188,14 +188,13 @@ async function start() {
 
 // ---------- layout ----------
 
-const askToDrop = () => confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true });
 // the same question before the whole panel is left for another page of the site: the logo, back and forward (router.js)
-addEventListener('slashclient-leaving', (e) => { if (hasUnsaved()) e.detail.answer = askToDrop(); });
+addEventListener('slashclient-leaving', (e) => { if (hasUnsaved()) e.detail.answer = mayDrop(); });
 
 /** Another tab: an editor with unsaved changes (home page, documents) asks first, and on "no" the panel stays. */
 async function go(next) {
   if (next === tab) return;
-  if (hasUnsaved() && !await askToDrop()) {
+  if (!await mayDrop()) {
     history.replaceState(null, '', `#${tab}`);
     return;
   }
@@ -823,6 +822,6 @@ async function logPage() {
 addEventListener('hashchange', () => {
   const next = location.hash.slice(1).split(':')[0];
   if (me?.admin && next && next !== tab && TABS.some(([id]) => id === next)) void go(next);
-  else if (me?.admin && next === 'achievements' && tab === 'achievements') need('achievements').then(([a]) => { if (a.foreignHash()) a.achievementsPage(); }, () => {});
+  else if (me?.admin && next === 'achievements' && tab === 'achievements') need('achievements').then(([a]) => { if (a.foreignHash()) a.followHash(); }, () => {});
 });
 start().catch((err) => toast(errorText(err), true));

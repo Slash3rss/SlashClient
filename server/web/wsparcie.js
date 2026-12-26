@@ -148,6 +148,9 @@ function consents() {
 const ready = () => !!(me && choice.tier && choice.provider && choice.terms && choice.consent);
 let sendButton;
 
+// the browser's Back from the payment page shows this page as it was left, with the button still off
+addEventListener('pageshow', (e) => { if (e.persisted && sendButton) sendButton.disabled = !ready(); });
+
 async function send() {
   sendButton.disabled = true;
   try {

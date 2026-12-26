@@ -3,7 +3,7 @@
 // short status friends see ("Gra na SkyUp.pl · S3 (Wyspy)"), and what Discord shows there. The
 // server checks every pattern (both the game's Java and JavaScript must read it alike, and nothing
 // that backtracks for long); "Sprawdź" runs a rule against a pasted header. Changes go to the log.
-import { api, changedFrom, confirmModal, el, errorText, icon, redraw, toast } from './common.js';
+import { api, changedFrom, confirmModal, el, errorText, icon, redraw, toast, watchUnsaved } from './common.js';
 
 const ERRORS = {
   bad_server: 'Zły adres serwera (np. skyup.pl).', bad_name: 'Nazwa do 48 znaków.', bad_strip: 'Znaki do obcięcia: do 16.',
@@ -65,7 +65,7 @@ function defaultsCard() {
   const smallImage = text(d.smallImage, 'https://… (opcjonalnie)'), smallText = text(d.smallText, '', 128);
   const read = () => ({ largeImage: largeImage.value, largeText: largeText.value, smallImage: smallImage.value, smallText: smallText.value });
   const first = read();
-  return el('div', { class: 'glass card', dataset: { keep: 'defaults' } },
+  const node = el('div', { class: 'glass card', dataset: { keep: 'defaults' } },
     el('h3', { textContent: 'Discord: domyślny wygląd' }),
     el('p', { class: 'muted small', textContent: 'Obrazki w Rich Presence, gdy żadna reguła nie pasuje do serwera (albo reguła nie ma własnych). Puste: logo SlashClient. Obrazek to adres https (Discord pokazuje obrazki z zewnątrz) albo klucz zasobu z aplikacji Discord.' }),
     el('div', { class: 'sr-grid' }, field('Duży obrazek', largeImage), field('Tekst dużego obrazka', largeText), field('Mały obrazek', smallImage), field('Tekst małego obrazka', smallText)),
@@ -73,6 +73,8 @@ function defaultsCard() {
       const res = await call('POST', '/v1/admin/status-defaults', changedFrom(first, read()));
       if (res) { data = res; toast('Zapisano.'); draw('defaults'); }
     } }, icon('fa-solid fa-check'), 'Zapisz'));
+  watchUnsaved(node, () => Object.keys(changedFrom(first, read())).length > 0);
+  return node;
 }
 
 function card(r) {
@@ -148,7 +150,7 @@ function card(r) {
     if (res) { data = res; draw(keep); }
   } }, icon('fa-solid fa-trash-can'), r.id ? 'Usuń' : 'Anuluj');
 
-  return el('div', { class: `glass card sr-card${r.enabled === false ? ' off' : ''}`, dataset: { keep } },
+  const node = el('div', { class: `glass card sr-card${r.enabled === false ? ' off' : ''}`, dataset: { keep } },
     el('div', { class: 'row' }, el('h3', { class: 'grow', textContent: r.id ? (r.name || r.server) : 'Nowa reguła' }),
       el('label', { class: 'row small' }, el('span', { class: 'switch' }, enabled, el('span')), 'Włączona')),
     el('div', { class: 'sr-grid' }, field('Serwer', server, 'Z subdomenami.'), field('Nazwa u znajomych', name, '„Gra na …”; puste: adres.'), field('Obcinaj z brzegów linii', strip), field('Szablon statusu', template, 'np. {sector} albo {mode} · {sector}')),
@@ -165,4 +167,6 @@ function card(r) {
     el('button', { type: 'button', class: 'sr-add', onclick: () => variantRows.children.length < 6 && variantRows.append(variantRow({ hold: 5, keep: 5 })) }, icon('fa-solid fa-plus'), 'Wariant'),
     el('details', { class: 'sr-preview' }, el('summary', { textContent: 'Sprawdź na przykładzie' }), header, footer, bossbar, preview, result),
     el('div', { class: 'row' }, save, el('div', { class: 'grow' }), remove));
+  watchUnsaved(node, () => Object.keys(changedFrom(first, read())).length > 0);
+  return node;
 }
