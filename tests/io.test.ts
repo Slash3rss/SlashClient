@@ -45,6 +45,30 @@ describe('downloadAll', () => {
     assert.deepEqual(await fs.readdir(dir), []);
   });
 
+  it('gives up a connection that stops sending, and does not try it again once another file has failed', async () => {
+    const dir = await tmp();
+    let asked = 0;
+    const quiet = http.createServer((req, res) => {
+      if (req.url === '/gone') return void res.writeHead(404).end();
+      asked++;
+      res.write('x'); // and nothing more
+    });
+    await new Promise<void>((r) => quiet.listen(0, '127.0.0.1', r));
+    const at = `http://127.0.0.1:${(quiet.address() as net.AddressInfo).port}`;
+    try {
+      const hung = { url: `${at}/hung`, dest: path.join(dir, 'hung.jar') };
+      await assert.rejects(downloadAll([hung], undefined, { stallMs: 100 }), /hung\.jar.*stanęło/);
+      assert.equal(asked, 3);
+      await assert.rejects(downloadAll([hung, { url: `${at}/gone`, dest: path.join(dir, 'gone.jar') }], undefined, { stallMs: 500 }), /gone\.jar/);
+      assert.equal(asked, 4);
+      assert.deepEqual(await fs.readdir(dir), []);
+    } finally {
+      quiet.closeAllConnections();
+      quiet.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('writes nothing more once it has failed', async () => {
     const dir = await tmp();
     const real = globalThis.fetch;
@@ -283,6 +307,7 @@ describe('Discord presence', () => {
     assert.deepEqual(presenceFromLog('[x] Connecting to skyup.pl, 25565'), { state: 'Na serwerze skyup.pl' });
     assert.deepEqual(presenceFromLog('[x] Starting integrated minecraft server version 26.3'), { state: 'Gra jednoosobowa' });
     assert.equal(presenceFromLog('[x] something else'), undefined);
+    assert.equal(presenceFromLog('[x] [CHAT] <X> Connecting to evil.pl, 25565'), undefined);
   });
   it('fails quietly when Discord is not running', async () => {
     await new DiscordPresence('1', ['/nonexistent/discord-ipc-0']).set({ details: 'x' });

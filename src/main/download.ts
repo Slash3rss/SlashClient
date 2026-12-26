@@ -102,8 +102,10 @@ export async function fetchWatched(url: string, stallMs = STALL_MS): Promise<{ r
   async function* chunks(): AsyncGenerator<Uint8Array> {
     try {
       for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        arm();
+        // whoever takes the data may hold it back (the speed limit): that is not the connection standing still
+        clearTimeout(timer);
         yield chunk;
+        arm();
       }
     } catch (err) {
       throw stalled ? stalledError() : err;
@@ -152,7 +154,8 @@ async function isValid(task: DownloadTask, verifyHash: boolean): Promise<boolean
   }
 }
 
-async function downloadOne(task: DownloadTask, onBytes: (n: number) => void): Promise<void> {
+/** One file, tried up to 3 times; no more tries once `gaveUp` says another file has failed for good. */
+async function downloadOne(task: DownloadTask, onBytes: (n: number) => void, stallMs: number, gaveUp: () => boolean): Promise<void> {
   await fs.mkdir(path.dirname(task.dest), { recursive: true });
   // Unique temp name, so two launches downloading the same file never clash.
   const tmp = `${task.dest}.${process.pid}-${Math.random().toString(36).slice(2)}.part`;
@@ -160,10 +163,10 @@ async function downloadOne(task: DownloadTask, onBytes: (n: number) => void): Pr
   for (let attempt = 1; attempt <= 3; attempt++) {
     let received = 0;
     try {
-      const res = await netFetch(task.url);
+      const { res, chunks } = await fetchWatched(task.url, stallMs);
       if (!res.ok || !res.body) throw new Error(httpMessage(res.status, task.url));
       const hash = createHash('sha1');
-      const body = Readable.fromWeb(res.body as import('node:stream/web').ReadableStream);
+      const body = Readable.from(chunks);
       body.on('data', (chunk: Buffer) => {
         hash.update(chunk);
         received += chunk.length;
@@ -181,6 +184,7 @@ async function downloadOne(task: DownloadTask, onBytes: (n: number) => void): Pr
       // Bytes of a failed attempt don't count towards progress.
       onBytes(-received);
       await fs.rm(tmp, { force: true });
+      if (gaveUp()) break;
     }
   }
   throw new Error(t('Nie udało się pobrać pliku {0}. {1}', path.basename(task.dest), (lastError as Error)?.message ?? String(lastError)));
@@ -208,7 +212,7 @@ class SpeedMeter {
 export async function downloadAll(
   tasks: DownloadTask[],
   onProgress?: ProgressFn,
-  { concurrency = 16, verifyHash = false } = {},
+  { concurrency = 16, verifyHash = false, stallMs = STALL_MS } = {},
 ): Promise<void> {
   // Several tasks may point at the same file (e.g. duplicate asset hashes).
   const unique = [...new Map(tasks.map((t) => [t.dest, t])).values()];
@@ -229,6 +233,7 @@ export async function downloadAll(
 
   emit(true);
   const ticker = setInterval(() => emit(), 250);
+  let failed: { err: unknown } | undefined;
   const worker = async () => {
     while (next < unique.length) {
       const task = unique[next++];
@@ -241,7 +246,7 @@ export async function downloadAll(
           bytes += n;
           meter.add(n);
           emit();
-        });
+        }, stallMs, () => !!failed);
         // Correct for a size missing from the manifest or a server-side mismatch.
         bytes += (task.size ?? fileBytes) - fileBytes;
       }
@@ -251,7 +256,6 @@ export async function downloadAll(
   };
   // after a failure no more files are started, and the ones under way end before the caller hears of it:
   // it may put the old mods back or delete the folder, and nothing may be written there after that
-  let failed: { err: unknown } | undefined;
   await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, () => worker().catch((err) => {
     next = unique.length;
     failed ??= { err };

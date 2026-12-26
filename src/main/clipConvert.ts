@@ -238,6 +238,8 @@ export function createClipConverter(d: ConverterDeps) {
   async function pump() {
     if (busy) return;
     busy = true;
+    // else the timer could go off during this clip and forget the window while it is still open
+    clearTimeout(idle);
     try {
       for (let p = queue.shift(); p; p = queue.shift()) {
         if (p.abort) {

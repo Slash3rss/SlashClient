@@ -10,6 +10,8 @@ describe('back to the game', () => {
     assert.equal(serverFromLog('[12:00:00] [Render thread/INFO]: Connecting to skyup.pl, 25565'), 'skyup.pl');
     assert.equal(serverFromLog('[12:00:00] [Render thread/INFO]: Connecting to 10.0.0.5, 25570'), '10.0.0.5:25570');
     assert.equal(serverFromLog('[12:00:00] [Render thread/INFO]: Setting user: Steve'), undefined);
+    // anyone may write that in the chat
+    assert.equal(serverFromLog('[12:00:00] [Render thread/INFO]: [CHAT] <X> Connecting to evil.pl, 25565'), undefined);
   });
 
   it('finds the world saved during the session', async () => {

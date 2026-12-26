@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isChatLine } from './gamelog';
 
 /** Where the player was last: a server (to rejoin) or a singleplayer world (to reopen). */
 export type LastTarget =
@@ -8,6 +9,7 @@ export type LastTarget =
 
 /** "[12:00:00] [Render thread/INFO]: Connecting to skyup.pl, 25565" → "skyup.pl" (port only when not 25565). */
 export function serverFromLog(line: string): string | undefined {
+  if (isChatLine(line)) return undefined;
   const m = line.match(/Connecting to ([^,\s]+), (\d+)/);
   if (!m) return undefined;
   return m[2] === '25565' ? m[1] : `${m[1]}:${m[2]}`;

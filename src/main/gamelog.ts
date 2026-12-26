@@ -1,3 +1,23 @@
+/** A chat line ("[12:34:56] [Render thread/INFO]: [CHAT] <Steve> hi"): anyone's words, so never read as what the game does. */
+export const isChatLine = (line: string) => line.includes('[CHAT]');
+
+const EVENT_END = '</log4j:Event>';
+
+/**
+ * Where the event starting at `start` ends, or -1 when it is not whole yet. What a CDATA part holds is passed
+ * over: a player can write the end tag in the chat, and the rest of the message would come out as the game's own line.
+ */
+function eventEnd(text: string, start: number): number {
+  for (let at = start; ;) {
+    const end = text.indexOf(EVENT_END, at);
+    const cdata = text.indexOf('<![CDATA[', at);
+    if (cdata === -1 || (end !== -1 && end < cdata)) return end;
+    const closed = text.indexOf(']]>', cdata);
+    if (closed === -1) return -1;
+    at = closed + 3;
+  }
+}
+
 /**
  * Mojang's log4j config (versions 1.7+) prints events as XML on stdout. This
  * turns that stream into readable lines like the official launcher:
@@ -35,10 +55,10 @@ export function createLogParser(onLine: (line: string) => void): (chunk: string)
         continue;
       }
       if (start === -1) return;
-      const end = buffer.indexOf('</log4j:Event>', start);
+      const end = eventEnd(buffer, start);
       if (end === -1) return; // wait for the rest of the event
       emitEvent(buffer.slice(start, end));
-      buffer = buffer.slice(end + '</log4j:Event>'.length);
+      buffer = buffer.slice(end + EVENT_END.length);
     }
   };
 }

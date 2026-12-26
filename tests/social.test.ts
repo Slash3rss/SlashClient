@@ -10,6 +10,8 @@ describe('friends client', () => {
     assert.deepEqual(activityFromLog('[Server thread/INFO]: Starting integrated minecraft server version 1.21.4'), { kind: 'singleplayer' });
     assert.deepEqual(activityFromLog('[Render thread/INFO]: Stopping server'), { kind: 'menu' });
     assert.equal(activityFromLog('[Render thread/INFO]: Loaded 7 recipes'), undefined);
+    assert.equal(activityFromLog('[Render thread/INFO]: [CHAT] <X> Connecting to evil.pl, 25565'), undefined);
+    assert.equal(activityFromLog('[Render thread/INFO]: [CHAT] <X> sorry, lost connection'), undefined);
   });
 
   it('turns server errors into codes and forgets a dead session', async () => {

@@ -3,6 +3,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { t } from '../shared/i18n';
+import { isChatLine } from './gamelog';
 
 /**
  * Minimal Discord Rich Presence client over Discord's local IPC socket.
@@ -134,6 +135,7 @@ export class DiscordPresence {
 
 /** Reads what the player is doing from the game's log lines. */
 export function presenceFromLog(line: string): { state: string } | undefined {
+  if (isChatLine(line)) return undefined;
   const server = line.match(/Connecting to ([^,\s]+), (\d+)/);
   if (server) return { state: t('Na serwerze {0}', `${server[1]}${server[2] === '25565' ? '' : `:${server[2]}`}`) };
   if (/Starting integrated minecraft server/.test(line)) return { state: t('Gra jednoosobowa') };

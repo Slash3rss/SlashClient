@@ -126,6 +126,22 @@ describe('Windows updates in place', () => {
     server.close();
   });
 
+  it('does not take a reader that holds the data back (the speed limit) for a dead connection', async () => {
+    const server = createServer((_req, res) => {
+      res.write('a');
+      setTimeout(() => res.end('b'), 50);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { chunks } = await fetchWatched(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, 200);
+    let got = '';
+    for await (const c of chunks) {
+      got += Buffer.from(c).toString();
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    assert.equal(got, 'ab');
+    server.close();
+  });
+
   it('stages the whole new version, or the installed one with new resources', async () => {
     const root = await tmp('slash-winstage-');
     const install = await fakeInstall(root, '1');

@@ -7,6 +7,7 @@
  */
 
 import { APP_VERSION } from '../shared/version';
+import { isChatLine } from './gamelog';
 
 export type Status = 'online' | 'away' | 'busy' | 'invisible';
 
@@ -58,6 +59,7 @@ export class SocialError extends Error {
 
 /** What the game is doing, from one line of its log; undefined when the line says nothing new. */
 export function activityFromLog(line: string): Pick<Activity, 'kind' | 'server'> | undefined {
+  if (isChatLine(line)) return undefined;
   const server = line.match(/Connecting to ([^,\s]+), (\d+)/);
   if (server) return { kind: 'server', server: `${server[1]}${server[2] === '25565' ? '' : `:${server[2]}`}` };
   if (/Starting integrated minecraft server/.test(line)) return { kind: 'singleplayer' };

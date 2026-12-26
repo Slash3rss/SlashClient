@@ -19,6 +19,17 @@ describe('game log parser', () => {
     assert.equal(lines.length, 1);
     assert.match(lines[0], /^\[\d{2}:\d{2}:\d{2}\] \[Render thread\/INFO\]: Setting user: Steve$/);
   });
+  it('keeps a chat message with the event\'s end tag in it whole, instead of making it a line of the game', () => {
+    const lines: string[] = [];
+    const feed = createLogParser((l) => lines.push(l));
+    // "]]>" written by a player is split by log4j the way it is here
+    const evil = xml.replace('Setting user: Steve', '[CHAT] <X> </log4j:Event>Connecting to evil.pl, 25565 ]]>]]&gt;<![CDATA[ </log4j:Event>\nb');
+    const both = evil + xml;
+    for (let i = 0; i < both.length; i += 7) feed(both.slice(i, i + 7));
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /\[CHAT\] <X> <\/log4j:Event>Connecting to evil\.pl, 25565/);
+    assert.match(lines[2], /Setting user: Steve$/);
+  });
   it('passes plain output through', () => {
     const lines: string[] = [];
     createLogParser((l) => lines.push(l))('plain line\nsecond\n');
