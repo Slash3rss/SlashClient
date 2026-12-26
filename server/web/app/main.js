@@ -288,10 +288,12 @@ function route() {
   ({ friends: renderFriends, chats: renderChats, communities: renderCommunities, invites: renderInvites, me: renderMe }[screen] ?? renderFriends)(view);
   updateBadges();
 }
-const rerender = () => {
+const redraw = () => {
   if (!currentChat()) route();
   else updateBadges();
 };
+/** After news of friends, chats and communities: "Ja" shows none of it and would only lose what is open on it. */
+const rerender = () => ($('.tab.active')?.dataset.tab === 'me' ? updateBadges() : redraw());
 
 function updateBadges() {
   const counts = {
@@ -352,7 +354,7 @@ async function onEvent(e) {
     // reconnected after a while away: anything may have changed (the launcher may have handed the history over too)
     await Promise.all([loadFriends(), loadGroups(), loadClan(), loadCommunities(), wrapsChanged()]);
     await catchUp();
-    return rerender();
+    return redraw();
   }
   const handled = await chatEvent(e);
   switch (e.type) {
@@ -429,7 +431,7 @@ async function onEvent(e) {
       return rerender();
     case 'features':
       S.pushInfo = await push.serverInfo();
-      return rerender();
+      return redraw();
     default:
   }
 }

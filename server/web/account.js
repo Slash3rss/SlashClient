@@ -504,11 +504,14 @@ async function partnersCard() {
 
 /** Who is signed in and the cosmetics as they see them, asked at the same time; `first`: the sign-in ways too. */
 async function refresh(first) {
+  const page = $('#account');
   [me, cosmetics] = await Promise.all([
     token.get() ? api('GET', '/v1/me').catch(() => undefined) : undefined,
     api('GET', '/v1/cosmetics').catch(() => ({ items: [] })),
     first ? api('GET', '/v1/health').then((h) => { health = h; }, () => {}) : undefined,
   ]);
+  // left for another page of the site meanwhile
+  if (!page.isConnected) return;
   renderNav();
   renderAccount(true);
 }

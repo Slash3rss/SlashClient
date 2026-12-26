@@ -189,7 +189,8 @@ async function post(text, c) {
   }
 }
 
-let events = Promise.resolve();
+/** Per conversation, the live events still being taken: one stuck in another chat holds nothing up here. */
+const queues = new Map();
 /** Whether a message event belongs to the conversation `c`. */
 const isOf = (c, { type, message: m }) => !!c && (
   c.kind === 'dm' ? /^message(-|$)/.test(type) && (m.from === c.id || m.to === c.id)
@@ -201,8 +202,9 @@ const isOf = (c, { type, message: m }) => !!c && (
  */
 export function onEvent(e) {
   if (!e.message || !isOf(chat, e)) return take(e);
-  const done = events.then(() => take(e));
-  events = done.catch(() => {});
+  const key = `${chat.kind}:${chat.id}:${chat.channel}`;
+  const done = Promise.resolve(queues.get(key)).then(() => take(e));
+  queues.set(key, done.catch(() => {}));
   return done;
 }
 async function take(e) {

@@ -266,9 +266,12 @@ export function supporterEditor(c, o, done) {
     done();
   };
   input.addEventListener('change', async () => {
+    // letters read as an empty field, which must not open it to everyone
+    if (input.validity.badInput) return toast('To nie jest liczba.', true);
     const n = input.value.trim() === '' ? 0 : Number(input.value);
     if (!Number.isInteger(n) || n < 0 || n > 100 || n === level) return;
     if (n > level && c.wearing && !await confirmModal({ title: `Tylko od poziomu wsparcia ${n}?`, text: `„${c.name}” zostanie zdjęty graczom bez poziomu wsparcia ${n} (i bez przyznania).`, ok: 'Kontynuuj' })) return done();
+    if (n === 0 && !await confirmModal({ title: `Udostępnić „${c.name}” wszystkim?`, text: 'Przestanie być tylko dla wspierających.', ok: 'Udostępnij' })) return done();
     send(n);
   });
   return el('label', { class: 'opt', title: 'Tylko dla graczy z poziomem wsparcia co najmniej tyle (Wsparcie → poziomy). Nie jest wtedy sprzedawany za Iskry.' },

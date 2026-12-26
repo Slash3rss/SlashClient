@@ -61,7 +61,8 @@ export async function api(method, path, body) {
   const res = await request(method, path, {
     // a phone that lost its connection may never hear back, and a question can simply be asked again; something sent
     // may have got there, so it waits as long as it takes
-    ...(method === 'GET' ? { signal: AbortSignal.timeout(15_000) } : {}),
+    // (so does an older browser, iOS 15 and before, which cannot be told)
+    ...(method === 'GET' ? { signal: AbortSignal.timeout?.(15_000) } : {}),
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

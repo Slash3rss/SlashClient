@@ -29,9 +29,13 @@ const face = (x) => avatarEl({ avatar: x.authorAvatar, handle: x.authorHandle ||
 let me;
 const params = new URLSearchParams(location.search);
 const bugId = Number(location.pathname.split('/')[2] ?? 0);
+/** This page's place: gone from the document once the player is on another page of the site. */
+const box = $('#bugs');
 /** Replies and statuses show by themselves: asked again this often while the page is in sight, and at once when it comes back. */
 const LIVE_MS = 5000;
 function live(refresh) {
+  // left for another page of the site while this one was loading: that one must not keep asking
+  if (!box.isConnected) return;
   const ask = () => { if (!document.hidden) refresh().catch(() => undefined); };
   setInterval(ask, LIVE_MS);
   document.addEventListener('visibilitychange', ask);
@@ -67,7 +71,6 @@ function detailsBox(details, open = false) {
 // ---------- the list ----------
 
 async function renderList() {
-  const box = $('#bugs');
   const q = el('input', { type: 'search', placeholder: L('Szukaj zgłoszeń…', 'Search reports…'), value: params.get('q') ?? '' });
   const status = el('select', {}, el('option', { value: '', textContent: L('Wszystkie', 'All') }),
     ...Object.entries(STATUS).map(([k, [name]]) => el('option', { value: k, textContent: name, selected: params.get('status') === k })));
@@ -119,7 +122,6 @@ async function renderList() {
 // ---------- a new report ----------
 
 async function renderNew() {
-  const box = $('#bugs');
   const back = el('a', { href: '/zgloszenia' }, icon('fa-solid fa-arrow-left'), L(' Wszystkie zgłoszenia', ' All reports'));
   if (!me) return box.replaceChildren(back, el('br'), el('br'), signInHint(L('zgłosić błąd', 'report a bug')));
   // from the launcher; an address opened again after a week (or after the report was sent) has nothing left behind it
@@ -167,7 +169,6 @@ function ticketNote(ticket, bug) {
 /** Shows the report; `fresh`: what the server says now, put in place of only what changed (a reply being written stays). */
 let parts;
 async function renderBug(fresh) {
-  const box = $('#bugs');
   const back = el('a', { href: '/zgloszenia' }, icon('fa-solid fa-arrow-left'), L(' Wszystkie zgłoszenia', ' All reports'));
   let res = fresh;
   try {
@@ -177,6 +178,7 @@ async function renderBug(fresh) {
     if (parts) return toast(errorText(err), true);
     return box.replaceChildren(back, el('br'), el('br'), el('div', { class: 'glass card muted' }, err.code === 'private' && !me ? signInHint(L('zobaczyć to zgłoszenie', 'see this report')) : err.code === 'private' ? L('To zgłoszenie widzi tylko jego autor i zespół.', 'Only its author and the team can see this report.') : err.code === 'not_found' ? L('Nie ma takiego zgłoszenia.', 'There is no such report.') : L('Nie udało się wczytać zgłoszenia.', 'Could not load the report.')));
   }
+  if (!box.isConnected) return;
   const { bug } = res;
   document.title = `#${bug.id} ${bug.title} – SlashClient`;
   const facts = el('div', { class: 'bug-facts' },
@@ -255,16 +257,18 @@ async function renderBug(fresh) {
 }
 
 me = token.get() ? await api('GET', '/v1/me').catch(() => undefined) : undefined;
-renderNav();
-// awaited: the site's router shows the page once its list or report is in, not empty first
-if (bugId) {
-  await renderBug();
-  if (parts) live(async () => {
-    const before = parts;
-    const res = await api('GET', `/v1/bugs/${bugId}`);
-    // the player's own reply or status got here first: this answer is older than what is shown
-    if (parts === before) await renderBug(res);
-  });
+if (box.isConnected) {
+  renderNav();
+  // awaited: the site's router shows the page once its list or report is in, not empty first
+  if (bugId) {
+    await renderBug();
+    if (parts) live(async () => {
+      const before = parts;
+      const res = await api('GET', `/v1/bugs/${bugId}`);
+      // the player's own reply or status got here first: this answer is older than what is shown
+      if (parts === before) await renderBug(res);
+    });
+  }
+  else if (params.get('nowe')) await renderNew();
+  else await renderList();
 }
-else if (params.get('nowe')) await renderNew();
-else await renderList();

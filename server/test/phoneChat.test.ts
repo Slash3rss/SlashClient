@@ -291,7 +291,7 @@ describe('the phone app: connection lost for a moment', () => {
     const step = (name: string) => async () => { order.push(name); };
     await alone('onEvent', {
       S: { me: {} }, loadFriends: step('friends'), loadGroups: step('groups'), loadClan: step('clan'), loadCommunities: step('communities'),
-      wrapsChanged: step('wraps'), catchUp: step('catchUp'), rerender() {}, chatEvent() {},
+      wrapsChanged: step('wraps'), catchUp: step('catchUp'), redraw() {}, chatEvent() {},
     })({ type: 'ready', me: {} });
     assert.ok(order.includes('wraps') && order.at(-1) === 'catchUp', order.join());
   });
@@ -333,8 +333,30 @@ describe('the phone app: its key', () => {
       assert.equal(await Promise.race([other, slept(50)]), false, 'counted as unread at once');
       assert.equal(await Promise.race([own, slept(3000)]), true);
       assert.match(view.textContent, /hej/);
+      // still waiting in this chat while the player is in another one already: that one does not wait along
+      e2e.groupsChanged();
+      const stuck = chat.onEvent({ type: 'group-message', message: { id: 3, group: 'g1', from: 'nowy', at: 4, text } });
+      await slept(5);
+      const next = root();
+      pages[CHANNEL] = [];
+      await chat.openChat(next, 'community', 'c', 'g', info());
+      AbortSignal.timeout = () => timeout.call(AbortSignal, 5000);
+      assert.equal(await Promise.race([chat.onEvent({ type: 'community-message', message: line(1, 'OD RAZU') }), slept(20)]), true);
+      assert.match(next.textContent, /OD RAZU/);
+      await stuck;
     } finally {
       g.fetch = real;
+      AbortSignal.timeout = timeout;
+    }
+  });
+
+  it('questions work in a browser that cannot limit their time (iOS 15)', async () => {
+    const { api } = await import(String(new URL('api.js', web)));
+    const timeout = AbortSignal.timeout;
+    (AbortSignal as any).timeout = undefined;
+    try {
+      assert.equal((await api('GET', '/v1/gifs')).enabled, true);
+    } finally {
       AbortSignal.timeout = timeout;
     }
   });

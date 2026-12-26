@@ -136,7 +136,9 @@ let capeSlots = {};
 // ---------- the gate: signed in as an admin ----------
 
 async function gate(message) {
+  const root = $('#root');
   const health = await api('GET', '/v1/health').catch(() => ({ providers: [], dev: false }));
+  if (!root.isConnected) return;
   const card = el('div', { class: 'glass card' },
     el('img', { src: 'vendor/logo.png', alt: '', width: 64, height: 64 }),
     el('h2', { textContent: 'Panel admina' }),
@@ -175,7 +177,10 @@ const capesReady = () => (capesLoad ??= api('GET', '/v1/cosmetics').catch(() => 
 async function start() {
   // the opening tab's code comes while the account is checked
   warm(tab);
+  const root = $('#root');
   me = token.get() ? await api('GET', '/v1/me').catch(() => undefined) : undefined;
+  // left for another page of the site meanwhile
+  if (!root.isConnected) return;
   if (!me) return gate();
   if (!me.admin) return gate(`Konto ${me.name} (@${me.handle}) nie ma uprawnień admina.`);
   layout();
@@ -458,6 +463,7 @@ function priceEditor(c, o, done) {
     done();
   };
   input.addEventListener('change', () => {
+    if (input.validity.badInput) return toast('To nie jest liczba.', true);
     const v = input.value.trim();
     if (v === '') {
       return o.price === null ? undefined : send({ price: null }, M.sparks.offSale(c.name));
