@@ -3218,11 +3218,7 @@ export function createApp(cfg: Config) {
   }, 60_000);
   // who plays on the same server as whom, once a minute (suggestions.ts)
   const encounterTick = setInterval(() => {
-    try {
-      suggestions.tick();
-    } catch (err) {
-      console.error('propozycje:', (err as Error).message);
-    }
+    suggestions.tick().catch((err) => console.error('propozycje:', (err as Error).message));
   }, 60_000);
   // pending invites that got far enough count (referrals.ts), every few minutes and once on start
   const referralTick = setInterval(() => {

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.ts';
+import { DEFAULTS } from '../src/home/content.ts';
 import { compareBeta, createDownloads, releaseNews } from '../src/downloads.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-downloads-'));
@@ -155,6 +156,24 @@ describe('downloads', () => {
     const en = await (await fetch(`${base}/en`)).text();
     // without a link of its own: to the release's notes in the site's changelog (GitHub's page is a 404 for a private repository)
     assert.match(en, /<a class="pill" href="\/changelog#0.5.0"[^>]*><span class="dot"><\/span> New: autumn leaves /);
+  });
+
+  it('has no badge when the home page editor hides it, also with a release that has one', async () => {
+    const hidden = createApp({ webDir: path.resolve(import.meta.dirname, '../web'), dbFile: path.join(dir, 'pill.db'), publicUrl: 'http://localhost', allowDevLogin: true, adminHandles: ['Szef'], oauth: {}, fetchImpl: fakeGitHub, releasesRepo: 'x/y', releasesToken: 'sekret' });
+    try {
+      await new Promise<void>((r) => hidden.server.listen(0, '127.0.0.1', r));
+      const at = `http://127.0.0.1:${(hidden.server.address() as AddressInfo).port}`;
+      const post = async (url: string, body: unknown, token = '') => (await fetch(at + url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json() as Promise<any>;
+      const { token } = await post('/v1/auth/dev', { name: 'Szef' });
+      const content = structuredClone(DEFAULTS.pl);
+      content.hero.pillShow = false;
+      await post('/v1/admin/home/pl/publish', { content }, token);
+      const page = await (await fetch(`${at}/`, { headers: { 'Accept-Language': 'pl' } })).text();
+      assert.match(page, /<h1/);
+      assert.doesNotMatch(page, /class="pill"/);
+    } finally {
+      await hidden.close();
+    }
   });
 });
 

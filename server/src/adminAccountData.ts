@@ -16,11 +16,14 @@ const EXTRA: Record<string, string[]> = {
   chat_images: ['owner', 'recipient'], chat_groups: ['owner'], clans: ['owner'], communities: ['owner'], community_images: ['owner'],
   community_log: ['by_uuid'], referral_minecraft: ['invitee'], request_log: ['user'],
   stats_active_days: ['uuid'], stats_clients: ['uuid'],
+  ticket_transcripts: ['owner'],
   support_customers: ['user'], support_grants: ['user'], support_payments: ['user'], support_prefs: ['user'], support_refunds: ['user'], support_subscriptions: ['user'],
 };
 
 /** Left out of the export entirely: encrypted data and what only works as a secret. */
 const NOT_EXPORTED = new Set(['chat_wraps', 'chat_backups', 'deleted_accounts']);
+/** In the export only what the account itself did: who blocked the player, or hid them from the suggestions, is not theirs to know. */
+const OWN_ONLY: Record<string, string[]> = { blocks: ['uuid'], suggestion_dismissals: ['uuid'] };
 /** Columns left out of the export: secrets, encrypted blobs, and what messages say (their metadata stays). */
 const HIDDEN: Record<string, string[]> = {
   sessions: ['token_hash'], device_keys: ['pub'], push_subscriptions: ['endpoint', 'p256dh', 'auth', 'vapid', 'session'],
@@ -30,12 +33,12 @@ const HIDDEN: Record<string, string[]> = {
 
 /**
  * Not in the snapshot: what deleting does not take away (payments the law keeps, bug reports, the admin
- * log, the request log), what never comes back (messages and their encrypted keys, sessions, phones'
+ * log, the request log), what never comes back (messages, conversations in reports and their encrypted keys, sessions, phones'
  * subscriptions, launchers' keys, shared files that are deleted with the account) and the reports
  * (they hold a copy of someone's message).
  */
 const NOT_SNAPSHOT = new Set([
-  'deleted_accounts', 'admin_log', 'request_log', 'bugs', 'bug_comments',
+  'deleted_accounts', 'admin_log', 'request_log', 'bugs', 'bug_comments', 'ticket_transcripts',
   'support_customers', 'support_grants', 'support_payments', 'support_refunds', 'support_subscriptions',
   'messages', 'chat_group_messages', 'community_messages', 'chat_wraps', 'chat_backups', 'sessions', 'push_subscriptions', 'device_keys', 'device_revoked',
   'chat_images', 'shared_media', 'cloud_profiles', 'profile_shares', 'logs', 'community_images', 'community_reports', 'community_log',
@@ -66,13 +69,19 @@ const fromJson = (v: unknown): SQLInputValue => {
 /** The account's rows of every table (`mode`: what the export may show, or what the snapshot keeps). */
 export function collectRows(sql: DatabaseSync, uuid: string, mode: 'export' | 'snapshot'): Rows {
   const out: Rows = {};
-  for (const [table, cols] of userColumns(sql)) {
+  for (const [table, linked] of userColumns(sql)) {
+    const cols = (mode === 'export' && OWN_ONLY[table]) || linked;
     if (mode === 'export' ? NOT_EXPORTED.has(table) : NOT_SNAPSHOT.has(table)) continue;
     // a group's pictures are named by the group ('g:<id>'), a person's by their id: only theirs match
     const rows = sql.prepare(`SELECT * FROM "${table}" WHERE ${cols.map((c) => `"${c}" = ?`).join(' OR ')}`).all(...cols.map(() => uuid)) as Record<string, unknown>[];
     if (!rows.length) continue;
     const hidden = mode === 'export' ? HIDDEN[table] ?? [] : [];
     out[table] = rows.map((r) => toJson(Object.fromEntries(Object.entries(r).filter(([k]) => !hidden.includes(k)))));
+  }
+  // what the payment providers told about the player's payments has only the payment's id
+  if (mode === 'export' && out.support_payments) {
+    const info = sql.prepare('SELECT i.* FROM support_payment_info i JOIN support_payments p ON p.id = i.payment WHERE p.user = ?').all(uuid) as Record<string, unknown>[];
+    if (info.length) out.support_payment_info = info.map(toJson);
   }
   return out;
 }

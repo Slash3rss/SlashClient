@@ -183,6 +183,14 @@ describe('admin: export, delete and restore', () => {
     const lena = await login('Lena');
     await befriend(kuba, lena, 'Kuba');
     await call('POST', `/v1/messages/${lena.user.id}`, kuba.token, { text: 'tajemnica' });
+    // who blocked Kuba or hid them from the suggestions is not Kuba's to know; whom Kuba hid is
+    const ola = await login('Ola');
+    const sql = app.db.sql;
+    sql.prepare('INSERT INTO blocks (uuid, blocked, created_at) VALUES (?, ?, 1)').run(ola.user.id, kuba.user.id);
+    sql.prepare('INSERT INTO suggestion_dismissals (uuid, other, at) VALUES (?, ?, 1), (?, ?, 1)').run(ola.user.id, kuba.user.id, kuba.user.id, lena.user.id);
+    sql.prepare("INSERT INTO ticket_transcripts (id, name, owner, messages, created_at) VALUES ('rozmowa1', 'Pomoc', ?, '[]', 1)").run(kuba.user.id);
+    sql.prepare("INSERT INTO support_payments (id, provider, ref, user, tier, kind, quantity, days, amount, currency, status, mode, created_at) VALUES ('p_kuba01', 'stripe', 'cs_k', ?, 'supporter', 'one_time', 1, 30, 1500, 'PLN', 'paid', 'live', 1)").run(kuba.user.id);
+    sql.prepare("INSERT INTO support_payment_info (payment, method, updated_at) VALUES ('p_kuba01', 'blik', 1)").run();
     const out = (await call('GET', `/v1/admin/users/${kuba.user.id}/export`, boss.token)).body;
     assert.equal(out.account.handle, 'Kuba');
     assert.equal(out.tables.users[0].uuid, kuba.user.id);
@@ -191,6 +199,10 @@ describe('admin: export, delete and restore', () => {
     assert.equal(out.tables.messages[0].text, undefined);
     assert.equal(out.tables.sessions[0].token_hash, undefined);
     assert.ok(!JSON.stringify(out).includes('tajemnica'));
+    assert.ok(!JSON.stringify(out).includes(ola.user.id));
+    assert.equal(out.tables.suggestion_dismissals.length, 1);
+    assert.equal(out.tables.ticket_transcripts[0].name, 'Pomoc');
+    assert.equal(out.tables.support_payment_info[0].method, 'blik');
     assert.equal((await call('GET', `/v1/admin/users/${kuba.user.id}/export`, kuba.token)).status, 403);
   });
 

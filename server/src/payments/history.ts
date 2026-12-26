@@ -17,7 +17,10 @@ import { ProviderError, scrub, type StripeClient } from './stripe.ts';
 /** Who sees which rows: checkouts never finished, and subscription checkouts (their months are rows), are left out. */
 const PENDING_SHOWN_MS = 86_400_000;
 
-export interface PaymentInfo { method: string; receiptUrl: string; refundedAmount: number; periodEnd: number }
+/** Stripe's receipt and invoice pages stop working after 30 days: an older address is asked for again. */
+const RECEIPT_FRESH_MS = 7 * 86_400_000;
+
+export interface PaymentInfo { method: string; receiptUrl: string; /** When the address came from Stripe (0: before this was kept). */ receiptAt: number; refundedAmount: number; periodEnd: number }
 
 export class PaymentInfoStore {
   private readonly sql: DatabaseSync;
@@ -28,24 +31,28 @@ export class PaymentInfoStore {
     this.now = now;
     sql.exec(`CREATE TABLE IF NOT EXISTS support_payment_info (
   payment TEXT PRIMARY KEY, method TEXT NOT NULL DEFAULT '', receipt_url TEXT NOT NULL DEFAULT '', refunded_amount INTEGER NOT NULL DEFAULT 0,
-  period_end INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);`);
+  period_end INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, receipt_at INTEGER NOT NULL DEFAULT 0);`);
+    const columns = sql.prepare('PRAGMA table_info(support_payment_info)').all() as { name: string }[];
+    if (!columns.some((c) => c.name === 'receipt_at')) sql.exec('ALTER TABLE support_payment_info ADD COLUMN receipt_at INTEGER NOT NULL DEFAULT 0');
   }
 
   get(payment: string): PaymentInfo {
-    const r = this.sql.prepare('SELECT method, receipt_url AS receiptUrl, refunded_amount AS refundedAmount, period_end AS periodEnd FROM support_payment_info WHERE payment = ?').get(payment) as PaymentInfo | undefined;
-    return r ?? { method: '', receiptUrl: '', refundedAmount: 0, periodEnd: 0 };
+    const r = this.sql.prepare('SELECT method, receipt_url AS receiptUrl, receipt_at AS receiptAt, refunded_amount AS refundedAmount, period_end AS periodEnd FROM support_payment_info WHERE payment = ?').get(payment) as PaymentInfo | undefined;
+    return r ?? { method: '', receiptUrl: '', receiptAt: 0, refundedAmount: 0, periodEnd: 0 };
   }
 
   /** Notes what is known; empty values leave what was there. */
   note(payment: string, info: Partial<PaymentInfo>) {
     const was = this.get(payment);
     const method = /^[a-z_]{2,30}$/.test(info.method ?? '') ? info.method! : was.method;
-    const receiptUrl = /^https:\/\/[^\s"<>]{8,500}$/.test(info.receiptUrl ?? '') ? info.receiptUrl! : was.receiptUrl;
+    const fresh = /^https:\/\/[^\s"<>]{8,500}$/.test(info.receiptUrl ?? '');
+    const receiptUrl = fresh ? info.receiptUrl! : was.receiptUrl;
+    const receiptAt = fresh ? this.now() : was.receiptAt;
     const refundedAmount = Number.isInteger(info.refundedAmount) && info.refundedAmount! > 0 ? info.refundedAmount! : was.refundedAmount;
     const periodEnd = Number.isFinite(info.periodEnd) && info.periodEnd! > 0 ? info.periodEnd! : was.periodEnd;
-    this.sql.prepare(`INSERT INTO support_payment_info (payment, method, receipt_url, refunded_amount, period_end, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    this.sql.prepare(`INSERT INTO support_payment_info (payment, method, receipt_url, refunded_amount, period_end, updated_at, receipt_at) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (payment) DO UPDATE SET method = excluded.method, receipt_url = excluded.receipt_url, refunded_amount = excluded.refunded_amount,
-      period_end = excluded.period_end, updated_at = excluded.updated_at`).run(payment, method, receiptUrl, refundedAmount, periodEnd, this.now());
+      period_end = excluded.period_end, updated_at = excluded.updated_at, receipt_at = excluded.receipt_at`).run(payment, method, receiptUrl, refundedAmount, periodEnd, this.now(), receiptAt);
   }
 }
 
@@ -128,25 +135,35 @@ export function historyRoutes(d: HistoryDeps) {
       const res = page(me, d.isAdmin(me), offset, limit);
       return { payments: res.payments.map(row), total: res.total, offset, limit };
     }],
-    // the confirmation of one payment: Stripe's receipt or invoice page (asked from Stripe once, then kept)
+    // the confirmation of one payment: Stripe's receipt or invoice page (asked from Stripe, then kept for a week)
     ['GET', /^\/v1\/me\/support\/payments\/(p_[\w-]{6,20})\/receipt$/, async (req, [id]) => {
       const me = d.authed(req);
       const p = d.store.payment(id);
       if (!p || p.user !== me || (p.mode === 'test' && !d.isAdmin(me)) || !p.paidAt) fail(404, 'not_found');
       if (p!.provider === 'paypal') return { transaction: p!.intent };
       const info = d.info.get(p!.id);
-      if (info.receiptUrl) return { url: info.receiptUrl };
-      if (!p!.intent.startsWith('pi_')) fail(404, 'no_receipt');
+      if (info.receiptUrl && d.now() - info.receiptAt < RECEIPT_FRESH_MS) return { url: info.receiptUrl };
+      // a month of a subscription has its invoice's page, a one-time payment its receipt
+      const invoice = p!.kind === 'monthly' && p!.ref.startsWith('in_');
+      if (!invoice && !p!.intent.startsWith('pi_')) return info.receiptUrl ? { url: info.receiptUrl } : fail(404, 'no_receipt');
       d.limit(`receipt:${me}`);
-      const client = d.stripe(p!.mode) ?? fail(503, 'provider_disabled');
+      const client = d.stripe(p!.mode);
+      // Stripe switched off or not answering: the old address may still work
+      if (!client) return info.receiptUrl ? { url: info.receiptUrl } : fail(503, 'provider_disabled');
       try {
+        if (invoice) {
+          const inv = await client.call<{ hosted_invoice_url?: string }>('GET', `/v1/invoices/${encodeURIComponent(p!.ref)}`);
+          d.info.note(p!.id, { receiptUrl: String(inv.hosted_invoice_url ?? '') });
+          const url = d.info.get(p!.id).receiptUrl;
+          return url ? { url } : fail(404, 'no_receipt');
+        }
         const pi = await client.call<{ latest_charge?: { receipt_url?: string; payment_method_details?: { type?: string } } }>('GET', `/v1/payment_intents/${encodeURIComponent(p!.intent)}`, { expand: ['latest_charge'] });
         const charge = pi.latest_charge ?? {};
         d.info.note(p!.id, { receiptUrl: String(charge.receipt_url ?? ''), method: String(charge.payment_method_details?.type ?? '') });
       } catch (err) {
         if (!(err instanceof ProviderError)) throw err;
         console.error(`wsparcie: potwierdzenie ${p!.id}: ${scrub(err.message)}`);
-        return fail(424, 'provider_error');
+        return info.receiptUrl ? { url: info.receiptUrl } : fail(424, 'provider_error');
       }
       const url = d.info.get(p!.id).receiptUrl;
       return url ? { url } : fail(404, 'no_receipt');

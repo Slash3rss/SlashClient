@@ -215,10 +215,10 @@ export function homeRoutes(ctx: HomeContext) {
   /** Whether a page is hidden by the published home page (and the pages under it: /wsparcie hides /wsparcie/…). */
   let hiddenCache: { key: string; set: Set<string> } | undefined;
   function isHidden(pathname: string): boolean {
-    const pub = LANGS.map((l) => store.published(l));
-    const key = pub.map((v) => v?.id ?? 0).join(',');
+    // asked for every page, picture and script: the content is read only after a publish
+    const key = LANGS.map((l) => store.publishedId(l)).join(',');
     if (!hiddenCache || hiddenCache.key !== key) {
-      hiddenCache = { key, set: hiddenPaths(LANGS.map((l, i) => ({ lang: l, content: pub[i]?.content ?? DEFAULTS[l] })), UI) };
+      hiddenCache = { key, set: hiddenPaths(LANGS.map((l) => ({ lang: l, content: store.published(l)?.content ?? DEFAULTS[l] })), UI) };
     }
     if (!hiddenCache.set.size) return false;
     const p = pathname.replace(/\/+$/, '').toLowerCase();
@@ -266,7 +266,7 @@ export function homeRoutes(ctx: HomeContext) {
     const t = await template();
     if (!t) return undefined;
     const live = store.live(lang);
-    const content = news && live.hero.pillAuto !== false ? { ...live, hero: { ...live.hero, pillShow: true, pillText: news.text, pillHref: news.href } } : live;
+    const content = news && live.hero.pillAuto !== false ? { ...live, hero: { ...live.hero, pillText: news.text, pillHref: news.href } } : live;
     const html = ctx.versioned(homePage(t.text, content, lang, base));
     const made = { key, html, etag: `"${createHash('sha256').update(html).digest('base64url').slice(0, 27)}"` };
     cache.set(lang, made);

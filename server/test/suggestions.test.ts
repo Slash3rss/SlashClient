@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import WebSocket from 'ws';
 import { createApp } from '../src/app.ts';
-import { score } from '../src/suggestions.ts';
+import { createSuggestions, score } from '../src/suggestions.ts';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'slash-suggestions-'));
 let base = '';
@@ -41,8 +42,8 @@ async function setPresence(ws: WebSocket, presence: unknown) {
   await new Promise((r) => setTimeout(r, 60));
 }
 /** `minutes` minutes of the encounter tick, ending now. */
-function play(minutes: number, now = Date.now()) {
-  for (let i = minutes - 1; i >= 0; i--) app.suggestions.tick(now - i * 60_000, 60);
+async function play(minutes: number, now = Date.now()) {
+  for (let i = minutes - 1; i >= 0; i--) await app.suggestions.tick(now - i * 60_000, 60);
 }
 const list = async (token: string) => (await call('GET', '/v1/friends/suggestions?limit=30', token)).body;
 const ids = async (token: string) => (await list(token)).suggestions.map((s: any) => s.handle);
@@ -77,7 +78,7 @@ describe('friend suggestions', () => {
     const wa = await connect(ala.token, onServer('Play.Meet1.pl:25565'));
     const wb = await connect(bob.token, onServer('play.meet1.pl'));
     const wf = await connect(far.token, onServer('other1.pl'));
-    play(20);
+    await play(20);
     const res = await list(ala.token);
     assert.equal(res.enabled, true);
     assert.equal(res.visible, true);
@@ -100,7 +101,7 @@ describe('friend suggestions', () => {
     const b = await player('Short');
     const wa = await connect(a.token, onServer('short1.pl'));
     const wb = await connect(b.token, onServer('short1.pl'));
-    play(5);
+    await play(5);
     assert.deepEqual(await ids(a.token), []);
     app.settings.set({ 'suggestions.minMinutes': 5 }, 'test');
     assert.deepEqual(await ids(a.token), [b.user.handle]);
@@ -119,7 +120,7 @@ describe('friend suggestions', () => {
     assert.deepEqual((await call('POST', '/v1/me/suggestions', shy.token, { visible: false })).body, { visible: false, enabled: true });
     const ws = await connect(shy.token, onServer('privacy1.pl'));
     const wm = await connect(menu.token, { status: 'online', activity: { kind: 'menu' } });
-    play(30);
+    await play(30);
     assert.deepEqual(await ids(ala.token), []);
     // the hidden player sees nobody either
     const own = await list(shy.token);
@@ -135,14 +136,14 @@ describe('friend suggestions', () => {
     const b = await player('Forget');
     const wa = await connect(a.token, onServer('forget1.pl'));
     const wb = await connect(b.token, onServer('forget1.pl'));
-    play(20);
+    await play(20);
     assert.deepEqual(await ids(a.token), [b.user.handle]);
     await call('POST', '/v1/me/suggestions', b.token, { visible: false });
     assert.deepEqual(await ids(a.token), []);
     // on again: the old minutes are gone, not just hidden
     await call('POST', '/v1/me/suggestions', b.token, { visible: true });
     assert.deepEqual(await ids(a.token), []);
-    play(20);
+    await play(20);
     assert.deepEqual(await ids(a.token), [b.user.handle]);
     wa.close();
     wb.close();
@@ -157,7 +158,7 @@ describe('friend suggestions', () => {
     const banned = await player('Banned');
     const all = [me, friend, asked, asker, stranger, banned];
     const open = await Promise.all(all.map((p) => connect(p.token, onServer('excl1.pl'))));
-    play(20);
+    await play(20);
     await call('POST', '/v1/friends/requests', me.token, { handle: friend.user.handle });
     await call('POST', '/v1/friends/requests', friend.token, { handle: me.user.handle });
     await call('POST', '/v1/friends/requests', me.token, { handle: asked.user.handle });
@@ -174,7 +175,7 @@ describe('friend suggestions', () => {
     const b = await player('Blk');
     const c = await player('Blk');
     const open = await Promise.all([a, b, c].map((p) => connect(p.token, onServer('block1.pl'))));
-    play(20);
+    await play(20);
     app.db.block(a.user.id, b.user.id);
     assert.deepEqual(await ids(a.token), [c.user.handle]);
     assert.deepEqual(await ids(b.token), [c.user.handle]);
@@ -186,7 +187,7 @@ describe('friend suggestions', () => {
     const b = await player('Dis');
     const c = await player('Dis');
     const open = await Promise.all([a, b, c].map((p) => connect(p.token, onServer('dismiss1.pl'))));
-    play(20);
+    await play(20);
     assert.equal((await ids(a.token)).length, 2);
     const res = await call('POST', `/v1/friends/suggestions/${b.user.id}/dismiss`, a.token);
     assert.equal(res.status, 200);
@@ -210,9 +211,9 @@ describe('friend suggestions', () => {
     const mutualB = await player('Mut');
     const wm = await connect(me.token, onServer('rank1.pl'));
     const wl = await connect(long.token, onServer('rank1.pl'));
-    play(90);
+    await play(90);
     const ws = await connect(short.token, onServer('rank1.pl'));
-    play(20);
+    await play(20);
     // long met for 110 minutes, short for 20 (the first ticks of `long` overlap only `me`)
     let res = (await list(me.token)).suggestions;
     assert.deepEqual(res.map((s: any) => s.handle), [long.user.handle, short.user.handle]);
@@ -246,7 +247,7 @@ describe('friend suggestions', () => {
     const wb = await connect(buddy.token, onServer('near1.pl'));
     const we = await connect(elsewhere.token, onServer('notnear1.pl'));
     // one minute on the server: too short alone
-    play(1);
+    await play(1);
     assert.deepEqual(await ids(me.token), []);
     const before = app.suggestions.store.count();
     const dashed = (h: string) => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
@@ -277,7 +278,7 @@ describe('friend suggestions', () => {
     const b = await player('Old');
     const wa = await connect(a.token, onServer('old1.pl'));
     const wb = await connect(b.token, onServer('old1.pl'));
-    play(20, Date.now() - 15 * 86_400_000);
+    await play(20, Date.now() - 15 * 86_400_000);
     // too old to suggest even before the hourly pruning
     assert.deepEqual(await ids(a.token), []);
     const rows = () => (app.db.sql.prepare('SELECT COUNT(*) AS n FROM encounters WHERE a = ? OR b = ?').get(a.user.id, a.user.id) as { n: number }).n;
@@ -286,7 +287,7 @@ describe('friend suggestions', () => {
     assert.equal(rows(), 0);
     // a longer time kept in the admin panel keeps them
     app.settings.set({ 'suggestions.keepDays': 30 }, 'test');
-    play(20, Date.now() - 15 * 86_400_000);
+    await play(20, Date.now() - 15 * 86_400_000);
     app.suggestions.prune();
     assert.equal(rows(), 1);
     assert.deepEqual(await ids(a.token), [b.user.handle]);
@@ -299,7 +300,7 @@ describe('friend suggestions', () => {
     app.settings.set({ 'suggestions.maxPerServer': 2 }, 'test');
     const ps = await Promise.all([1, 2, 3].map(() => player('Crowd')));
     const open = await Promise.all(ps.map((p) => connect(p.token, onServer('crowd1.pl'))));
-    play(20);
+    await play(20);
     assert.deepEqual(await ids(ps[0].token), []);
     app.settings.set({ 'suggestions.maxPerServer': 150 }, 'test');
     for (const w of open) w.close();
@@ -310,12 +311,12 @@ describe('friend suggestions', () => {
     const b = await player('Off');
     const wa = await connect(a.token, onServer('off1.pl'));
     const wb = await connect(b.token, onServer('off1.pl'));
-    play(20);
+    await play(20);
     app.settings.set({ 'suggestions.enabled': false }, 'test');
     const res = await list(a.token);
     assert.equal(res.enabled, false);
     assert.deepEqual(res.suggestions, []);
-    assert.deepEqual(app.suggestions.tick(Date.now(), 60), { pairs: 0 });
+    assert.deepEqual(await app.suggestions.tick(Date.now(), 60), { pairs: 0 });
     app.settings.set({ 'suggestions.enabled': true }, 'test');
     assert.deepEqual(await ids(a.token), [b.user.handle]);
     assert.equal((await call('GET', '/v1/friends/suggestions')).status, 401);
@@ -329,5 +330,31 @@ describe('friend suggestions', () => {
     assert.ok(res.categories.some((c: any) => c.id === 'suggestions'));
     const keys = res.settings.filter((s: any) => s.category === 'suggestions').map((s: any) => s.key);
     for (const k of ['suggestions.enabled', 'suggestions.keepDays', 'suggestions.minMinutes', 'suggestions.dismissDays']) assert.ok(keys.includes(k), k);
+  });
+
+  it('writes a full server\'s pairs a part at a time, so the chat does not wait for all of them', async () => {
+    const sql = new DatabaseSync(':memory:');
+    sql.exec('CREATE TABLE users (uuid TEXT PRIMARY KEY)');
+    const people = Array.from({ length: 80 }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    for (const p of people) sql.prepare('INSERT INTO users VALUES (?)').run(p);
+    const s = createSuggestions({
+      db: { sql }, enabled: () => true, settings: () => ({ keepDays: 14, minMinutes: 1, dismissDays: 1, maxPerServer: 150 }),
+      playing: () => people.map((user) => ({ user, server: 'full.pl' })),
+    } as any);
+    let turns = 0;
+    const count = setInterval(() => turns++, 0);
+    count.unref();
+    const first = s.tick();
+    // the next minute's tick while this one is being written: left out, not counted twice
+    assert.deepEqual(await s.tick(), { pairs: 0 });
+    // switched off meanwhile: no more of their pairs
+    const off = people.at(-1)!;
+    sql.prepare('INSERT INTO suggestion_prefs (uuid, visible) VALUES (?, 0)').run(off);
+    const { pairs } = await first;
+    clearInterval(count);
+    assert.ok(pairs < 80 * 79 / 2 && pairs >= 79 * 78 / 2, String(pairs));
+    assert.equal((sql.prepare('SELECT COUNT(*) AS n FROM encounters').get() as { n: number }).n, pairs);
+    assert.ok(turns >= 1);
+    sql.close();
   });
 });

@@ -135,6 +135,9 @@ describe('request log', () => {
     assert.equal(maskIp('203.0.113.57'), '203.0.113.x');
     assert.equal(maskIp('::ffff:127.0.0.1'), '127.0.0.x');
     assert.equal(maskIp('2001:db8:85a3:1:2:3:4:5'), '2001:db8:85a3::x');
+    // its zeros left out: still only the network part
+    assert.equal(maskIp('2001:db8::5'), '2001:db8:0::x');
+    assert.equal(maskIp('2a02:a31a::1:2'), '2a02:a31a:0::x');
   });
 
   it('keeps the list over a restart, a week at most', async () => {

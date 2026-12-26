@@ -32,6 +32,8 @@ export const MAX_NEARBY = 100;
 export const NEARBY_GAP_MS = 50_000;
 /** How much one report of a pair nearby is worth. */
 export const NEARBY_SECONDS = 60;
+/** How many pairs are written at once: the rest of the server (chat, pages) gets its turn in between. */
+const PAIRS_AT_ONCE = 1000;
 /** At most this many suggestions in one answer. */
 export const MAX_LIST = 30;
 
@@ -207,12 +209,25 @@ export function createSuggestions(deps: Deps) {
     return serverKeyOf(p.activity.server);
   };
 
+  /** A minute's pairs are being written. */
+  let ticking = false;
   /**
    * The minute's count: every pair of players in a game on the same server now gets `seconds`
    * together. A server with more SlashClient players than the admin's number is skipped (nearby still counts).
+   * Full servers make a great many pairs, so they are written a part at a time; a minute that comes
+   * while the one before is still being written is left out.
    */
-  function tick(now = Date.now(), seconds = 60) {
-    if (!deps.enabled()) return { pairs: 0 };
+  async function tick(now = Date.now(), seconds = 60): Promise<{ pairs: number }> {
+    if (ticking || !deps.enabled()) return { pairs: 0 };
+    ticking = true;
+    try {
+      return await countPairs(now, seconds);
+    } finally {
+      ticking = false;
+    }
+  }
+
+  async function countPairs(now: number, seconds: number) {
     const { maxPerServer } = deps.settings();
     const byServer = new Map<string, Set<string>>();
     for (const p of deps.playing()) {
@@ -229,8 +244,15 @@ export function createSuggestions(deps: Deps) {
       if (users.length < 2 || users.length > maxPerServer) continue;
       const list: [string, string][] = [];
       for (let i = 0; i < users.length; i++) for (let j = i + 1; j < users.length; j++) list.push([users[i], users[j]]);
-      store.meet(list, server, seconds, now);
-      pairs += list.length;
+      for (let at = 0; at < list.length; at += PAIRS_AT_ONCE) {
+        if (pairs) await new Promise((r) => setImmediate(r));
+        let part = list.slice(at, at + PAIRS_AT_ONCE);
+        // someone may have switched suggestions off while the others were written
+        const gone = store.hidden(users);
+        if (gone.size) part = part.filter(([a, b]) => !gone.has(a) && !gone.has(b));
+        store.meet(part, server, seconds, now);
+        pairs += part.length;
+      }
     }
     return { pairs };
   }

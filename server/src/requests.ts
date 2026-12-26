@@ -75,8 +75,9 @@ export function routeOf(path: string): string {
 export function maskIp(ip: string): string {
   const v4 = /(\d+\.\d+\.\d+)\.\d+$/.exec(ip);
   if (v4) return `${v4[1]}.x`;
-  const parts = ip.split(':').filter(Boolean);
-  return parts.length > 3 ? `${parts.slice(0, 3).join(':')}::x` : ip;
+  // written out in full first: "2001:db8::5" has its zeros left out
+  const net = limitAddress(ip);
+  return net.endsWith('::/64') ? `${net.split(':').slice(0, 3).join(':')}::x` : ip;
 }
 
 /**

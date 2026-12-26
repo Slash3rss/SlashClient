@@ -25,6 +25,7 @@ const PP_HOOK = 'WH1234567890ABCDEF';
 const PP_SIGNING = 'fake-paypal-signing';
 
 let clock = Date.now();
+let links = 0;
 let base = '';
 let app: ReturnType<typeof createApp>;
 
@@ -59,6 +60,8 @@ const fakeStripe = http.createServer(async (req, res) => {
   if (req.method === 'DELETE' && /^\/v1\/subscriptions\/sub_\w+$/.test(url.pathname)) {
     return cancelDown ? send(500, { error: { message: 'try again later' } }) : send(200, { id: url.pathname.split('/').pop(), status: 'canceled' });
   }
+  const inv = /^\/v1\/invoices\/(in_\w+)$/.exec(url.pathname);
+  if (inv) return stripeDown ? send(500, { error: { message: 'try again later' } }) : send(200, { id: inv[1], hosted_invoice_url: `https://invoice.stripe.test/${inv[1]}?s=${++links}` });
   const pi = /^\/v1\/payment_intents\/(pi_\w+)$/.exec(url.pathname);
   if (pi) return send(200, { id: pi[1], latest_charge: { id: 'ch_x', receipt_url: `https://pay.stripe.test/receipts/${pi[1]}`, payment_method_details: { type: 'blik' } } });
   send(404, { error: { message: 'no such route' } });
@@ -371,6 +374,18 @@ describe('the admin\'s queue', () => {
     assert.equal((await mine(mo.token)).supporter.tier, 'supporter_plus');
     const r = (await ask(mo.token, first)).body.refund;
     assert.ok(r, 'refundable with the intent found');
+    // the month's confirmation is its invoice's page: a new address each time it is asked for, the old one when Stripe is down
+    const receipt = async () => (await call('GET', `/v1/me/support/payments/${first}/receipt`, mo.token)).body.url;
+    const page = await receipt();
+    assert.match(page, /^https:\/\/invoice\.stripe\.test\/in_sub_r1/);
+    assert.equal(await receipt(), page);
+    const at = clock;
+    clock += 8 * DAY;
+    stripeDown = true;
+    assert.equal(await receipt(), page);
+    stripeDown = false;
+    assert.notEqual(await receipt(), page);
+    clock = at;
     const done = await call('POST', `/v1/admin/support/refunds/${r.id}/refund`, admin.token);
     assert.equal(done.status, 200, done.text);
     assert.equal(done.body.subscriptionError, undefined);
@@ -523,6 +538,14 @@ describe('payment history', () => {
     const again = (await call('GET', '/v1/me/support/payments?limit=1', jo.token)).body.payments[0];
     assert.equal(again.method, 'blik');
     assert.equal(again.receipt, 'url');
+    // Stripe's page works for 30 days: kept for a week, then asked for again
+    const asked = () => stripeCalls.filter((c) => c.path.startsWith('/v1/payment_intents/')).length;
+    const before = asked();
+    await call('GET', `/v1/me/support/payments/${row.id}/receipt`, jo.token);
+    assert.equal(asked(), before);
+    clock += 8 * DAY;
+    assert.match((await call('GET', `/v1/me/support/payments/${row.id}/receipt`, jo.token)).body.url, /receipts/);
+    assert.equal(asked(), before + 1);
     clock = Date.now();
   });
 
