@@ -261,6 +261,30 @@ describe('profiles over HTTP', () => {
     assert.equal(moved.headers.get('location'), '/u/ProfOwner');
   });
 
+  it('lists players who chose nothing by the admin defaults, on their page and in the sitemap alike', async () => {
+    const defaults = async (values: object) => assert.equal((await call('POST', '/v1/admin/settings', admin.token, { values })).status, 200);
+    const listed = async (handle: string) => {
+      const inMap = (await call('GET', '/sitemap-profiles.xml')).text.includes(`/u/${handle}<`);
+      assert.equal((await call('GET', `/u/${handle}`)).text.includes('content="index, follow"'), inMap, `${handle}: page and sitemap differ`);
+      return inMap;
+    };
+    const hide = async (hidden: boolean) => assert.equal((await call('POST', '/v1/admin/profiles/ProfStranger', admin.token, { hidden, reason: 'test' })).status, 200);
+    assert.equal(await listed('ProfStranger'), false);
+    await defaults({ 'profiles.defaultIndexable': true });
+    assert.equal(await listed('ProfStranger'), true);
+    assert.equal(await listed('ProfOwner'), false, 'said no');
+    await hide(true);
+    assert.equal(await listed('ProfStranger'), false);
+    // hidden and shown again is still no choice of the player's
+    await hide(false);
+    assert.equal(await listed('ProfStranger'), true);
+    await defaults({ 'profiles.defaultVisibility': 'private' });
+    assert.equal(await listed('ProfStranger'), false);
+    assert.equal((await call('GET', '/v1/profiles/ProfStranger')).body.error, 'profile_private');
+    await defaults({ 'profiles.defaultVisibility': 'public', 'profiles.defaultIndexable': false });
+    assert.equal(await listed('ProfStranger'), false);
+  });
+
   it('lets admins hide a profile, in the log; hidden is "not found" for others', async () => {
     assert.equal((await call('POST', '/v1/admin/profiles/ProfOwner', stranger.token, { hidden: true })).status, 403);
     assert.equal((await call('POST', '/v1/admin/profiles/ProfOwner', admin.token, {})).status, 400);

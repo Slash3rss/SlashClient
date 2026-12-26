@@ -97,7 +97,8 @@ class ProfileStore {
   constructor(sql: DatabaseSync, defaults?: () => Privacy) {
     this.sql = sql;
     this.defaults = defaults ?? (() => DEFAULT_PRIVACY);
-    // its own table: an account without a row has the defaults
+    // its own table: an account without a row has the defaults, and so has one whose row only says that
+    // an admin hid the profile (elements is then still '{}'; a player's own choice saves every element)
     sql.exec(`
 CREATE TABLE IF NOT EXISTS profile_privacy (
   uuid TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE, visibility TEXT NOT NULL DEFAULT 'public', elements TEXT NOT NULL DEFAULT '{}',
@@ -118,7 +119,8 @@ CREATE TABLE IF NOT EXISTS profile_privacy (
     } catch {
       // broken JSON: the defaults
     }
-    const privacy = cleanPrivacy({ visibility: r?.visibility, indexable: r ? !!r.indexable : undefined, elements: saved }, this.defaults());
+    const chosen = r && r.elements !== '{}' ? r : undefined;
+    const privacy = cleanPrivacy({ visibility: chosen?.visibility, indexable: chosen && !!chosen.indexable, elements: saved }, this.defaults());
     return { privacy, moderation: { hidden: !!r?.hidden, reason: r?.hidden_reason ?? '', by: r?.hidden_by ?? '', at: r?.hidden_at ?? 0 } };
   }
 
@@ -134,10 +136,13 @@ CREATE TABLE IF NOT EXISTS profile_privacy (
       .run(uuid, hidden ? 1 : 0, hidden ? reason : '', hidden ? by : '', hidden ? Date.now() : 0, Date.now());
   }
 
-  /** Handles of the profiles search engines may list (for the sitemap). */
+  /** Handles of the profiles search engines may list (for the sitemap); players who chose nothing follow the defaults, like on their page. */
   indexableHandles(limit: number): string[] {
-    return (this.sql.prepare(`SELECT u.handle FROM profile_privacy p JOIN users u ON u.uuid = p.uuid
-      WHERE p.visibility = 'public' AND p.indexable = 1 AND p.hidden = 0 AND u.banned = 0 ORDER BY u.handle_lower LIMIT ?`).all(limit) as { handle: string }[]).map((r) => r.handle);
+    const d = this.defaults();
+    return (this.sql.prepare(`SELECT u.handle FROM users u LEFT JOIN profile_privacy p ON p.uuid = u.uuid
+      WHERE CASE WHEN COALESCE(p.elements, '{}') = '{}' THEN ? ELSE p.visibility = 'public' AND p.indexable = 1 END
+        AND COALESCE(p.hidden, 0) = 0 AND u.banned = 0 ORDER BY u.handle_lower LIMIT ?`)
+      .all(d.visibility === 'public' && d.indexable ? 1 : 0, limit) as { handle: string }[]).map((r) => r.handle);
   }
 
   createdAt(uuid: string): number {
