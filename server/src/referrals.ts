@@ -158,7 +158,8 @@ CREATE TABLE IF NOT EXISTS referral_minecraft (key TEXT PRIMARY KEY, invitee TEX
   }
 
   countedBy(inviter: string, since = 0): number {
-    return (this.sql.prepare("SELECT COUNT(*) AS n FROM referrals WHERE inviter = ? AND status = 'counted' AND counted_at >= ?").get(inviter, since) as { n: number }).n;
+    // "+": the inviter's own rows, not every counted invite there is
+    return (this.sql.prepare("SELECT COUNT(*) AS n FROM referrals WHERE inviter = ? AND +status = 'counted' AND counted_at >= ?").get(inviter, since) as { n: number }).n;
   }
 
   /** The friend's play (as the achievements count it) and whether they have a Minecraft account that may still count. */

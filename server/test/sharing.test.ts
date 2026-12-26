@@ -163,6 +163,30 @@ describe('parties', () => {
     live2.ws.close();
   });
 
+  it('counts joining one party once and tells the others only about a change', async () => {
+    const lead = await login('PartLid');
+    const mate = await login('PartGosc');
+    await befriend(lead, mate, 'PartGosc');
+    const { party } = (await call('POST', '/v1/parties', lead.token, { server: 'skyup.pl', members: [mate.user.id] })).body;
+    const live = await connect(lead.token);
+    const say = (what: string) => call('POST', `/v1/parties/${party.id}/${what}`, mate.token);
+    const joined = () => app.achievements.store.counter(mate.user.id, 'parties_joined');
+    await say('accept');
+    assert.equal(joined(), 1);
+    for (let i = 0; i < 3; i++) assert.equal((await say('accept')).status, 200);
+    await say('leave');
+    assert.equal((await say('accept')).body.party.members.find((m: any) => m.id === mate.user.id).status, 'accepted');
+    assert.equal(joined(), 1);
+    await new Promise((r) => setTimeout(r, 100));
+    // joined, left, joined again
+    assert.equal(live.events.filter((e) => e.type === 'party').length, 3);
+    app.settings.set({ 'security.partyAnswersPerMinute': 1 }, 'test');
+    assert.equal((await say('leave')).status, 200);
+    assert.equal((await say('accept')).body.error, 'rate_limited');
+    app.settings.set({ 'security.partyAnswersPerMinute': null }, 'test');
+    live.ws.close();
+  });
+
   it('keeps one party per leader and ends it when the leader leaves', async () => {
     const lead = await login('PtLead2');
     const m = await login('PtMem2');

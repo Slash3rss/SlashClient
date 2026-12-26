@@ -228,7 +228,7 @@ function rateLimiter(rate: number | (() => number)) {
 }
 
 /** What the request log learns while a request is handled. */
-type SeenRequest = http.IncomingMessage & { slashUser?: string; slashError?: string };
+type SeenRequest = http.IncomingMessage & { slashUser?: string; slashError?: string; slashUncounted?: boolean };
 
 export function createApp(cfg: Config) {
   const db = new Db(cfg.dbFile);
@@ -1139,7 +1139,8 @@ export function createApp(cfg: Config) {
 
   // waypoints and parties shared with friends (sharing.ts)
   const sharing = sharingRoutes({
-    db, authed, body, push, limitWaypoints: limiter('security.waypointsPerMinute'), limitParties: limiter('security.partiesPerMinute'),
+    db, authed, body, push, limitWaypoints: limiter('security.waypointsPerMinute'), limitParties: limiter('security.partiesPerMinute'), limitAnswers: limiter('security.partyAnswersPerMinute'),
+    dontCount: (req) => ((req as SeenRequest).slashUncounted = true),
     fail: (status, code) => {
       throw new HttpError(status, code);
     },
@@ -1489,6 +1490,7 @@ export function createApp(cfg: Config) {
       broadcastPresence(id);
       cosmeticsChanged(id);
     },
+    friendsChanged: (id) => push(id, { type: 'friends' }),
     phones: phones && { of: (uuid) => phones!.store.of(uuid), remove: (pid) => phones!.store.remove(pid) },
     recountCommunity: (id) => communities.store.recount(id),
     releaseStreams: (id) => streams.release(id),
@@ -2752,13 +2754,14 @@ export function createApp(cfg: Config) {
           res.end(text);
         }
         // what it did may unlock an achievement (a screenshot shared, a party, a group…)
+        const uncounted = (req as SeenRequest).slashUncounted;
         try {
-          achievements.after(method, url.pathname, (req as SeenRequest).slashUser);
+          if (!uncounted) achievements.after(method, url.pathname, (req as SeenRequest).slashUser);
         } catch (err) {
           console.error('osiągnięcia:', (err as Error).message);
         }
         try {
-          challenges.after(method, url.pathname, (req as SeenRequest).slashUser);
+          if (!uncounted) challenges.after(method, url.pathname, (req as SeenRequest).slashUser);
         } catch (err) {
           console.error('wyzwania:', (err as Error).message);
         }

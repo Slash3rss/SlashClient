@@ -27,7 +27,7 @@ const VERSION = /^[\w.+ -]{1,32}$/;
 const MODE_MAX = 64;
 
 export type MemberStatus = 'invited' | 'accepted' | 'declined' | 'left';
-interface Party { id: string; leader: string; server: string; version?: string; createdAt: number; expiresAt: number; members: Map<string, MemberStatus>; disbanded?: boolean }
+interface Party { id: string; leader: string; server: string; version?: string; createdAt: number; expiresAt: number; members: Map<string, MemberStatus>; joined: Set<string>; disbanded?: boolean }
 
 interface Deps {
   db: Db;
@@ -37,6 +37,10 @@ interface Deps {
   /** Throw `rate_limited` when the player went over the budget: one per waypoint recipient, one per party. */
   limitWaypoints: (key: string) => void;
   limitParties: (key: string) => void;
+  /** Accepting, declining or leaving: each is told to the whole party. */
+  limitAnswers: (key: string) => void;
+  /** This request does not count for the achievements and challenges (joining the same party again). */
+  dontCount: (req: http.IncomingMessage) => void;
   fail: (status: number, code: string) => never;
 }
 
@@ -54,7 +58,7 @@ export function cleanWaypoint(raw: Record<string, unknown>): SharedWaypoint | un
 }
 
 export function sharingRoutes(deps: Deps) {
-  const { db, authed, body, push, limitWaypoints, limitParties, fail } = deps;
+  const { db, authed, body, push, limitWaypoints, limitParties, limitAnswers, dontCount, fail } = deps;
   const parties = new Map<string, Party>();
 
   /** Friend ids from a request: a non-empty list of distinct friends of `me`, at most `max`. */
@@ -100,6 +104,9 @@ export function sharingRoutes(deps: Deps) {
   function setStatus(me: string, id: string, status: MemberStatus) {
     const p = partyOf(me, id);
     if (p.leader === me) fail(400, 'leader');
+    // said again: nobody has to hear it twice
+    if (p.members.get(me) === status) return { party: view(p) };
+    limitAnswers(me);
     p.members.set(me, status);
     announce(p);
     return { party: view(p) };
@@ -146,7 +153,7 @@ export function sharingRoutes(deps: Deps) {
       const party: Party = {
         id: randomBytes(9).toString('base64url'), leader: me, server: (server as string).toLowerCase(),
         ...(typeof version === 'string' && VERSION.test(version) ? { version } : {}),
-        createdAt: now, expiresAt: now + PARTY_TTL_MS, members: new Map([[me, 'accepted' as MemberStatus], ...members.map((m) => [m, 'invited'] as [string, MemberStatus])]),
+        createdAt: now, expiresAt: now + PARTY_TTL_MS, members: new Map([[me, 'accepted' as MemberStatus], ...members.map((m) => [m, 'invited'] as [string, MemberStatus])]), joined: new Set(),
       };
       parties.set(party.id, party);
       const invite: Invite = { server: party.server, ...(party.version ? { version: party.version } : {}), party: party.id, expiresAt: party.expiresAt };
@@ -159,7 +166,14 @@ export function sharingRoutes(deps: Deps) {
       announce(party);
       return { party: view(party), messages };
     }],
-    ['POST', /^\/v1\/parties\/([\w-]{1,32})\/accept$/, (req, [id]) => setStatus(authed(req), id, 'accepted')],
+    ['POST', /^\/v1\/parties\/([\w-]{1,32})\/accept$/, (req, [id]) => {
+      const me = authed(req);
+      const done = setStatus(me, id, 'accepted');
+      const { joined } = parties.get(id)!;
+      if (joined.has(me)) dontCount(req);
+      joined.add(me);
+      return done;
+    }],
     ['POST', /^\/v1\/parties\/([\w-]{1,32})\/decline$/, (req, [id]) => setStatus(authed(req), id, 'declined')],
     // a member leaves; the leader leaving ends the party
     ['POST', /^\/v1\/parties\/([\w-]{1,32})\/leave$/, (req, [id]) => {

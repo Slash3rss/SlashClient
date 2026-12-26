@@ -191,7 +191,7 @@ export const SETTING_DEFS: SettingDef[] = [
   ...GIF_SETTING_DEFS,
 
   ...group('sparks', [
-    { key: 'sparks.messagesPerDay', label: 'Wiadomości liczone dziennie', labelEn: 'Messages counted a day', description: 'Do osiągnięć za wiadomości liczy się najwyżej tyle wiadomości dziennie (UTC).', type: 'int', default: COUNTED_PER_DAY, min: 0, max: 10_000 },
+    { key: 'sparks.messagesPerDay', label: 'Wiadomości liczone dziennie', labelEn: 'Messages counted a day', description: 'Do osiągnięć za wiadomości liczy się najwyżej tyle wiadomości dziennie (od północy czasu polskiego).', type: 'int', default: COUNTED_PER_DAY, min: 0, max: 10_000 },
   ]),
   ...CHALLENGE_SETTING_DEFS,
   // inviting friends with one's code (referrals.ts)
@@ -244,6 +244,7 @@ export const SETTING_DEFS: SettingDef[] = [
     rate('security.reportsPerMinute', 'Zgłoszenia błędów i logi na minutę', 'Bug reports and logs per minute', 6, 'Na adres IP.'),
     rate('security.waypointsPerMinute', 'Udostępnione punkty na minutę', 'Waypoints shared per minute', 20, 'Na konto.'),
     rate('security.partiesPerMinute', 'Drużyny na minutę', 'Parties per minute', 6, 'Na konto.'),
+    rate('security.partyAnswersPerMinute', 'Odpowiedzi na zaproszenia do drużyn na minutę', 'Party answers per minute', 30, 'Na konto (przyjęcie, odrzucenie, wyjście z drużyny).'),
     rate('security.positionsPerMinute', 'Pozycje dla znajomych na minutę', 'Positions for friends per minute', 40, 'Na konto (gra wysyła co 2 s, gdy gracz udostępnia pozycję; co najmniej 1,5 s odstępu).'),
     rate('security.curseforgePerMinute', 'Zapytania CurseForge na minutę', 'CurseForge requests per minute', 240, 'Na adres IP (wyszukiwanie i instalowanie modpacków przez klucz serwera).', 100_000),
   ]),

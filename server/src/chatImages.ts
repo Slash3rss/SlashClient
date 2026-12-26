@@ -236,7 +236,8 @@ CREATE INDEX IF NOT EXISTS chat_images_message ON chat_images (message_id);`);
   function rowsOf(messages: number[], recipientCheck: (r: Row) => boolean, group?: string): Row[] {
     if (!messages.length) return [];
     const where = group ? 'recipient = ?' : "recipient NOT LIKE 'g:%'";
-    const rows = sql.prepare(`SELECT * FROM chat_images WHERE ${where} AND removed_at IS NULL AND message_id IN (${messages.map(() => '?').join(',')})`)
+    // "+": found by the message, not among all the pictures that are still there
+    const rows = sql.prepare(`SELECT * FROM chat_images WHERE ${where} AND +removed_at IS NULL AND message_id IN (${messages.map(() => '?').join(',')})`)
       .all(...(group ? [`g:${group}`] : []), ...messages) as unknown as Row[];
     return rows.filter(recipientCheck);
   }

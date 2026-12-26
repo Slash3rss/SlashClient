@@ -69,6 +69,7 @@ export class GroupStore {
     sql.exec(`
 CREATE TABLE IF NOT EXISTS chat_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, clan TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS chat_group_members (group_id TEXT NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE, uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, joined_at INTEGER NOT NULL, read_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (group_id, uuid));
+CREATE INDEX IF NOT EXISTS chat_groups_owner ON chat_groups(owner);
 CREATE INDEX IF NOT EXISTS chat_group_members_user ON chat_group_members(uuid);
 CREATE TABLE IF NOT EXISTS chat_group_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE, from_uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, text TEXT NOT NULL, event TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages(group_id, id);

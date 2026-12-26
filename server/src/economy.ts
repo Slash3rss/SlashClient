@@ -122,7 +122,8 @@ CREATE TABLE IF NOT EXISTS shop_prices (id TEXT PRIMARY KEY, price INTEGER CHECK
 
   /** Items bought and sparks spent, for the achievements about the shop. */
   purchases(uuid: string): { count: number; spent: number } {
-    const row = this.sql.prepare("SELECT COUNT(*) AS count, COALESCE(-SUM(amount), 0) AS spent FROM sparks_ledger WHERE uuid = ? AND reason = 'purchase'").get(uuid) as { count: number; spent: number };
+    // the "+" keeps SQLite on the player's own rows: with the dashboard's index by reason it read everyone's purchases
+    const row = this.sql.prepare("SELECT COUNT(*) AS count, COALESCE(-SUM(amount), 0) AS spent FROM sparks_ledger WHERE uuid = ? AND +reason = 'purchase'").get(uuid) as { count: number; spent: number };
     return row;
   }
 

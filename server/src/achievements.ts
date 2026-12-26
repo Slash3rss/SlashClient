@@ -713,7 +713,7 @@ CREATE TABLE IF NOT EXISTS play_server_days (uuid TEXT NOT NULL REFERENCES users
       bought: shop.count,
       spent: shop.spent,
       // invites that counted (referrals.ts): a second account of one's own does not get that far
-      invites: count("SELECT COUNT(*) AS n FROM referrals WHERE inviter = ? AND status = 'counted'", uuid),
+      invites: count("SELECT COUNT(*) AS n FROM referrals WHERE inviter = ? AND +status = 'counted'", uuid),
       invited: count("SELECT COUNT(*) AS n FROM referrals WHERE invitee = ? AND status = 'counted'", uuid),
       // the ledger keeps every paid challenge for good, the challenges' own rows go after a year: the larger of the two
       challenges: Math.max(

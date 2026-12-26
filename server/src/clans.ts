@@ -111,6 +111,7 @@ export class ClanStore {
     sql.exec(`
 CREATE TABLE IF NOT EXISTS clans (id TEXT PRIMARY KEY, tag TEXT NOT NULL, tag_lower TEXT NOT NULL UNIQUE, name TEXT NOT NULL, owner TEXT NOT NULL, chat TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS clan_members (uuid TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE, clan_id TEXT NOT NULL REFERENCES clans(id) ON DELETE CASCADE, role TEXT NOT NULL, joined_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS clans_owner ON clans(owner);
 CREATE INDEX IF NOT EXISTS clan_members_clan ON clan_members(clan_id);
 CREATE TABLE IF NOT EXISTS clan_invites (clan_id TEXT NOT NULL REFERENCES clans(id) ON DELETE CASCADE, uuid TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE, by_uuid TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (clan_id, uuid));
 `);

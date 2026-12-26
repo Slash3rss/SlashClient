@@ -351,6 +351,18 @@ describe('challenges: counting and paying', () => {
     reset();
   });
 
+  it('starts the messages\' daily cap at the same midnight as the challenges', async () => {
+    const a = await login('ChalNocny');
+    const count = (at: number) => app.achievements.store.messages.count(a.user.id, at);
+    const evening = Date.UTC(2027, 6, 10, 12);
+    for (let i = 0; i < 30; i++) assert.ok(count(evening));
+    assert.equal(count(evening), false);
+    // 00:30 in Warsaw, still the day before in UTC: a new day's challenge gets its messages
+    const night = Date.UTC(2027, 6, 10, 22, 30);
+    assert.ok(count(night));
+    assert.equal(app.challenges.store.get(a.user.id, `d:${localDay(night)}`, 'messages'), 1);
+  });
+
   it('does nothing while switched off', async () => {
     reset();
     app.settings.set({ 'challenges.enabled': false }, 'test');

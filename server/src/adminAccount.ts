@@ -30,6 +30,8 @@ export interface AccountContext {
   cosmeticsChanged: (userId: string) => void;
   /** The name, nick, avatar or shown server changed: friends' lists and the player's own launcher are told. */
   profileChanged: (userId: string) => void;
+  /** Tells an account's launchers and phones to read the friends list again. */
+  friendsChanged: (userId: string) => void;
   /** The ranks a player holds (for rank items) and their supporter level, as POST /v1/me checks them. */
   badge: (u: User) => string | readonly string[];
   supporterLevel: (userId: string) => number;
@@ -131,6 +133,7 @@ export function createAccountAdmin(ctx: AccountContext) {
     ctx.releaseStreams?.(id);
     const rows = collectRows(sql, id, 'snapshot');
     const communities = new Set((rows.community_members ?? []).map((r) => String(r.community_id)));
+    const friends = db.friends(id);
     ctx.kick(id);
     sql.exec('BEGIN IMMEDIATE');
     try {
@@ -142,6 +145,8 @@ export function createAccountAdmin(ctx: AccountContext) {
       throw err;
     }
     recountCommunities(communities);
+    // without this the account stays on their lists as it last was, online too
+    for (const f of friends) ctx.friendsChanged(f.id);
     db.log(by, 'delete', u.handle, u.name, id);
     await ctx.removeFiles?.(id).catch((err) => console.error('usuwanie konta, pliki:', (err as Error).message));
   }

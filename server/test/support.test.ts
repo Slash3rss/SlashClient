@@ -482,6 +482,9 @@ describe('Stripe webhooks', () => {
     const next = Math.floor((clock + 30 * DAY) / 1000);
     await sendStripe(invoice('in_2', next));
     assert.equal((await me(dave.token)).supporter.tier, 'supporter_plus');
+    // cancelled in the portal: Stripe's newer billing says so with a date alone, the account then shows "until" and not "renews on"
+    await sendStripe(stripeEvent('customer.subscription.updated', { id: 'sub_1', object: 'subscription', status: 'active', current_period_end: next, cancel_at_period_end: false, cancel_at: next }));
+    assert.equal((await mySupport(dave.token)).subscriptions[0].cancelAtPeriodEnd, true);
     // cancelled: what was paid for stays to the end of the period, without the grace days
     await sendStripe(stripeEvent('customer.subscription.deleted', { id: 'sub_1', object: 'subscription', status: 'canceled', current_period_end: next, cancel_at_period_end: false }));
     s = await me(dave.token);

@@ -272,6 +272,27 @@ describe('admin: export, delete and restore', () => {
     ws.close();
   });
 
+  it('tells the friends of a deleted account, so it does not stay on their lists as online', async () => {
+    const boss = await login('Szef');
+    const [ola, igor] = [await login('OlaZnika'), await login('IgorZnika')];
+    await befriend(ola, igor, 'OlaZnika');
+    const events: any[] = [];
+    const ws = new WebSocket(base.replace('http', 'ws') + '/v1/ws');
+    ws.on('message', (d) => events.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ type: 'auth', token: ola.token }));
+    const seen = async (type: string) => {
+      for (let i = 0; i < 100 && !events.some((e) => e.type === type); i++) await new Promise((r) => setTimeout(r, 20));
+      return events.some((e) => e.type === type);
+    };
+    assert.ok(await seen('ready'));
+    events.length = 0;
+    assert.equal((await call('DELETE', `/v1/admin/users/${igor.user.id}`, boss.token)).status, 200);
+    assert.ok(await seen('friends'));
+    assert.deepEqual((await call('GET', '/v1/friends', ola.token)).body.friends, []);
+    ws.close();
+  });
+
   it('forgets deleted accounts after their time, or at once when asked', async () => {
     const boss = await login('Szef');
     const a = await login('Stary');

@@ -89,10 +89,12 @@ export class BurstLimiter {
   }
 }
 
-/** Messages counted for achievements on one UTC day, at most; the rest of the day's messages count for nothing. */
+/** Messages counted for achievements on one day, at most; the rest of the day's messages count for nothing. */
 export const COUNTED_PER_DAY = 30;
 
-const utcDay = (at: number) => new Date(at).toISOString().slice(0, 10);
+/** The day in Warsaw (YYYY-MM-DD), the challenges' day too: with another one, a cap filled in the evening took the first messages of a new day's challenge. */
+const warsawDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' });
+const dayOf = (at: number) => warsawDay.format(at);
 
 /**
  * The messages that count for achievements ('messages' and the admin creator's metric of that
@@ -139,7 +141,7 @@ export class MessageCounter {
   /** One message sent; false when the day was full already. */
   count(uuid: string, at = Date.now()): boolean {
     const r = this.sql.prepare(`INSERT INTO message_counts (uuid, day, n) SELECT ?, ?, 1 WHERE ? > 0
-      ON CONFLICT (uuid, day) DO UPDATE SET n = n + 1 WHERE n < ?`).run(uuid, utcDay(at), this.capOf(), this.capOf());
+      ON CONFLICT (uuid, day) DO UPDATE SET n = n + 1 WHERE n < ?`).run(uuid, dayOf(at), this.capOf(), this.capOf());
     const counted = Number(r.changes) > 0;
     if (counted) this.onCounted?.(uuid, at);
     return counted;
@@ -154,6 +156,6 @@ export class MessageCounter {
 
   /** Counted on one day (tests, the admin's look). */
   day(uuid: string, at = Date.now()): number {
-    return Number((this.sql.prepare('SELECT n FROM message_counts WHERE uuid = ? AND day = ?').get(uuid, utcDay(at)) as { n: number } | undefined)?.n ?? 0);
+    return Number((this.sql.prepare('SELECT n FROM message_counts WHERE uuid = ? AND day = ?').get(uuid, dayOf(at)) as { n: number } | undefined)?.n ?? 0);
   }
 }

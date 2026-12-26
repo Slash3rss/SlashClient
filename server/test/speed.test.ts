@@ -498,6 +498,15 @@ describe('long chats', () => {
     const plan = app.db.sql.prepare('EXPLAIN QUERY PLAN SELECT COUNT(*) AS n FROM chat_images WHERE owner = ? AND created_at > ?').all('u', 1) as { detail: string }[];
     assert.match(plan[0].detail, /owner=\?/);
   });
+
+  it('what the achievements count every minute is read from the player\'s own rows', () => {
+    const me = 'stat1';
+    const wallet = new Wallet(app.db.sql);
+    const plan = planOf(app.db.sql, () => { app.achievements.store.stats(me, Date.now(), wallet); });
+    // the dashboard's index lists everyone's purchases, the invites' one everyone's counted invites
+    assert.doesNotMatch(plan, /sparks_ledger_reason|referrals_status/, plan);
+    assert.doesNotMatch(plan, /SCAN (chat_groups|clans|sparks_ledger|referrals)\b/, plan);
+  });
 });
 
 describe('live events', () => {

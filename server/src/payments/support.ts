@@ -372,7 +372,8 @@ export function supportRoutes(ctx: SupportContext) {
         if (!sub) return { outcome: 'ignored' };
         const periodEnd = Number(o.current_period_end ?? o.items?.data?.[0]?.current_period_end ?? 0) * 1000 || sub.periodEnd;
         const deleted = event.type === 'customer.subscription.deleted';
-        store.saveSubscription({ ...sub, status: deleted || sub.status === 'canceled' ? 'canceled' : String(o.status ?? sub.status), periodEnd, cancelAtPeriodEnd: !!o.cancel_at_period_end, updatedAt: now() });
+        // Stripe's newer (flexible) billing tells a cancellation by its date alone
+        store.saveSubscription({ ...sub, status: deleted || sub.status === 'canceled' ? 'canceled' : String(o.status ?? sub.status), periodEnd, cancelAtPeriodEnd: !!(o.cancel_at_period_end || o.cancel_at), updatedAt: now() });
         if (deleted) {
           // what was paid for stays until the period's end; the grace days are only for a renewal on its way
           for (const g of store.grantsByRef('subscription', sub.id)) {
