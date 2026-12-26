@@ -48,4 +48,17 @@ describe('two profiles in one game folder', () => {
     l.worldsAtRest(a, ['mods']);
     l.worldsAtRest(d, ['worlds']);
   });
+
+  it('a snapshot of one waits for the other\'s to end', async () => {
+    const { withSnapshotLock, snapshotRuns } = runSource('src/main/main.ts', ['const snapshotBusy ='], {
+      store: { profiles: [a, b, d] }, sharingFolder, t: (s: string) => s,
+    }, ['withSnapshotLock', 'snapshotRuns']);
+    let end = () => {};
+    const first = withSnapshotLock(a, () => new Promise<void>((r) => (end = r)));
+    assert.deepEqual([a, b, d].map(snapshotRuns), [true, true, false]);
+    await assert.rejects(withSnapshotLock(b, async () => {}), /migawki/);
+    end();
+    await first;
+    assert.equal(snapshotRuns(b), false);
+  });
 });

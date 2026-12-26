@@ -215,6 +215,36 @@ describe('files to download by hand from CurseForge', () => {
   });
 });
 
+describe('the export window', () => {
+  it('saves only once it knows what the profile holds, and only that profile\'s', async () => {
+    const { $ } = page();
+    const clicks: Record<string, () => unknown> = {};
+    const on = (selector: string) => Object.assign($(selector), { addEventListener: (_: string, fn: () => unknown) => (clicks[selector] = fn) });
+    const answers: Record<string, (counts: object) => void> = {};
+    const chosen = new Set(['worlds']);
+    const drawn: object[] = [];
+    const scope: Record<string, any> = {
+      $: on, skeletons: () => [], guard: (run: () => unknown) => run(), editingId: 'A', exportingId: undefined, exportChosen: chosen,
+      PACK_PARTS: [{ part: 'mods' }, { part: 'worlds' }], packPartRows: (_: unknown, counts: object) => drawn.push(counts),
+      api: { exportPreview: (id: string) => new Promise((r) => (answers[id] = r)) },
+    };
+    runSource(APP, ["$('#profile-export').addEventListener(", 'function closeExport('], scope, ['closeExport']);
+    const first = clicks['#profile-export']();
+    assert.equal($('#export-go').disabled, true);
+    // closed, and opened for another profile before the first answer
+    scope.editingId = 'B';
+    const second = clicks['#profile-export']();
+    answers.A({ mods: 5, worlds: 1 });
+    await first;
+    assert.deepEqual([drawn.length, $('#export-go').disabled], [0, true]);
+    answers.B({ mods: 1 });
+    await second;
+    assert.deepEqual(drawn, [{ mods: 1 }]);
+    assert.deepEqual([...chosen], ['mods']);
+    assert.equal($('#export-go').disabled, false);
+  });
+});
+
 describe('updates applied while the player goes to another profile', () => {
   it('leave the other profile\'s list of updates alone', async () => {
     let shown = 'A';

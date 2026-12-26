@@ -112,6 +112,7 @@ describe('a long hand-over, or one that broke off', () => {
   function launcher(share: object, refusals = 0) {
     let shares: any[] = [{ account: 'ala', cursor: 'm0', done: 0, ...share }];
     const seen = { wrapped: [] as number[], pages: [] as string[], done: 0, pauses: 0 };
+    const now = { me: 'ala', onWrap: () => {} };
     const keys = new ChatKeys({
       call: async (method, url, body) => {
         if (url === '/v1/chat-keys') return { devices: [], backup: null, limits: { wrapsPerRequest: 60, historyPerRequest: 200, handoverDays: 30 } } as any;
@@ -124,14 +125,15 @@ describe('a long hand-over, or one that broke off', () => {
           const id = (body as any).wraps[0].id;
           if (id === 2 && refusals-- > 0) throw Object.assign(new Error('rate_limited'), { httpStatus: 429 });
           seen.wrapped.push(id);
+          now.onWrap();
         }
         if (method === 'POST' && (body as any).handover === 'done') seen.done++;
         return { wraps: [], next: null } as any;
       },
-      own: () => ala, me: () => 'ala', shares: () => shares, saveShares: (list) => { shares = list; }, emit: () => {},
+      own: () => ala, me: () => now.me, shares: () => shares, saveShares: (list) => { shares = list; }, emit: () => {},
       senders: async () => new Set([ala.publicKey]), pause: async () => void seen.pauses++,
     });
-    return { keys, seen, shares: () => shares };
+    return Object.assign(now, { keys, seen, shares: () => shares });
   }
 
   it('waits when the server has had enough for this minute, and goes on from the same page', async () => {
@@ -140,6 +142,22 @@ describe('a long hand-over, or one that broke off', () => {
     await keys.idle();
     assert.deepEqual(seen, { wrapped: [1, 2], pages: ['m0', 'm1', 'm1', 'm1'], done: 1, pauses: 2 });
     assert.deepEqual(shares(), []);
+  });
+
+  it('stops when another account is chosen, and goes on from there when this one is back', async () => {
+    const server = launcher({ device: phone.device, pub: phone.publicKey });
+    server.onWrap = () => { server.me = 'ola'; };
+    await server.keys.refresh();
+    await server.keys.idle();
+    assert.deepEqual(server.seen, { wrapped: [1], pages: ['m0'], done: 0, pauses: 0 });
+    assert.equal(server.shares().length, 1);
+    server.onWrap = () => {};
+    server.me = 'ala';
+    await server.keys.refresh();
+    await server.keys.idle();
+    assert.equal(server.seen.wrapped.at(-1), 2);
+    assert.equal(server.seen.done, 1);
+    assert.deepEqual(server.shares(), []);
   });
 
   it('does not call the history read when the launcher was started again before the chat password opened it all', async () => {

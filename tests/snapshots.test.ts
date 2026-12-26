@@ -139,7 +139,7 @@ describe('a launcher closed while a profile\'s files are replaced', () => {
     const said: string[] = [];
     runSource('src/main/main.ts', ["handle('modpack:update'", 'async function stopReplacing('], {
       handle: (name: string, fn: (id: string) => Promise<void>) => (handlers[name] = fn),
-      store: { profiles: [profile] }, profileById: () => profile, profileBusy: () => false, snapshotBusy: new Set(), updating: new Set(), doneUpdating: () => {},
+      store: { profiles: [profile] }, profileById: () => profile, profileBusy: () => false, snapshotRuns: () => false, updating: new Set(), doneUpdating: () => {},
       startTask: () => ({ progress: () => {}, finish: (_ok: boolean, message: string) => said.push(message) }),
       downloadPack: async () => ({ file: 'x', version: { versionNumber: '2.0' } }), withSnapshotLock: (_p: unknown, work: () => unknown) => work(),
       createSnapshot, markReplacing, clearReplacing, snapshotsDirOf: () => dir, profileGameDir: () => game, installPackFile: install,

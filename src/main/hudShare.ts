@@ -10,6 +10,8 @@ import { writeAtomic } from './sync';
  */
 
 const PREFIX = 'SCHUD1:';
+/** The biggest number the game's settings hold (a Java float): a bigger one is read there as infinity, and the game could not save again. */
+const MAX_NUMBER = 3.4028234e38;
 
 export function encodeHud(json: string): string {
   return PREFIX + zlib.deflateRawSync(Buffer.from(json, 'utf8'), { level: 9 }).toString('base64url');
@@ -22,7 +24,10 @@ export function decodeHud(code: string): Record<string, unknown> {
   let json: unknown;
   try {
     // a real code is a few kB; the limit keeps a crafted one from filling memory
-    json = JSON.parse(zlib.inflateRawSync(Buffer.from(s.slice(PREFIX.length), 'base64url'), { maxOutputLength: 256 * 1024 }).toString('utf8'));
+    json = JSON.parse(zlib.inflateRawSync(Buffer.from(s.slice(PREFIX.length), 'base64url'), { maxOutputLength: 256 * 1024 }).toString('utf8'), (_key, value: unknown) => {
+      if (typeof value === 'number' && Math.abs(value) > MAX_NUMBER) throw new Error('number');
+      return value;
+    });
   } catch {
     throw new Error(t('Kod ustawień SlashClient jest uszkodzony.'));
   }

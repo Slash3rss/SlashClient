@@ -587,6 +587,8 @@ $('#modpack-check').addEventListener('click', () => {
   busy($<HTMLButtonElement>('#modpack-check'), async () => {
     const res = await guard(() => api.checkModpack(profile.id));
     if (!res) return;
+    // another profile's form is open by now
+    if (editingId !== profile.id) return;
     modpackLatest = res.latest;
     $('#modpack-status').textContent = res.latest && res.latest.id !== profile.modpack!.versionId
       ? t('Dostępna nowa wersja: {0}', res.latest.versionNumber)
@@ -2075,10 +2077,15 @@ const exportChosen = new Set<PackPart>();
 
 $('#profile-export').addEventListener('click', async () => {
   if (!editingId) return;
-  exportingId = editingId;
+  const id = editingId;
+  exportingId = id;
   $('#export-parts').replaceChildren(...skeletons('project', 3));
+  // nothing to save until it is known what there is: the choice is still the last exported profile's
+  $<HTMLButtonElement>('#export-go').disabled = true;
   $('#export-modal').classList.remove('hidden');
-  const counts: Record<PackPart, number> | undefined = await guard(() => api.exportPreview(exportingId!));
+  const counts: Record<PackPart, number> | undefined = await guard(() => api.exportPreview(id));
+  // closed meanwhile, or opened for another profile
+  if (exportingId !== id) return;
   if (!counts) return closeExport();
   // everything there is, but never the worlds unless the player asks
   exportChosen.clear();
@@ -2088,6 +2095,7 @@ $('#profile-export').addEventListener('click', async () => {
   sync();
 });
 function closeExport() {
+  exportingId = undefined;
   $('#export-modal').classList.add('hidden');
 }
 $('#export-go').addEventListener('click', () => {

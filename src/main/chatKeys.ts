@@ -284,6 +284,8 @@ export class ChatKeys {
         try {
           await this.shareTo(next);
         } catch (err) {
+          // refused as another account, chosen meanwhile: says nothing of this one's devices
+          if (this.deps.me() !== next.account) continue;
           // a long history asks more than the server takes in a minute: it goes on from the same page after a while
           if (status(err) === 429) {
             await (this.deps.pause ?? sleep)(20_000);
@@ -305,16 +307,21 @@ export class ChatKeys {
     return this.running;
   }
 
-  /** Re-wraps the history page by page for one device; the cursor is kept after every page. */
+  /**
+   * Re-wraps the history page by page for one device; the cursor is kept after every page. Another account chosen
+   * meanwhile stops it where it is (the calls would go out as that one): it goes on when this one is back.
+   */
   private async shareTo(target: ShareTarget) {
     const limits = this.server?.limits ?? { wrapsPerRequest: 200, historyPerRequest: 200, handoverDays: 30 };
     const own = this.deps.own();
+    const switched = () => this.deps.me() !== target.account;
     let t = { ...target };
     for (let cursor: string | null = t.cursor; cursor;) {
       // opened with the chat password, and the launcher was started again since: nothing opens the rest until it is typed
       // again, so it is not "done" either (the other launchers would stop offering the history)
       if (t.own && !this.backupKey) return this.saveShare(t, true);
       const page: { items: HistoryItem[]; next: string | null } = await this.deps.call('GET', `/v1/chat-keys/history?after=${cursor}&limit=${limits.historyPerRequest}&for=${t.device}`);
+      if (switched()) return;
       const wraps: (WrapRef & ExtraWrap)[] = [];
       for (const item of page.items) {
         const aad = aadOf(item);
@@ -329,9 +336,11 @@ export class ChatKeys {
           if (key) wraps.push({ ...ref, ...rewrap(key, own, { device: t.device, pub: t.pub }, aad) });
         }
       }
+      if (switched()) return;
       for (let i = 0; i < wraps.length; i += limits.wrapsPerRequest) {
         const batch = wraps.slice(i, i + limits.wrapsPerRequest);
         await this.deps.call('POST', '/v1/chat-keys/wraps', { device: t.device, wraps: batch });
+        if (switched()) return;
         // this launcher's own: readable right away, without waiting for the server's push
         if (t.device === own.device) for (const w of batch) this.wraps.set(refKey(own.device, w), { by: w.by, pub: w.pub, iv: w.iv, ct: w.ct });
       }

@@ -280,6 +280,8 @@ describe('HUD share codes', () => {
     assert.throws(() => decodeHud('hello'), /nie jest kod/);
     assert.throws(() => decodeHud('SCHUD1:@@@'), /uszkodzony/);
     assert.throws(() => decodeHud(encodeHud('[1,2]')), /uszkodzony/);
+    // the game would read it as infinity and could not save its settings any more
+    assert.throws(() => decodeHud(encodeHud('{"modules":{"fps":{"ax":1e40}}}')), /uszkodzony/);
   });
 
   it('a code does not switch on the helpers servers may ban for', async () => {

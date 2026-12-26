@@ -1490,7 +1490,7 @@ handle('modpack:update', async (profileId: string, versionId?: string) => {
   const pack = profile.modpack;
   if (!pack) throw new Error(t('Ten profil nie pochodzi z modpacka Modrinth ani CurseForge.'));
   if (profileBusy(profile.id)) throw new Error(t('Zamknij grę przed aktualizacją modpacka.'));
-  if (snapshotBusy.has(profile.id)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
+  if (snapshotRuns(profile)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   const task = startTask(t('Aktualizowanie modpacka: {0}', pack.title), undefined);
   updating.add(profile.id);
   /** The snapshot taken just before the files were replaced, while they are being replaced. */
@@ -1965,8 +1965,10 @@ function snapshotsDirOf(profile: Profile): string {
 }
 /** Profiles with a snapshot being taken or restored: the game, an update or another snapshot waits for it. */
 const snapshotBusy = new Set<string>();
+/** Also while it is another profile's that plays in the same folder: the files are the same ones. */
+const snapshotRuns = (profile: Profile) => [profile, ...sharingFolder(profile, store.profiles)].some((p) => snapshotBusy.has(p.id));
 async function withSnapshotLock<T>(profile: Profile, work: () => Promise<T>): Promise<T> {
-  if (snapshotBusy.has(profile.id)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
+  if (snapshotRuns(profile)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   snapshotBusy.add(profile.id);
   try {
     return await work();
@@ -2453,8 +2455,8 @@ async function launchGame(profileId: string, accountId: string, server?: string,
   }
 }
 async function startGame(profileId: string, accountId: string, server: string | undefined, world: string | undefined, benchmark: boolean | 'scene', extras: LaunchExtras) {
-  if (snapshotBusy.has(profileId)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   const profile = store.profiles.find((p) => p.id === profileId);
+  if (profile && snapshotRuns(profile)) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   // a profile with its own account always plays as it
   let account = store.accounts.find((a) => a.id === (profile?.accountId && store.accounts.some((x) => x.id === profile.accountId) ? profile.accountId : accountId));
   if (!profile) throw new Error('Wybierz profil.');
