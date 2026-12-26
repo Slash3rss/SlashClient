@@ -20,7 +20,8 @@ import java.util.List;
  * with no two modules on each other, its HUD and the editor in screenshots), the player's own layout saved under
  * a name comes back from its card, "Back to my layout" brings back exactly the modules from before
  * the first preset, and a saved one is forgotten with two clicks on its ×. A friend's pasted code
- * leaves the player's own automatic helpers as they were.
+ * leaves the player's own automatic helpers as they were, and the dark windows it switches (as undo and
+ * the reset do) have their textures loaded again.
  */
 public class GamePresets implements FabricClientGameTest {
 	/** A click on a place of the Share page, scrolled to first in the low test window (the point is asked again after each step). */
@@ -74,6 +75,52 @@ public class GamePresets implements FabricClientGameTest {
 		cfg.copyFrom(before);
 		if (!off.equals("false false false false true") || !on.equals("true true false false"))
 			throw new AssertionError("The helpers after pasting a code (none on, the autoclicker on): " + off + " | " + on);
+	}
+
+	/** The textures loaded again after `what` or not, as expected; waited for until they are. */
+	private static void reloaded(ClientGameTestContext context, boolean want, String what) {
+		context.waitTicks(2);
+		boolean got = context.computeOnClient(mc -> TestHooks.reloading());
+		if (got != want) throw new AssertionError("The windows' textures loaded again after " + what + ": " + got);
+		context.waitFor(mc -> !TestHooks.reloading(), 1200);
+		context.waitTicks(5);
+	}
+
+	/** This code pasted with the Share page's button. */
+	private static void paste(ClientGameTestContext context, String code) {
+		context.runOnClient(mc -> mc.keyboardHandler.setClipboard(code));
+		click(context, () -> HudEditScreen.pasteAt, "Paste");
+	}
+
+	/** A code with the dark windows, one with their other shade, undo and the reset: each time the textures follow; the same code again loads nothing. */
+	private static void windowLooks(ClientGameTestContext context) {
+		String before = context.computeOnClient(mc -> ShareCode.encode(SlashHud.config));
+		String[] codes = context.computeOnClient(mc -> {
+			HudConfig cfg = ShareCode.decode(before);
+			cfg.darkGui = true;
+			cfg.darkGuiShade = "dark";
+			String dark = ShareCode.encode(cfg);
+			cfg.darkGuiShade = "darker";
+			return new String[] { dark, ShareCode.encode(cfg) };
+		});
+		sharePage(context);
+		paste(context, codes[0]);
+		reloaded(context, true, "a pasted code with the dark windows");
+		paste(context, codes[0]);
+		reloaded(context, false, "the same code again");
+		paste(context, codes[1]);
+		reloaded(context, true, "a pasted code with the other shade");
+		context.runOnClient(mc -> TestHooks.commandKey('z', false));
+		reloaded(context, true, "undoing the other shade");
+		String shade = context.computeOnClient(mc -> SlashHud.config.darkGui + " " + SlashHud.config.darkGuiShade);
+		if (!shade.equals("true dark")) throw new AssertionError("Undoing the other shade: " + shade);
+		click(context, () -> HudEditScreen.resetAt, "Reset");
+		reloaded(context, true, "the reset");
+		if (context.computeOnClient(mc -> SlashHud.config.darkGui)) throw new AssertionError("The reset left the dark windows on");
+		context.runOnClient(mc -> {
+			SlashHud.config.copyFrom(ShareCode.decode(before));
+			TestHooks.closeScreen();
+		});
 	}
 
 	@Override
@@ -148,6 +195,7 @@ public class GamePresets implements FabricClientGameTest {
 			same(context.computeOnClient(mc -> PresetTestHooks.modules()), original, "Deleting a saved preset");
 			context.runOnClient(mc -> TestHooks.closeScreen());
 			context.runOnClient(mc -> pasteKeepsHelpers());
+			windowLooks(context);
 			context.runOnClient(mc -> PresetTestHooks.reset());
 		}
 		context.runOnClient(mc -> TestHooks.vanillaMenu());

@@ -215,8 +215,9 @@ public final class KeptPacks {
 		return matches(dir().resolve(name), name, url, hash);
 	}
 
+	/** No SHA-1 given: also a text that is not one (40 hex digits), which no pack could ever match, as the game takes it. */
 	private static boolean blank(String hash) {
-		return hash == null || hash.isBlank();
+		return hash == null || !hash.strip().matches("[0-9a-fA-F]{40}");
 	}
 
 	/** Where a new copy waits while the old one is held. */

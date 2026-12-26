@@ -66,7 +66,12 @@ public final class SkyPackTestHooks {
 
 	/** SkyUp offering its pack (by address and SHA-1): whether the copy stands in for it. */
 	public static boolean offer(String url) {
-		return KeptPacks.covers(new ServerData("SkyUp", "skyup.pl", ServerData.Type.OTHER), ServerPacks.Mode.PROMPT, url, sha);
+		return offer(url, sha);
+	}
+
+	/** The same with this in place of the pack's SHA-1. */
+	public static boolean offer(String url, String hash) {
+		return KeptPacks.covers(new ServerData("SkyUp", "skyup.pl", ServerData.Type.OTHER), ServerPacks.Mode.PROMPT, url, hash);
 	}
 
 	public static boolean fetching() {

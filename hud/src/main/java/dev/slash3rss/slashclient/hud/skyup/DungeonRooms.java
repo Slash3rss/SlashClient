@@ -345,6 +345,11 @@ public final class DungeonRooms {
 		if (!mobs.isEmpty() && DungeonMap.mobKind(mobs.get(0)) == 3) mobs.removeIf(e -> DungeonMap.mobKind(e) != 3);
 	}
 
+	/** For the test: how many mobs (and so their world) are held: seen, out of sight, on the rooms and on the tiles. */
+	public static int heldMobs() {
+		return seenMobEntities.size() + outOfSight.size() + rooms.stream().mapToInt(r -> r.mobList.size()).sum() + gridTiles.stream().mapToInt(t -> t.mobList.size()).sum();
+	}
+
 	public static String shownMobs() {
 		List<String> out = new ArrayList<>();
 		for (Tile t : gridTiles) {

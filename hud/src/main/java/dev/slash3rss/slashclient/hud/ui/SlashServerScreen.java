@@ -147,6 +147,9 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		search.setResponder(v -> {
 			query = v;
 			scroll = 0;
+			// Enter before the next frame must not join a server of the old search
+			shown.clear();
+			shownY.clear();
 		});
 		addWidget(search);
 	}
@@ -343,8 +346,8 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 		if (worldsOn) for (LanWorlds.World w0 : LanWorlds.list()) if (matches(w0.name(), LanWorlds.owner(w0).getString())) worlds.add(w0);
 		// the chosen world as it is now (its players change), or gone
 		if (selected instanceof LanWorlds.World s) selected = worlds.stream().filter(n -> n.id().equals(s.id())).findFirst().orElse(null);
-		if (selected instanceof ServerData d && !all.contains(d)) selected = null;
-		if (selected instanceof LanServer l && !lanServers().contains(l)) selected = null;
+		// gone, or hidden by the search: Enter and the buttons act only on what the player sees
+		if (selected instanceof ServerData d && !online.contains(d) || selected instanceof LanServer l && !lan.contains(l)) select(null);
 
 		// where everything goes in the scrolled content
 		shown.clear();
@@ -908,7 +911,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 			return true;
 		}
 		if (enter) {
-			if (selected == null && !shown.isEmpty()) select(shown.get(0));
+			if (!shown.contains(selected)) select(shown.isEmpty() ? null : shown.get(0));
 			joinSelected();
 			return true;
 		}

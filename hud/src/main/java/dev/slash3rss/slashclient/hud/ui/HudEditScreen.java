@@ -829,23 +829,34 @@ public class HudEditScreen extends Screen {
 
 	private void undo() {
 		typedAt = 0;
-		boolean dark = SlashHud.config.darkGui, blocks = SlashHud.config.blockWindows;
-		if (history.undo()) afterHistory(dark, blocks);
+		withWindowLooks(() -> {
+			if (history.undo()) afterHistory();
+		});
 	}
 
 	private void redo() {
 		typedAt = 0;
-		boolean dark = SlashHud.config.darkGui, blocks = SlashHud.config.blockWindows;
-		if (history.redo()) afterHistory(dark, blocks);
+		withWindowLooks(() -> {
+			if (history.redo()) afterHistory();
+		});
 	}
 
 	/**
-	 * The settings were put back: the cards, the open page and its fields show them, the place in the list stays.
-	 * The dark windows and the block windows are textures: switched back, they are loaded again as their cards do.
+	 * A change of all the settings at once (undo, redo, a pasted code, the reset). The dark windows and the block
+	 * windows are textures: when it switched them, they are loaded again as their cards do, or the windows' titles
+	 * would not be readable on the old ones.
 	 */
-	private void afterHistory(boolean darkBefore, boolean blocksBefore) {
-		if (SlashHud.config.darkGui != darkBefore) DarkGui.reload();
-		if (SlashHud.config.blockWindows != blocksBefore && BlockWindows.available) BlockWindows.refresh();
+	private static void withWindowLooks(Runnable change) {
+		HudConfig cfg = SlashHud.config;
+		boolean dark = cfg.darkGui, blocks = cfg.blockWindows;
+		String shade = cfg.darkGuiShade;
+		change.run();
+		if (cfg.darkGui != dark || cfg.darkGui && !cfg.darkGuiShade.equals(shade)) DarkGui.reload();
+		if (cfg.blockWindows != blocks && BlockWindows.available) BlockWindows.refresh();
+	}
+
+	/** The settings were put back: the cards, the open page and its fields show them, the place in the list stays. */
+	private void afterHistory() {
 		askAllOff = false;
 		allOff = 0;
 		onWhenSorted = null;
@@ -1608,6 +1619,8 @@ public class HudEditScreen extends Screen {
 		int[][] at = stacked
 			? new int[][] { { x, ty }, { x, ty + 26 }, { x, ty + 52 } }
 			: new int[][] { { x, ty }, { x + bw + 6, ty }, { x + (bw + 6) * 2, ty } };
+		pasteAt = new double[] { at[1][0] + bw / 2.0, at[1][1] + 11 };
+		resetAt = new double[] { at[2][0] + bw / 2.0, at[2][1] + 11 };
 		Ui.button(g, "copy", at[0][0], at[0][1], bw, 22, "copy", Ui.tr("slashclient-hud.share.copy"), true, mx, my);
 		hits.add(new Hit(at[0][0], at[0][1], bw, 22, () -> {
 			minecraft.keyboardHandler.setClipboard(ShareCode.encode(cfg));
@@ -1618,7 +1631,7 @@ public class HudEditScreen extends Screen {
 			HudConfig pasted = ShareCode.decode(minecraft.keyboardHandler.getClipboard());
 			if (pasted == null) status = Ui.tr("slashclient-hud.share.invalid").withStyle(st -> st.withColor(Ui.DANGER));
 			else {
-				cfg.pasteFrom(pasted);
+				withWindowLooks(() -> cfg.pasteFrom(pasted));
 				ChatTabs.changed();
 				entries = null;
 				entries();
@@ -1627,7 +1640,7 @@ public class HudEditScreen extends Screen {
 		}));
 		Ui.button(g, "reset", at[2][0], at[2][1], bw, 22, "reset", Ui.tr("slashclient-hud.reset"), false, mx, my);
 		hits.add(new Hit(at[2][0], at[2][1], bw, 22, () -> {
-			cfg.copyFrom(HudConfig.defaults());
+			withWindowLooks(() -> cfg.copyFrom(HudConfig.defaults()));
 			ChatTabs.changed();
 			entries = null;
 			entries();
@@ -2075,6 +2088,8 @@ public class HudEditScreen extends Screen {
 
 	/** For the in-game test: the Share page's box, from its top to its bottom, as last drawn. */
 	private int[] sharePageBox;
+	/** For the in-game test: the middle of the Share page's Paste and Reset, as last drawn. */
+	public static double[] pasteAt, resetAt;
 
 	/** For the in-game test: whether this point of the Share page is in its box, so it can be clicked. */
 	public boolean onSharePage(double[] at) {

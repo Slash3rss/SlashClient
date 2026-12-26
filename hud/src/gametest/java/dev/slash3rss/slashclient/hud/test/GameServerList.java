@@ -240,6 +240,29 @@ public class GameServerList implements FabricClientGameTest {
 		context.runOnClient(mc -> screen().searchForTest(""));
 		context.waitTicks(2);
 
+		// a chosen server the search still shows stays chosen; one it hides is let go of, so the buttons and Enter leave it alone
+		context.runOnClient(mc -> {
+			screen().selectForTest("Alfa Survival");
+			screen().searchForTest("alfa");
+		});
+		context.waitTicks(2);
+		String still = context.computeOnClient(mc -> screen().selectedForTest());
+		if (!still.equals("Alfa Survival")) throw new AssertionError("A chosen server still shown by the search was let go of: '" + still + "'");
+		context.runOnClient(mc -> screen().searchForTest("beta"));
+		context.waitTicks(2);
+		String hidden = context.computeOnClient(mc -> screen().selectedForTest());
+		if (!hidden.isEmpty()) throw new AssertionError("A server hidden by the search is still chosen: " + hidden);
+		context.runOnClient(mc -> screen().searchForTest(""));
+		context.waitTicks(2);
+		// Enter right after the last letter, before a frame is drawn (joining would open another screen, and screen() throws)
+		context.runOnClient(mc -> {
+			screen().selectForTest("Alfa Survival");
+			screen().searchForTest("zzzz");
+			key(InputConstants.KEY_RETURN, false);
+			screen().searchForTest("");
+		});
+		context.waitTicks(2);
+
 		// the keys choose, top down
 		context.getInput().pressKey(InputConstants.KEY_DOWN);
 		context.getInput().pressKey(InputConstants.KEY_DOWN);

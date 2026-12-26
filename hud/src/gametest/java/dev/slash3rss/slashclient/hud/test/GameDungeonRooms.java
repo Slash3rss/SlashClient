@@ -177,6 +177,13 @@ public class GameDungeonRooms implements FabricClientGameTest {
 			context.waitTicks(10);
 			context.takeScreenshot("dungeon-rooms-detailed");
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.testing.MapSortTestHooks.fakePlayersGone());
+			// out of the dungeon: none of its mobs is kept, each would hold the world left in memory
+			String held = context.computeOnClient(mc -> {
+				int inside = dev.slash3rss.slashclient.hud.skyup.DungeonRooms.heldMobs();
+				dev.slash3rss.slashclient.hud.skyup.DungeonMap.onChat("Dungeon » Opuszczono Dungeon poz. 5");
+				return (inside > 0) + " " + dev.slash3rss.slashclient.hud.skyup.DungeonRooms.heldMobs();
+			});
+			if (!held.equals("true 0")) throw new AssertionError("Mobs held in the dungeon, and after leaving it: " + held);
 			server.runCommand("bossbar remove dungeon");
 		}
 	}

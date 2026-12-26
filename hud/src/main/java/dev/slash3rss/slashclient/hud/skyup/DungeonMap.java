@@ -208,12 +208,15 @@ public final class DungeonMap implements HudModule {
 	}
 
 	public static void stop() {
+		boolean was = active;
 		active = false;
 		level = null;
 		dungeonLevel = "";
 		hintedAt = 0;
 		// the trip is over: its summary (out of a world, none)
 		DungeonRun.end(Minecraft.getInstance().level != null);
+		// the rooms remember the mobs seen in them, and each mob holds its world: kept, the world left would stay in memory
+		if (was) DungeonRooms.reset(SIZE, originX, originZ);
 	}
 
 	/** The world's name as the test has it, in place of the one the player is in (null: the real one). */

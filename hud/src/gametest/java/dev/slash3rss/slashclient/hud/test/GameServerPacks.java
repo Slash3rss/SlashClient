@@ -75,13 +75,28 @@ public class GameServerPacks implements FabricClientGameTest {
 	private static void skyPack(ClientGameTestContext context, TestSingleplayerContext world) {
 		String url = context.computeOnClient(mc -> {
 			try {
-				return dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.serve("1");
+				return dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.serve("0");
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
 		});
 		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.skyUp(true));
 		try {
+			// a server sending something else than a SHA-1: the pack kept by its address, and not downloaded again at the next join
+			int before = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.served());
+			for (int i = 0; i < 2; i++) {
+				context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url, "not-a-sha1"));
+				waitFetched(context);
+			}
+			String odd = context.computeOnClient(mc -> shared(before));
+			if (!odd.equals("1 current off")) throw new AssertionError("SkyUp's pack offered with a broken SHA-1: " + odd);
+			context.computeOnClient(mc -> {
+				try {
+					return dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.serve("1");
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			});
 			boolean first = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url));
 			waitFetched(context);
 			String saved = context.computeOnClient(mc -> copy());
