@@ -2,7 +2,7 @@
 // A report is seen by its author and the team (older ones by everyone); the launcher's "Zgłoś błąd" comes here
 // with what it knows about the game and the computer (?szkic=, kept on the server while the player signs in).
 import { go } from '/router.js';
-import { $, L, api, ago, avatarEl, confirmModal, el, english, fmtDate, guard, icon, localizePage, toast, token } from './common.js';
+import { $, L, api, ago, avatarEl, confirmModal, el, english, errorText, fmtDate, guard, icon, localizePage, toast, token } from './common.js';
 import { rankChip } from './ranks.js';
 
 localizePage('SlashClient – Bug reports');
@@ -173,6 +173,8 @@ async function renderBug(fresh) {
   try {
     res ??= await api('GET', `/v1/bugs/${bugId}`);
   } catch (err) {
+    // the report is on screen already: it stays, with the reply being written
+    if (parts) return toast(errorText(err), true);
     return box.replaceChildren(back, el('br'), el('br'), el('div', { class: 'glass card muted' }, err.code === 'private' && !me ? signInHint(L('zobaczyć to zgłoszenie', 'see this report')) : err.code === 'private' ? L('To zgłoszenie widzi tylko jego autor i zespół.', 'Only its author and the team can see this report.') : err.code === 'not_found' ? L('Nie ma takiego zgłoszenia.', 'There is no such report.') : L('Nie udało się wczytać zgłoszenia.', 'Could not load the report.')));
   }
   const { bug } = res;
@@ -197,7 +199,7 @@ async function renderBug(fresh) {
       if (await guard(() => api('PATCH', `/v1/bugs/${bug.id}`, { status: pick.value }))) {
         toast(L('Zmieniono status', 'Status changed'));
         renderBug();
-      }
+      } else pick.value = bug.status;
     });
     const remove = el('button', { class: 'danger', onclick: async () => {
       if (!await confirmModal({ title: L('Usunąć to zgłoszenie?', 'Delete this report?'), text: L('Razem z komentarzami.', 'Together with its comments.'), ok: L('Usuń', 'Delete'), okIcon: 'fa-solid fa-trash', danger: true })) return;
@@ -221,13 +223,19 @@ async function renderBug(fresh) {
     if (!me) return el('div', { style: 'margin-top:10px' }, signInHint(L('odpowiedzieć', 'reply')));
     if (res.canReply === false) return el('div', { class: 'glass card muted', style: 'margin-top:10px', textContent: L('Zgłoszenie jest zamknięte. Problem wrócił? Załóż nowe.', 'The report is closed. Is the problem back? Write a new one.') });
     const text = el('textarea', { maxLength: 4000, placeholder: L('Odpowiedz…', 'Reply…'), style: 'min-height:90px' });
+    const submit = el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-reply'), L('Odpowiedz', 'Reply'));
     return el('form', { class: 'glass card bug-form', style: 'margin-top:10px', onsubmit: async (e) => {
       e.preventDefault();
-      if (!text.value.trim()) return;
-      if (!await guard(() => api('POST', `/v1/bugs/${bug.id}/comments`, { body: text.value }))) return;
-      text.value = '';
+      const sent = text.value;
+      if (!sent.trim()) return;
+      // a second click while it is on its way would post it twice
+      submit.disabled = true;
+      const done = await guard(() => api('POST', `/v1/bugs/${bug.id}/comments`, { body: sent }));
+      submit.disabled = false;
+      if (!done) return;
+      if (text.value === sent) text.value = '';
       renderBug();
-    } }, text, el('div', { class: 'row' }, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-reply'), L('Odpowiedz', 'Reply'))));
+    } }, text, el('div', { class: 'row' }, submit));
   };
   // each part with what it is made of: one that says the same is left as it is
   const { comments: said, canReply } = res;

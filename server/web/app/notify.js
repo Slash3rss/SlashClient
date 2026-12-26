@@ -52,9 +52,9 @@ async function current() {
 }
 
 /** Tells the server about this phone's subscription (again), with the kinds and the language. */
-async function save(sub, publicKey) {
+async function save(sub, publicKey, kinds = prefs()) {
   const json = sub.toJSON();
-  await api('POST', '/v1/push/subscriptions', { endpoint: json.endpoint, keys: json.keys, prefs: prefs(), lang: lang(), label: label(), vapid: publicKey });
+  await api('POST', '/v1/push/subscriptions', { endpoint: json.endpoint, keys: json.keys, prefs: kinds, lang: lang(), label: label(), vapid: publicKey });
   write({ ...read(), vapid: publicKey, endpoint: json.endpoint });
 }
 
@@ -90,9 +90,10 @@ export async function active() {
 }
 
 export async function setPref(kind, on) {
-  write({ ...read(), prefs: { ...prefs(), [kind]: on } });
   const sub = await current();
-  if (sub && permission() === 'granted') await save(sub, read().vapid);
+  // the server first: a choice it did not get must not look made
+  if (sub && permission() === 'granted') await save(sub, read().vapid, { ...prefs(), [kind]: on });
+  write({ ...read(), prefs: { ...prefs(), [kind]: on } });
 }
 
 /**

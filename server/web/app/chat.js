@@ -22,8 +22,14 @@ const readPaths = {
   group: (c) => `/v1/groups/${c.id}/read`,
   community: (c) => `/v1/communities/${c.id}/channels/${c.channel}/read`,
 };
-/** A message of the conversation `c`, opened. It takes a moment: afterwards the player may already be in another one. */
-const open = async (m, c) => (c.kind === 'dm' ? openDirect(m) : c.kind === 'group' ? openGroup(m) : m);
+/**
+ * A message of the conversation `c`, opened. It takes a moment: afterwards the player may already be in another one.
+ * One this phone has no key for yet is kept as it came (`sealed`), to be tried again (see `catchUp`).
+ */
+const open = async (m, c) => {
+  const out = await (c.kind === 'dm' ? openDirect(m) : c.kind === 'group' ? openGroup(m) : m);
+  return out.unreadable || out.image?.unreadable ? { ...out, sealed: m } : out;
+};
 const openAll = (messages, c) => Promise.all(messages.map((m) => open(m, c)));
 
 /**
@@ -91,14 +97,16 @@ function putPage(c, page) {
   c.messages = [...c.messages.filter((m) => !fresh.has(m.id)), ...page].sort((a, b) => a.id - b.id);
 }
 
-/** Connected again: what came to the open conversation meanwhile (the server does not repeat live events). */
+/** Connected again, or keys to older messages came: what the open conversation has now (the server does not repeat live events). */
 export async function catchUp() {
   const c = chat;
   if (!c) return;
   const res = await api('GET', `${paths[c.kind](c)}?limit=40`).catch(() => undefined);
   if (!res || chat !== c) return;
-  const page = await openAll(res.messages, c);
+  const closed = c.messages.filter((m) => m.sealed);
+  const [page, tried] = await Promise.all([openAll(res.messages, c), openAll(closed.map((m) => m.sealed), c)]);
   if (chat !== c) return;
+  c.messages = c.messages.map((m) => tried[closed.indexOf(m)] ?? m);
   // more came than one page holds: what was shown before goes, so that no gap is left between (it can be loaded again)
   if (page.length === 40 && !c.messages.some((m) => m.id === page[0].id)) {
     // (what came live while the page was on its way stays)
@@ -229,7 +237,7 @@ export async function onEvent(e) {
 /** A message put into the open conversation; an edit or a deletion of one not loaded here (`fresh` false) changes nothing. */
 function upsert(m, fresh) {
   const i = chat.messages.findIndex((x) => x.id === m.id);
-  if (i >= 0) chat.messages[i] = { ...chat.messages[i], ...m, ...(m.deleted ? { text: '' } : {}) };
+  if (i >= 0) chat.messages[i] = { ...chat.messages[i], unreadable: undefined, sealed: undefined, ...m, ...(m.deleted ? { text: '' } : {}) };
   else if (fresh) chat.messages.push(m);
   else return;
   const scroll = chat.list.parentElement;

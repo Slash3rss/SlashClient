@@ -209,7 +209,7 @@ function badgePicker() {
   draw();
   sel.addEventListener('change', async () => {
     const r = await guard(() => api('POST', '/v1/me/badge', { rank: sel.value }));
-    if (!r) return;
+    if (!r) return void (sel.value = me.badgeChoice ?? '');
     Object.assign(me, r, { badge: r.badgeRank?.id ?? '' });
     toast(L('Odznaka przy nicku zmieniona.', 'Badge next to the nick changed.'));
     draw();
@@ -230,7 +230,7 @@ function characterBadgePickers() {
       el('option', { value: 'none', textContent: L('Bez odznaki rangi', 'No rank badge'), selected: own === 'none' }));
     sel.addEventListener('change', async () => {
       const r = await guard(() => api('POST', '/v1/me/badge', { rank: sel.value, character: mc.uuid }));
-      if (!r) return;
+      if (!r) return void (sel.value = me.characterBadges[mc.uuid] ?? '');
       Object.assign(me, r);
       toast(L(`Odznaka konta ${mc.name} zmieniona.`, `${mc.name}'s badge changed.`));
     });

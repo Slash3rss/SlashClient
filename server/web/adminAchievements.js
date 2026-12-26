@@ -201,6 +201,13 @@ function editor(main, id) {
     ...(metricOf(a.metric)?.server ? { server: a.server } : {}),
   });
   const first = body();
+  /** From a link in "how to get": another achievement's editor. */
+  async function openOther(other) {
+    if (Object.keys(changedFrom(first, body())).length && !await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true })) return;
+    if (!inView(main, view)) return;
+    go(`achievements:${other}`);
+    editor(main, other);
+  }
   const save = async (e) => {
     e.preventDefault();
     const rewardChanged = now && ((now.reward ?? '') !== (a.reward ?? '') || now.sparks !== a.sparks);
@@ -268,12 +275,6 @@ function editor(main, id) {
   main.replaceChildren(
     el('div', { class: 'page-head' }, el('h1', { textContent: isNew ? 'Nowe osiągnięcie' : a.name }), el('button', { onclick: back }, icon('fa-solid fa-arrow-left'), 'Wszystkie')),
     form, now ? holdersSection(now) : '');
-}
-
-/** From a link in "how to get": another achievement's editor. */
-function openOther(id) {
-  go(`achievements:${id}`);
-  editor(id);
 }
 
 /** Who has it; for a manual one also giving and taking. */

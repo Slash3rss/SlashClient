@@ -46,10 +46,13 @@ export async function legalPage() {
       el('option', { value: 'default', textContent: `Domyślnie (LEGAL_DRAFT: ${res.bannerDefault ? 'widoczny' : 'ukryty'})`, selected: d.banner === null }),
       el('option', { value: 'on', textContent: 'Widoczny', selected: d.banner === true }),
       el('option', { value: 'off', textContent: 'Ukryty', selected: d.banner === false }));
+    let saved = banner.value;
     banner.addEventListener('change', async () => {
       const value = banner.value === 'default' ? null : banner.value === 'on';
       const r = await guard(() => api('POST', `/v1/admin/legal/${d.id}/banner`, { banner: value }));
-      if (r) toast(r.bannerShown ? 'Baner „wersja robocza” jest widoczny.' : 'Baner „wersja robocza” jest ukryty.');
+      if (!r) return void (banner.value = saved);
+      saved = value === null ? 'default' : value ? 'on' : 'off';
+      toast(r.bannerShown ? 'Baner „wersja robocza” jest widoczny.' : 'Baner „wersja robocza” jest ukryty.');
     });
     return el('div', { class: 'glass card st-card' },
       el('h3', {}, icon('fa-solid fa-file-contract'), ' ', d.name),

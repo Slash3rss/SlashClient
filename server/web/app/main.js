@@ -401,10 +401,11 @@ async function onEvent(e) {
       return rerender();
     case 'keys':
       return keysChanged(e.user);
-    // the launcher handed the history over to this phone: the open chat is read again
+    // the launcher handed the history over to this phone: the open chat is read again, what is being written stays
     case 'chat-wraps':
-      if (await wrapsChanged()) route();
-      return;
+      if (!await wrapsChanged()) return;
+      if (currentChat()) return catchUp();
+      return route();
     case 'groups':
       groupsChanged();
       await loadGroups();
@@ -738,7 +739,7 @@ async function renderNotifications(box) {
   } else {
     const prefs = push.prefs();
     body.push(...push.KINDS.map((k) => el('label', { class: 'switch-row' }, el('span', { class: 'grow', textContent: t(KIND_NAMES[k]) }),
-      el('input', { type: 'checkbox', role: 'switch', checked: prefs[k], onchange: (e) => void guard(() => push.setPref(k, e.target.checked)) }))),
+      el('input', { type: 'checkbox', role: 'switch', checked: prefs[k], onchange: async (e) => { const box = e.target; await guard(() => push.setPref(k, box.checked)); box.checked = push.prefs()[k]; } }))),
     el('div', { class: 'row' },
       el('button', { class: 'btn small', onclick: () => void guard(async () => {
         const { sent } = await api('POST', '/v1/push/test');

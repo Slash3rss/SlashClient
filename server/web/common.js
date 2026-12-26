@@ -916,17 +916,17 @@ async function pickNewHandle({ ticket, suggestion }) {
 function showLoginCode(code, url) {
   const copy = el('button', { type: 'button', onclick: async () => {
     await navigator.clipboard.writeText(code).catch(() => {});
-    toast('Skopiowano kod');
-  } }, icon('fa-regular fa-copy'), ' Kopiuj kod');
+    toast(L('Skopiowano kod', 'Code copied'));
+  } }, icon('fa-regular fa-copy'), L(' Kopiuj kod', ' Copy the code'));
   const state = { cancelled: false };
-  const cancel = el('button', { type: 'button', onclick: () => { state.cancelled = true; } }, 'Anuluj');
+  const cancel = el('button', { type: 'button', onclick: () => { state.cancelled = true; } }, L('Anuluj', 'Cancel'));
   const box = el('div', { class: 'login-code-backdrop' },
     el('div', { class: 'glass card login-code', role: 'dialog' },
-      el('h3', { textContent: 'Wpisz kod u Microsoftu' }),
-      el('p', { class: 'muted' }, 'Otwórz ', el('a', { href: url, target: '_blank', rel: 'noopener', textContent: url.replace(/^https:\/\/(www\.)?/, '') }), ' i wpisz kod:'),
+      el('h3', { textContent: L('Wpisz kod u Microsoftu', 'Enter the code at Microsoft') }),
+      el('p', { class: 'muted' }, L('Otwórz ', 'Open '), el('a', { href: url, target: '_blank', rel: 'noopener', textContent: url.replace(/^https:\/\/(www\.)?/, '') }), L(' i wpisz kod:', ' and enter the code:')),
       el('div', { class: 'login-code-value', textContent: code }),
       el('div', { class: 'row' }, copy, cancel),
-      el('p', { class: 'muted small', textContent: 'Czekam na zalogowanie…' })));
+      el('p', { class: 'muted small', textContent: L('Czekam na zalogowanie…', 'Waiting for you to sign in…') })));
   document.body.append(box);
   navigator.clipboard?.writeText(code).catch(() => {});
   return Object.assign(state, { remove: () => box.remove() });

@@ -570,7 +570,7 @@ async function partnersPage(main = $('#main'), saved) {
     } }, el('small', { class: 'muted', textContent: 'Właściciele (konta partnera, po przecinku) mogą sami zmieniać tło i ikonę na stronie Konto:' }), ownerInput, el('button', { type: 'submit', class: 'icon-btn', title: 'Zapisz' }, icon('fa-solid fa-check')));
     // pinned: always on top of the game's server list (it cannot be removed there); rotating: the
     // pinned ones with it take turns at the very top
-    const pinning = async (change, done) => { if (await guard(() => api('POST', `/v1/admin/partners/${p.id}`, change))) { toast(done); again(); } };
+    const pinning = async (change, done) => { if (await guard(() => api('POST', `/v1/admin/partners/${p.id}`, change))) { toast(done); again(); } else { pin.checked = !!p.pinned; rot.checked = !!p.rotate; } };
     const pin = el('input', { type: 'checkbox', checked: !!p.pinned });
     pin.addEventListener('change', () => pinning({ pinned: pin.checked }, pin.checked ? 'Przypięty na górze listy serwerów.' : 'Już nie jest przypięty.'));
     const rot = el('input', { type: 'checkbox', checked: !!p.rotate, disabled: !p.pinned });
