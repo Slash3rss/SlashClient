@@ -380,6 +380,17 @@ export async function removeContent(gameDir: string, type: ContentType, filename
   else await fs.rm(file, { force: true });
   await fs.rm(`${file}.disabled`, { force: true });
   await changeManifest(gameDir, (current) => current.filter((m) => !(m.type === type && m.filename === filename)));
+  if (replacedBy) await inTurn(() => replacePackFile(gameDir, `${FOLDERS[type]}/${filename}`, replacedBy));
+}
+
+/** A modpack's file updated on its own stays the pack's: the pack's next version replaces it, not adds a second one next to it. */
+async function replacePackFile(gameDir: string, rel: string, by: string): Promise<void> {
+  const files = await readPackSnapshot(gameDir);
+  const at = files.findIndex((f) => path.normalize(typeof f === 'string' ? f : f.path) === path.normalize(rel));
+  if (at < 0) return;
+  const now = path.posix.join(path.posix.dirname(rel), path.basename(by));
+  files[at] = typeof files[at] === 'string' ? now : { path: now, sha1: await sha1File(by) };
+  await writePackSnapshot(gameDir, files);
 }
 
 /** Whether two names are one file: on Windows and macOS "MyMod.jar" and "mymod.jar" are, on Linux not. */

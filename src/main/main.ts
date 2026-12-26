@@ -938,6 +938,7 @@ async function swappingMods<T>(profileId: string, holds: boolean, work: () => Pr
   const others = swaps.get(profileId) ?? 0;
   if (!others && updating.has(profileId)) throw new Error(t('Poczekaj, aż skończy się aktualizacja profilu.'));
   if (!others && profileBusy(profileId)) throw new Error(t('Zamknij grę przed aktualizacją modów.'));
+  if (snapshotRuns(profileById(profileId))) throw new Error(t('Poczekaj, aż skończy się zapisywanie lub przywracanie migawki.'));
   swaps.set(profileId, others + 1);
   updating.add(profileId);
   try {

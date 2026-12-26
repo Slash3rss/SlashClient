@@ -53,7 +53,8 @@ export async function listWorlds(gameDir: string): Promise<WorldInfo[]> {
   const saves = path.join(gameDir, 'saves');
   const out: WorldInfo[] = [];
   for (const entry of await fs.readdir(saves, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isDirectory()) continue;
+    // one that starts with a dot is an import not finished (worldFiles.ts)
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const dir = path.join(saves, entry.name);
     const levelDat = path.join(dir, 'level.dat');
     try {

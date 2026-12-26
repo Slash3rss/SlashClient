@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { exportWorld, folderNameFor, importWorldZip, installDatapack, listDatapacks, readWorldZip, removeDatapack, safeEntryName } from '../src/main/worldFiles';
+import { listWorlds } from '../src/main/worlds';
 import { levelDat } from './helpers';
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-worldzip-'));
@@ -35,6 +36,21 @@ async function zipOf(entries: Record<string, Buffer | string>): Promise<string> 
 }
 
 describe('world export and import', () => {
+  it('an import cut short is not shown as a world, and the next one clears it away', async () => {
+    const game = await gameWithWorld();
+    const saves = path.join(game, 'saves');
+    const cut = path.join(saves, '.import-0a1b2c3d');
+    await fs.mkdir(path.join(cut, 'region'), { recursive: true });
+    await fs.writeFile(path.join(cut, 'level.dat'), levelDat('Ucięty', 0));
+    // the player's own hidden folder is not ours to delete
+    await fs.mkdir(path.join(saves, '.import-moje'));
+    assert.deepEqual((await listWorlds(game)).map((w) => w.folder), ['Moj Swiat']);
+    // two at once: neither clears away what the other is unpacking
+    const zips = await Promise.all(['A', 'B'].map((w) => zipOf({ [`${w}/level.dat`]: levelDat(w, 0), [`${w}/a.txt`]: 'a' })));
+    assert.deepEqual(await Promise.all(zips.map((zip) => importWorldZip(game, zip))), ['A', 'B']);
+    assert.deepEqual((await fs.readdir(saves)).filter((f) => f.startsWith('.')), ['.import-moje']);
+  });
+
   it('exports with the world folder at the root and without session.lock, then imports next to it', async () => {
     const game = await gameWithWorld();
     const out = path.join(await tmp(), 'out.zip');

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { binContent } from '../src/main/contentBin';
-import { checkUpdates, findFitting, installProject, readManifest, removeContent, search, writeManifest, type ManifestEntry } from '../src/main/modrinth';
+import { checkUpdates, dropOldPackFiles, findFitting, installProject, readManifest, readPackSnapshot, removeContent, search, writeManifest, writePackSnapshot, type ManifestEntry } from '../src/main/modrinth';
 
 // The launcher's list of installed mods (.slashclient/content.json) against the files in mods/, with a fake Modrinth.
 describe('the list of installed mods', () => {
@@ -129,6 +129,27 @@ describe('the list of installed mods', () => {
     await other;
     hold = undefined;
     assert.deepEqual(await listed(dir), ['sodium']);
+  });
+
+  it('a mod of the modpack updated on its own is still replaced by the modpack\'s next version', async () => {
+    const dir = path.join(base, 'pack');
+    const mods = path.join(dir, 'mods');
+    const old = createHash('sha1').update('old').digest('hex');
+    // once as a file the pack links to, once as one it carries inside itself
+    for (const entry of [path.join('mods', 'sodium-0.jar'), { path: 'mods/sodium-0.jar', sha1: old }]) {
+      await install(dir, 'fabricapi');
+      await fs.writeFile(path.join(mods, 'sodium-0.jar'), 'old');
+      await writeManifest(dir, [{ type: 'mod', filename: 'sodium-0.jar', projectId: 'sodium', versionId: 'v0', versionNumber: '0', title: 'sodium' }]);
+      await writePackSnapshot(dir, [entry, 'mods/other.jar']);
+      await install(dir, 'sodium');
+      await install(dir, 'zoomify');
+      const now = createHash('sha1').update('jar sodium').digest('hex');
+      assert.deepEqual(await readPackSnapshot(dir), [typeof entry === 'string' ? 'mods/sodium.jar' : { path: 'mods/sodium.jar', sha1: now }, 'mods/other.jar']);
+      await dropOldPackFiles(dir, () => false);
+      // the player's own ones stay
+      assert.deepEqual((await fs.readdir(mods)).sort(), ['fabricapi.jar', 'zoomify.jar']);
+      await fs.rm(dir, { recursive: true });
+    }
   });
 
   it('keeps a damaged list aside before the next install writes a new one', async () => {

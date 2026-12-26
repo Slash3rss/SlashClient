@@ -57,8 +57,15 @@ describe('two profiles in one game folder', () => {
     const first = withSnapshotLock(a, () => new Promise<void>((r) => (end = r)));
     assert.deepEqual([a, b, d].map(snapshotRuns), [true, true, false]);
     await assert.rejects(withSnapshotLock(b, async () => {}), /migawki/);
+    // and a mod is not swapped while the files are being copied or put back
+    const { swappingMods } = runSource('src/main/main.ts', ['async function swappingMods<'], {
+      swaps: new Map(), updating: new Set(), profileBusy: () => false, doneUpdating() {}, snapshotRuns, profileById: (id: string) => [a, b, d].find((p) => p.id === id), t: (s: string) => s,
+    }, ['swappingMods']);
+    await assert.rejects(swappingMods('b', true, async () => 'swapped'), /migawki/);
+    assert.equal(await swappingMods('ab', true, async () => 'swapped'), 'swapped');
     end();
     await first;
     assert.equal(snapshotRuns(b), false);
+    assert.equal(await swappingMods('b', true, async () => 'swapped'), 'swapped');
   });
 });

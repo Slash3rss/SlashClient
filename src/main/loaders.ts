@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { downloadAll, fetchJson, httpMessage, netFetch, type ProgressFn } from './download';
 import { installVersion, type StageFn } from './install';
+import { oneInstallAt } from './java';
 import { ensureVendorJava, javaMajorOf, resolveJava } from './javaVendors';
 import { cachedJson } from './jsonCache';
 import { paths } from './paths';
@@ -213,6 +214,12 @@ async function installForgeLike(loader: 'forge' | 'neoforge', gameVersion: strin
   // all there: nothing to download, so the game starts offline too
   const known = forgeLikeId(loader, gameVersion, version);
   if (await forgeLikeInstalled(known)) return known;
+  // two profiles started together: one installer for both, two would write the same files at once
+  return oneInstallAt(paths.versionDir(known), () => runForgeLike(loader, gameVersion, version, ctx));
+}
+
+async function runForgeLike(loader: 'forge' | 'neoforge', gameVersion: string, version: string, ctx: InstallContext): Promise<string> {
+  const name = LOADER_NAMES[loader];
   // a fresh folder of its own and the checksum Maven keeps next to the installer: the jar runs as a program,
   // so a file left in the shared temp folder (or changed on the way) is never run
   const work = await fs.mkdtemp(path.join(os.tmpdir(), `slashclient-${loader}-`));

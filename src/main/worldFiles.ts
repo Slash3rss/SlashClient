@@ -112,6 +112,9 @@ export async function readWorldZip(file: string): Promise<WorldRoot> {
   return { zip, prefix, entries, summary: { name, folder: folderNameFor(folderOfZip), sizeBytes: bytes, files: entries.length } };
 }
 
+/** The hidden folders of imports going on now. */
+const importing = new Set<string>();
+
 /**
  * Unpacks the world from a zip into saves/, under a folder name not taken yet. It is unpacked
  * into a hidden folder first and renamed at the end, so a failed import leaves nothing behind.
@@ -121,7 +124,12 @@ export async function importWorldZip(gameDir: string, file: string, onProgress?:
   const { prefix, entries, summary } = await readWorldZip(file);
   const saves = path.join(gameDir, 'saves');
   await fs.mkdir(saves, { recursive: true });
+  // left by an import cut short (the launcher closed meanwhile): never a whole world, and it can take gigabytes
+  for (const name of await fs.readdir(saves)) {
+    if (/^\.import-[0-9a-f]{8}$/.test(name) && !importing.has(name)) await fs.rm(path.join(saves, name), { recursive: true, force: true }).catch(() => {});
+  }
   const tmp = path.join(saves, `.import-${randomBytes(4).toString('hex')}`);
+  importing.add(path.basename(tmp));
   try {
     let written = 0;
     for (const [i, entry] of entries.entries()) {
@@ -142,6 +150,8 @@ export async function importWorldZip(gameDir: string, file: string, onProgress?:
   } catch (err) {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
     throw err;
+  } finally {
+    importing.delete(path.basename(tmp));
   }
 }
 

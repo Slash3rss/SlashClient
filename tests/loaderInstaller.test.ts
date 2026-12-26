@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { loaderVersions, pickLoaderVersion, runInstaller } from '../src/main/loaders';
+import { installLoader, loaderVersions, pickLoaderVersion, runInstaller } from '../src/main/loaders';
 
 /** Node stands in for Java: the "installer" fails the first time with `says`, then works. */
 async function run(says: string, otherJava?: () => Promise<string>) {
@@ -29,6 +29,28 @@ describe('Forge and NeoForge installer', () => {
   it('fails at once for any other reason, or without another Java', async () => {
     await assert.rejects(run('no internet', async () => assert.fail('another Java would not help')), /Forge/);
     await assert.rejects(run('  Processor failed, invalid outputs:'), /Forge/);
+  });
+});
+
+describe('two profiles with the same Forge started together', () => {
+  it('fetch and run one installer', async () => {
+    const real = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string | URL) => {
+      asked.push(String(url));
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+    try {
+      const start = () => installLoader('neoforge', '21.1', '21.1.999', { gameDir: os.tmpdir(), onStage() {}, onLog() {} });
+      assert.deepEqual((await Promise.allSettled([start(), start()])).map((r) => r.status), ['rejected', 'rejected']);
+      assert.equal(asked.filter((u) => u.endsWith('.sha1')).length, 1);
+      // one that failed is tried again
+      await assert.rejects(start());
+      assert.equal(asked.filter((u) => u.endsWith('.sha1')).length, 2);
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });
 
