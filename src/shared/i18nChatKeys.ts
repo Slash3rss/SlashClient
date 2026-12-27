@@ -9,6 +9,7 @@ export const CHAT_KEYS_EN: Record<string, string> = {
   'Kopia klucza na serwerze nie pasuje do konta. Nie użyto jej.': 'The key backup on the server does not match the account. It was not used.',
   'Klucz tego urządzenia zmienił się. Sprawdź kod jeszcze raz.': 'This device\'s key has changed. Check the code again.',
   'Tego urządzenia już nie ma.': 'That device is gone.',
+  'W międzyczasie zmieniło się konto. Nic nie zapisano, spróbuj ponownie.': 'The account changed in the meantime. Nothing was saved, try again.',
   'Urządzenie bez nazwy (telefon lub starszy launcher)': 'Unnamed device (a phone or an older launcher)',
   'Nie': 'No',
   'Nowe urządzenie': 'New device',

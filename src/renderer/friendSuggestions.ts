@@ -83,20 +83,22 @@ export function createSuggestions(deps: Deps) {
   let loading: Promise<void> | undefined;
   /** When the list was last asked for (0: not yet, or another account). */
   let fetchedAt = 0;
+  /** Goes up with every other account: an answer asked for by the one before is not shown. */
+  let account = 0;
   /** Rows with a request or dismissal on the way (their buttons wait). */
   const busy = new Set<string>();
 
   async function refresh() {
     if (loading) return loading;
     fetchedAt = Date.now();
+    const asker = account;
     loading = (async () => {
-      try {
-        view = await api.socialApi('GET', '/v1/friends/suggestions?limit=24');
-      } catch {
+      const now = await api.socialApi('GET', '/v1/friends/suggestions?limit=24')
         // an older server (not_found), offline or rate limited: nothing shown, or what was there stays
-      } finally {
-        loading = undefined;
-      }
+        .catch(() => view);
+      if (asker !== account) return;
+      view = now;
+      loading = undefined;
       deps.changed();
     })();
     return loading;
@@ -112,16 +114,20 @@ export function createSuggestions(deps: Deps) {
 
   /** Signed out, or another account: nothing of the old one stays. */
   function clear() {
+    account++;
     view = undefined;
+    loading = undefined;
     shown = STEP;
     fetchedAt = 0;
   }
 
   async function add(s: Suggestion) {
     busy.add(s.id);
+    const asker = account;
     deps.changed();
     try {
       const res = await api.socialApi('POST', '/v1/friends/requests', { handle: s.handle });
+      if (asker !== account) return;
       if (view) view.suggestions = view.suggestions.filter((x) => x.id !== s.id);
       deps.sent(res, s.name, res?.status ?? 'sent');
     } catch (err) {
@@ -134,11 +140,13 @@ export function createSuggestions(deps: Deps) {
 
   async function dismiss(s: Suggestion) {
     busy.add(s.id);
+    const asker = account;
     // gone at once; the server's answer is the list without them
     if (view) view.suggestions = view.suggestions.filter((x) => x.id !== s.id);
     deps.changed();
     try {
-      view = await api.socialApi('POST', `/v1/friends/suggestions/${encodeURIComponent(s.id)}/dismiss`);
+      const now = await api.socialApi('POST', `/v1/friends/suggestions/${encodeURIComponent(s.id)}/dismiss`);
+      if (asker === account) view = now;
     } catch (err) {
       deps.toast(deps.errorText(err), true);
       void refresh();

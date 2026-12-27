@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { GameBridge } from '../src/main/bridge';
-import { durationText, mutualText, reasons, whenText, type Suggestion } from '../src/renderer/friendSuggestions';
+import { createSuggestions, durationText, mutualText, reasons, whenText, type Suggestion } from '../src/renderer/friendSuggestions';
 import { setLang, t } from '../src/shared/i18n';
 import { SUGGESTIONS_EN } from '../src/shared/i18nSuggestions';
 
@@ -31,6 +31,19 @@ describe('friend suggestions in the launcher', () => {
     } finally {
       setLang('pl');
     }
+  });
+
+  it('another account does not see the ones of the account before, however late they come', async () => {
+    const answers: ((view: unknown) => void)[] = [];
+    const list = createSuggestions({ api: { socialApi: () => new Promise((done) => answers.push(done)) }, changed: () => {} } as any);
+    const view = (id: string) => ({ enabled: true, visible: true, suggestions: [suggestion({ id })] });
+    const first = list.refresh();
+    list.clear();
+    const second = list.refresh();
+    answers[1]?.(view('of-ola'));
+    answers[0](view('of-ala'));
+    await Promise.all([first, second]);
+    assert.deepEqual(list.view?.suggestions.map((s) => s.id), ['of-ola']);
   });
 
   it('has every text in English', () => {

@@ -152,6 +152,16 @@ describe('the list of installed mods', () => {
     }
   });
 
+  it('a mod of the modpack updated under the same file name is still replaced too', async () => {
+    const dir = path.join(base, 'pack-same');
+    await install(dir, 'fabricapi');
+    await fs.writeFile(path.join(dir, 'mods', 'sodium.jar'), 'old');
+    await writePackSnapshot(dir, [{ path: 'mods/sodium.jar', sha1: createHash('sha1').update('old').digest('hex') }]);
+    await install(dir, 'sodium');
+    await dropOldPackFiles(dir, () => false);
+    assert.deepEqual(await fs.readdir(path.join(dir, 'mods')), ['fabricapi.jar']);
+  });
+
   it('keeps a damaged list aside before the next install writes a new one', async () => {
     const dir = path.join(base, 'damaged');
     await fs.mkdir(path.join(dir, '.slashclient'), { recursive: true });

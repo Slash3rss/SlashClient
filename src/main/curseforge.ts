@@ -7,7 +7,7 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { modLoaders, PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, isBundled, mergeManifest, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
+  changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, isBundled, mergeManifest, packFileUpdated, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type PackFile, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
 import { inGame, keepsOldPacks } from './sharedPacks';
@@ -304,6 +304,7 @@ export async function installCurseForgeProject(
         return;
       }
       if (type === 'mod') await presentMods.add(filename);
+      await packFileUpdated(gameDir, type, filename, dest);
       if (keepDisabled) await fs.rename(dest, `${dest}.disabled`);
       const entry: ManifestEntry = {
         type, filename, projectId: id, versionId: String(file.id), versionNumber: file.displayName || filename, title: mod.name, iconUrl: mod.logo?.thumbnailUrl || undefined, source: 'curseforge',

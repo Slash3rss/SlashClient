@@ -1,6 +1,6 @@
 import AdmZip from 'adm-zip';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -10,6 +10,7 @@ import {
   changedSince, cleanSkip, CLOUD_PARTS, cloudAction, cloudFiles, cloudErrorText, CloudLinks, installInto, newestChange, registerCloudProfiles, settingsHash, skipAfterUpdate, uploadCloud, validCloudId,
   type CloudLink, type CloudProfile,
 } from '../src/main/cloudProfiles';
+import { dropOldPackFiles, writePackSnapshot } from '../src/main/modrinth';
 import { settingsOf, writeProfilePack } from '../src/main/profilePack';
 import { newProfile } from '../src/main/store';
 import { setLang } from '../src/shared/i18n';
@@ -137,6 +138,36 @@ describe('profiles on the account: local changes and links', () => {
     assert.equal(profile.icon, '');
     await fs.rm(game, { recursive: true, force: true });
     await fs.rm(file, { force: true });
+  });
+});
+
+describe('the modpack\'s mods in the account copy', () => {
+  it('stay the modpack\'s in the version the other computer has', async () => {
+    const jar = (id: string, version: string) => {
+      const zip = new AdmZip();
+      zip.addFile('fabric.mod.json', Buffer.from(JSON.stringify({ schemaVersion: 1, id, version })));
+      return zip.toBuffer();
+    };
+    const sha1 = (data: Buffer | string) => createHash('sha1').update(data).digest('hex');
+    const game = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-packmods-'));
+    const mods = path.join(game, 'mods');
+    await fs.mkdir(path.join(game, '.slashclient'), { recursive: true });
+    await fs.mkdir(mods);
+    const [linked, same, swapped] = [jar('linked', '1'), jar('same', '1'), jar('swapped', 'mine')];
+    await fs.writeFile(path.join(mods, 'linked-1.jar'), linked);
+    await fs.writeFile(path.join(mods, 'same.jar.disabled'), same);
+    await fs.writeFile(path.join(mods, 'swapped.jar'), swapped);
+    await writePackSnapshot(game, ['mods/linked-1.jar', { path: 'mods/same.jar', sha1: sha1(same) }, { path: 'mods/swapped.jar', sha1: sha1('the pack\'s') }, 'mods/gone.jar']);
+    const zip = new AdmZip();
+    zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'P', files: [], dependencies: { minecraft: '1.21.4', 'fabric-loader': '0.16.9' } })));
+    for (const [name, data] of Object.entries({ 'linked-2.jar': jar('linked', '2'), 'same.jar': jar('same', '2'), 'swapped.jar': swapped, 'own.jar': jar('own', '1') })) zip.addFile(`overrides/mods/${name}`, data);
+    const file = path.join(game, 'copy.mrpack');
+    zip.writeZip(file);
+    await installInto(newProfile({ name: 'P', versionId: '1.21.4', loader: 'fabric' }), game, file);
+    // the modpack's next version: its old mods go, the player's own ones stay
+    await dropOldPackFiles(game, () => false);
+    assert.deepEqual((await fs.readdir(mods)).sort(), ['own.jar', 'swapped.jar']);
+    await fs.rm(game, { recursive: true, force: true });
   });
 });
 

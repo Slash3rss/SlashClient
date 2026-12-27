@@ -104,6 +104,31 @@ describe('chat key backup with a password', () => {
   });
 });
 
+describe('the backup and a change of account', () => {
+  it('sends nothing when another account was picked while the key was being sealed', async () => {
+    const posts: string[] = [];
+    const key = newDeviceKey();
+    let me = 'ala';
+    const blob = await sealBackup(key, 'Zielony-Creeper-42', 'ala', CHEAP);
+    const keys = new ChatKeys({
+      call: async (method, url) => {
+        if (method === 'POST') posts.push(url);
+        return { devices: [], backup: { device: key.device, pub: key.publicKey, blob }, limits: { wrapsPerRequest: 60, historyPerRequest: 200, handoverDays: 30 }, wraps: [], next: null } as any;
+      },
+      own: () => key, me: () => me, shares: () => [], saveShares: () => {}, emit: () => {}, senders: async () => new Set(), scrypt: CHEAP,
+    });
+    await keys.refresh();
+    for (const act of [() => keys.setBackup('Zielony-Creeper-43'), () => keys.changeBackupPassword('Zielony-Creeper-42', 'Zielony-Creeper-43')]) {
+      me = 'ala';
+      posts.length = 0;
+      const going = act();
+      me = 'ola';
+      await assert.rejects(going, /other_account/);
+      assert.deepEqual(posts, []);
+    }
+  });
+});
+
 describe('a long hand-over, or one that broke off', () => {
   const [ala, phone] = [newDeviceKey(), newDeviceKey()];
   const page = (id: number, next: string | null) => ({ items: [{ kind: 'm', id, from: 'ala', to: 'bob', text: encrypt('hej', ala, [{ device: ala.device, pub: ala.publicKey }], 'ala|bob') }], next });

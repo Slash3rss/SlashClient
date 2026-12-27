@@ -4,8 +4,8 @@ import { existsSync, openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { netFetch } from './download';
-import { FOLDERS, installMrpack, packSnapshot, type ManifestEntry } from './modrinth';
+import { netFetch, sha1File } from './download';
+import { FOLDERS, installMrpack, modIdOf, packSnapshot, readPackSnapshot, writePackSnapshot, type ManifestEntry } from './modrinth';
 import { applySettings, CONFIG_ITEMS, includePath, manualFilesOf, OPTION_FILES, packedPaths, readPackSummary, settingsOf, uniqueName, type PackPart } from './profilePack';
 import { inGame } from './sharedPacks';
 import { shareErrorText } from './profileShare';
@@ -389,6 +389,35 @@ export const validCloudId = (raw: unknown): raw is string => typeof raw === 'str
 
 // ---------- installing the account's copy ----------
 
+/** The modpack's own mods in the profile: mod id → its place on the modpack's list. One the player swapped for their own file is not the pack's. */
+async function packModIds(gameDir: string): Promise<Map<string, number>> {
+  const ids = new Map<string, number>();
+  for (const [i, entry] of (await readPackSnapshot(gameDir)).entries()) {
+    const rel = typeof entry === 'string' ? entry : entry.path;
+    if (!/^mods[\\/][^\\/]+\.jar$/i.test(rel)) continue;
+    const file = ['', '.disabled'].map((end) => path.join(gameDir, rel + end)).find((f) => existsSync(f));
+    if (!file || (typeof entry !== 'string' && await sha1File(file) !== entry.sha1)) continue;
+    const id = await modIdOf(file);
+    if (id) ids.set(id, i);
+  }
+  return ids;
+}
+
+/** The modpack's mods the other computer has in another version: the list follows them, or the pack's next version would add a second file next to each. */
+async function followPackMods(gameDir: string, ids: Map<string, number>): Promise<void> {
+  if (!ids.size) return;
+  const list = await readPackSnapshot(gameDir);
+  for (const name of await fs.readdir(path.join(gameDir, 'mods')).catch(() => [] as string[])) {
+    if (!/\.jar(\.disabled)?$/i.test(name)) continue;
+    const file = path.join(gameDir, 'mods', name);
+    const at = ids.get((await modIdOf(file)) ?? '');
+    if (at === undefined) continue;
+    const rel = `mods/${name.replace(/\.disabled$/i, '')}`;
+    list[at] = typeof list[at] === 'string' ? path.normalize(rel) : { path: rel, sha1: await sha1File(file) };
+  }
+  await writePackSnapshot(gameDir, list);
+}
+
 /**
  * Makes the profile what the pack says: mods and configs are replaced as a whole (a file deleted
  * on the other computer goes here too; all of them are in the snapshot taken before), resource packs,
@@ -400,6 +429,7 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
   if (summary.kind !== 'mrpack') throw new Error(t('To nie jest modpack Modrinth (.mrpack).'));
   const sent = summary.settings?.cloudSkip;
   const skip = new Set([...(profile.cloudSkip ?? []), ...cleanSkip(sent)]);
+  const packMods = await packModIds(gameDir);
   for (const rel of ['mods', ...CONFIG_ITEMS]) await removeUnskipped(gameDir, rel, skip);
   // the list of what was installed from where: rebuilt by the next update check
   await fs.rm(path.join(gameDir, '.slashclient', 'content.json'), { force: true });
@@ -408,7 +438,10 @@ export async function installInto(profile: Profile, gameDir: string, file: strin
   const packFiles = await fs.readFile(packSnapshot(gameDir), 'utf8').catch(() => undefined);
   const info = await installMrpack(file, gameDir, onStage, (rel) => includePath(CLOUD_PARTS)(rel) && !isSkipped(rel, skip));
   if (packFiles === undefined) await fs.rm(packSnapshot(gameDir), { force: true });
-  else await fs.writeFile(packSnapshot(gameDir), packFiles);
+  else {
+    await fs.writeFile(packSnapshot(gameDir), packFiles);
+    await followPackMods(gameDir, packMods);
+  }
   Object.assign(profile, { versionId: info.gameVersion, loader: info.loader, loaderVersion: info.loaderVersion });
   if (summary.settings) {
     applySettings(profile, summary.settings, true);

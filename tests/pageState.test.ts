@@ -191,12 +191,23 @@ describe('files to download by hand from CurseForge', () => {
   it('are asked about for the profile the mod went to, not the one picked meanwhile', async () => {
     const opened: string[] = [];
     let picked = 'A';
-    const { installHit } = runSource(APP, ['async function installHit('], {
+    const { installHit } = runSource(APP, ['const contentPlace = ', 'async function installHit('], {
       contentType: 'mod', contentSource: 'curseforge', contentProfileId: () => picked, installing: new Set(), renderContent: () => {}, refreshInstalled: async () => {},
       api: { installContent: async () => { picked = 'B'; return { manual: [file] }; } }, openManual: async (id: string) => void opened.push(id),
     }, ['installHit']);
     await installHit({ id: '1', title: 'x' });
     assert.deepEqual(opened, ['A']);
+  });
+
+  it('a datapack goes to the profile its world was picked from, also when an import showed another one meanwhile', async () => {
+    const calls: unknown[][] = [];
+    let picked = 'A';
+    const { installHit } = runSource(APP, ['const contentPlace = ', 'async function installHit('], {
+      contentType: 'datapack', contentSource: 'modrinth', contentProfileId: () => picked, installing: new Set(), renderContent: () => {},
+      profileFiles: { pickWorld: async () => { picked = 'B'; return 'World'; } }, api: { installDatapack: async (...args: unknown[]) => void calls.push(args.slice(0, 2)) },
+    }, ['installHit']);
+    await installHit({ id: '1', title: 'x' });
+    assert.deepEqual(calls, [['A', 'World']]);
   });
 
   it('stay on the list, like the new name in "Co pomijać", when the profile form was saved during the download', async () => {

@@ -10,7 +10,7 @@ import {
   searchCurseForge, setCurseForgeServer, updateCurseForgePack,
   type CfFile, type CfMod,
 } from '../src/main/curseforge';
-import { listInstalled } from '../src/main/modrinth';
+import { dropOldPackFiles, listInstalled, writePackSnapshot } from '../src/main/modrinth';
 
 const sha1 = (b: Buffer) => createHash('sha1').update(b).digest('hex');
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-cf-'));
@@ -266,6 +266,16 @@ describe('curseforge content', () => {
     assert.deepEqual(await fs.readdir(path.join(game, 'mods')), ['Lib.jar']);
     assert.equal(await fs.readFile(path.join(game, 'mods', 'Lib.jar'), 'utf8'), 'lib 2');
     assert.deepEqual((await listInstalled(game)).map((i) => [i.filename, i.projectId]), [['Lib.jar', '2']]);
+  });
+
+  it('a mod of the modpack updated under the same file name stays the modpack\'s', async () => {
+    const game = await tmp();
+    await fs.mkdir(path.join(game, 'mods'), { recursive: true });
+    await fs.writeFile(path.join(game, 'mods', 'lib.jar'), 'old');
+    await writePackSnapshot(game, [{ path: 'mods/lib.jar', sha1: createHash('sha1').update('old').digest('hex') }]);
+    await installCurseForgeProject(game, '2', 'mod', '1.20.1', 'fabric');
+    await dropOldPackFiles(game, () => false);
+    assert.deepEqual(await fs.readdir(path.join(game, 'mods')), []);
   });
 
   it('a mod switched off stays off when its new version has the same file name', async () => {

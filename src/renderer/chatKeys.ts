@@ -39,6 +39,7 @@ export function chatKeysErrorText(raw: string): string | undefined {
     case 'bad_backup': return t('Kopia klucza na serwerze nie pasuje do konta. Nie użyto jej.');
     case 'changed': return t('Klucz tego urządzenia zmienił się. Sprawdź kod jeszcze raz.');
     case 'not_found': return t('Tego urządzenia już nie ma.');
+    case 'other_account': return t('W międzyczasie zmieniło się konto. Nic nie zapisano, spróbuj ponownie.');
     default: return undefined;
   }
 }

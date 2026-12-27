@@ -370,6 +370,13 @@ export class ChatKeys {
 
   // ---------- the password backup ----------
 
+  /** The key sealed with the password. It takes a moment: another account picked meanwhile must not get this one's backup over its own. */
+  private async sealFor(me: string, key: DeviceKey, password: string): Promise<string> {
+    const blob = await sealBackup(key, password, me, this.deps.scrypt ?? SCRYPT);
+    if (this.deps.me() !== me) throw new Error('other_account');
+    return blob;
+  }
+
   /** "Kopia klucza czatu": a new backup key, sealed with the password; then the history this launcher reads is wrapped for it. */
   async setBackup(password: string) {
     const me = this.deps.me();
@@ -377,7 +384,7 @@ export class ChatKeys {
     const problem = passwordProblem(password);
     if (problem) throw new Error(problem);
     const key = newDeviceKey();
-    const blob = await sealBackup(key, password, me, this.deps.scrypt ?? SCRYPT);
+    const blob = await this.sealFor(me, key, password);
     await this.deps.call('POST', '/v1/chat-keys/backup', { device: key.device, pub: key.publicKey, blob });
     // a backup replaced: the old one's hand-over is moot
     for (const s of this.deps.shares().filter((x) => x.account === me && x.backup)) this.saveShare(s, true);
@@ -395,7 +402,7 @@ export class ChatKeys {
     const problem = passwordProblem(next);
     if (problem) throw new Error(problem);
     const key = await this.unlockKey(current);
-    const blob = await sealBackup(key, next, me, this.deps.scrypt ?? SCRYPT);
+    const blob = await this.sealFor(me, key, next);
     await this.deps.call('POST', '/v1/chat-keys/backup', { device: key.device, pub: key.publicKey, blob });
     return this.refresh();
   }

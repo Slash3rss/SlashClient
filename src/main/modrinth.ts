@@ -380,10 +380,12 @@ export async function removeContent(gameDir: string, type: ContentType, filename
   else await fs.rm(file, { force: true });
   await fs.rm(`${file}.disabled`, { force: true });
   await changeManifest(gameDir, (current) => current.filter((m) => !(m.type === type && m.filename === filename)));
-  if (replacedBy) await inTurn(() => replacePackFile(gameDir, `${FOLDERS[type]}/${filename}`, replacedBy));
+  if (replacedBy) await packFileUpdated(gameDir, type, filename, replacedBy);
 }
 
-/** A modpack's file updated on its own stays the pack's: the pack's next version replaces it, not adds a second one next to it. */
+/** A modpack's file updated on its own (`by`, also under the same name) stays the pack's: the pack's next version replaces it, not adds a second one next to it. */
+export const packFileUpdated = (gameDir: string, type: ContentType, filename: string, by: string) => inTurn(() => replacePackFile(gameDir, `${FOLDERS[type]}/${filename}`, by));
+
 async function replacePackFile(gameDir: string, rel: string, by: string): Promise<void> {
   const files = await readPackSnapshot(gameDir);
   const at = files.findIndex((f) => path.normalize(typeof f === 'string' ? f : f.path) === path.normalize(rel));
@@ -472,6 +474,7 @@ export async function installProject(
       return;
     }
     if (type === 'mod') await present.add(path.basename(dest));
+    await packFileUpdated(gameDir, type, path.basename(dest), dest);
     if (keepDisabled) await fs.rename(dest, `${dest}.disabled`);
 
     const entry: ManifestEntry = {
@@ -633,7 +636,7 @@ export async function packTarget(gameDir: string, rel: string): Promise<string |
 }
 
 /** A mod file's own id (undefined: no such file, or not a mod). */
-async function modIdOf(file: string): Promise<string | undefined> {
+export async function modIdOf(file: string): Promise<string | undefined> {
   const data = await fs.readFile(file).catch(() => undefined);
   return data && readModMeta(data, path.basename(file))?.ids[0];
 }

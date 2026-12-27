@@ -3112,10 +3112,9 @@ async function checkContentUpdates(force = false) {
   }
 }
 
-async function applyUpdates(items: { type: string; projectId: string; latestVersionId: string; title: string; source?: 'curseforge' }[]) {
+async function applyUpdates(items: { type: string; projectId: string; latestVersionId: string; title: string; source?: 'curseforge' }[], profileId = contentProfileId()) {
   if (!items.length) return;
   // another profile may be on screen (with its own list of updates) by the time these are in
-  const profileId = contentProfileId();
   try {
     await api.updateContent(profileId, items);
   } catch (err) {
@@ -3577,6 +3576,9 @@ function projectIcon(url?: string) {
   return img;
 }
 
+/** Where a hit goes, read before a window asks something: an import that ends meanwhile puts its own profile on screen. */
+const contentPlace = () => ({ profileId: contentProfileId(), type: contentType, source: contentSource });
+
 /** Whether an installed item is this search hit (the same project on the same site). */
 const sameProject = (i: InstalledItem, hit: ProjectHit) => i.projectId === hit.id && (i.source ?? 'modrinth') === contentSource;
 
@@ -3587,24 +3589,31 @@ function hitCard(hit: ProjectHit): HTMLElement {
     installing.has(hit.id) ? 'Instaluję…' : isInstalled ? 'Zainstalowany' : contentType === 'modpack' ? 'Utwórz profil' : 'Instaluj');
   btn.addEventListener('click', () => installHit(hit));
   const pick = el('button', { type: 'button', className: 'icon-btn', title: t('Wybierz wersję') }, el('i', { className: 'fa-solid fa-code-branch' }));
-  pick.addEventListener('click', async () => {
-    const v = await chooseVersion({ title: hit.title, projectId: hit.id, type: contentType, profileId: contentProfileId(), source: contentSource });
-    if (v) installHit(hit, v.id);
-  });
+  const choose = async (at = contentPlace()) => {
+    const v = await chooseVersion({ title: hit.title, projectId: hit.id, ...at });
+    if (v) installHit(hit, v.id, at);
+  };
+  pick.addEventListener('click', () => choose());
   const extra: HTMLElement[] = [];
   const preview: HTMLElement[] = [];
   // a resource pack's textures next to the game's, before installing it (packPreview.ts)
   if (contentType === 'resourcepack' && !hit.manualOnly) {
     const eye = el('button', { type: 'button', className: 'icon-btn', title: t('Podgląd tekstur') }, el('i', { className: 'fa-solid fa-eye' }));
-    eye.addEventListener('click', () => openPackPreview({ api, profileId: contentProfileId, source: () => contentSource, install: () => installHit(hit) }, hit));
+    eye.addEventListener('click', () => {
+      const at = contentPlace();
+      openPackPreview({ api, profileId: () => at.profileId, source: () => at.source, install: () => installHit(hit, undefined, at) }, hit);
+    });
     preview.push(eye);
   }
   // the details window with the project's pictures (projectDetails.ts): the icon, the title or the button
-  const details = () => openProjectDetails({
-    api, source: contentSource, type: contentType, installed: isInstalled,
-    installLabel: isInstalled ? t('Zainstalowany') : contentType === 'modpack' ? t('Utwórz profil') : t('Instaluj'),
-    install: () => installHit(hit), chooseVersion: () => pick.click(), fmtCount,
-  }, hit);
+  const details = () => {
+    const at = contentPlace();
+    openProjectDetails({
+      api, source: at.source, type: at.type, installed: isInstalled,
+      installLabel: isInstalled ? t('Zainstalowany') : at.type === 'modpack' ? t('Utwórz profil') : t('Instaluj'),
+      install: () => installHit(hit, undefined, at), chooseVersion: () => choose(at), fmtCount,
+    }, hit);
+  };
   const info = el('button', { type: 'button', className: 'icon-btn', title: t('Szczegóły') }, el('i', { className: 'fa-solid fa-circle-info' }));
   info.addEventListener('click', details);
   const logo = projectIcon(hit.iconUrl);
@@ -3846,8 +3855,9 @@ function installedCard(item: InstalledItem): HTMLElement {
   if (item.projectId) {
     const versions = el('button', { type: 'button', className: 'icon-btn', title: t('Zmień wersję') }, el('i', { className: 'fa-solid fa-code-branch' }));
     versions.addEventListener('click', async () => {
-      const v = await chooseVersion({ title: item.title, projectId: item.projectId!, type: item.type, currentVersionId: item.versionId, profileId: contentProfileId(), source: item.source ?? 'modrinth' });
-      if (v) applyUpdates([{ type: item.type, projectId: item.projectId!, latestVersionId: v.id, title: item.title, source: item.source }]);
+      const profileId = contentProfileId();
+      const v = await chooseVersion({ title: item.title, projectId: item.projectId!, type: item.type, currentVersionId: item.versionId, profileId, source: item.source ?? 'modrinth' });
+      if (v) applyUpdates([{ type: item.type, projectId: item.projectId!, latestVersionId: v.id, title: item.title, source: item.source }], profileId);
     });
     actions.push(versions);
   }
@@ -4015,19 +4025,18 @@ async function searchContent(append = false) {
   renderContent();
 }
 
-async function installHit(hit: ProjectHit, versionId?: string) {
+async function installHit(hit: ProjectHit, versionId?: string, { profileId, type, source } = contentPlace()) {
   // a datapack goes into one world: ask which before anything starts
-  const world = contentType === 'datapack' ? await profileFiles.pickWorld(contentProfileId(), hit.title) : undefined;
-  if (contentType === 'datapack' && !world) return;
+  const world = type === 'datapack' ? await profileFiles.pickWorld(profileId, hit.title) : undefined;
+  if (type === 'datapack' && !world) return;
   installing.add(hit.id);
   renderContent();
   try {
     // progress and the result are shown in the task panel (see the task section)
-    if (contentType === 'modpack') offerManual(await api.installModpack(hit.id, hit.title, hit.iconUrl, versionId, contentSource));
-    else if (world) await api.installDatapack(contentProfileId(), world, hit.id, hit.title, hit.iconUrl, versionId);
+    if (type === 'modpack') offerManual(await api.installModpack(hit.id, hit.title, hit.iconUrl, versionId, source));
+    else if (world) await api.installDatapack(profileId, world, hit.id, hit.title, hit.iconUrl, versionId);
     else {
-      const profileId = contentProfileId();
-      const res: { manual: ManualFile[] } = await api.installContent(profileId, hit.id, contentType, hit.title, hit.iconUrl, versionId, contentSource);
+      const res: { manual: ManualFile[] } = await api.installContent(profileId, hit.id, type, hit.title, hit.iconUrl, versionId, source);
       await refreshInstalled();
       if (res.manual.length) await openManual(profileId);
     }
