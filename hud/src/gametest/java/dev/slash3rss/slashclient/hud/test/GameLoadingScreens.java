@@ -118,6 +118,16 @@ public class GameLoadingScreens implements FabricClientGameTest {
 		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
 		context.waitTicks(4);
 		context.takeScreenshot("menu-christmas");
+		// today's clock moves the snow, the confetti and the bats: 12 pixels in a second, going round
+		long now = System.currentTimeMillis();
+		for (int i = 0; i < 100; i++) {
+			int from = dev.slash3rss.slashclient.hud.ui.Season.moved(now + i * 1000L, 12, 380), to = dev.slash3rss.slashclient.hud.ui.Season.moved(now + i * 1000L + 1000, 12, 380);
+			int went = Math.floorMod(to - from, 380);
+			if (went != 12) throw new AssertionError("The snow went " + went + " pixels in a second");
+		}
+		long fallen = System.currentTimeMillis() + 1500;
+		while (System.currentTimeMillis() < fallen) context.waitTick();
+		context.takeScreenshot("menu-christmas-later");
 		// the New Year: night blue with gold and silver, fireworks, gold sparkles on the logo and the wish with the year
 		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.ui.Season.forTest = dev.slash3rss.slashclient.hud.ui.Season.NEW_YEAR);
 		context.setScreen(GameLoadingScreens::levelLoading);

@@ -101,6 +101,8 @@ public final class SkyCase {
 		String lastType = "";
 		/** Log lines already added by hand (with their time), so pasting the same part twice adds nothing. */
 		List<String> imported = new ArrayList<>();
+		/** Which case each of those lines was counted for, so a reset case's can be added again; "" when it is not known. */
+		Map<String, String> importedFrom = new HashMap<>();
 
 		Stats of(String type) {
 			return cases.computeIfAbsent(type, k -> new Stats()).fixed();
@@ -150,6 +152,14 @@ public final class SkyCase {
 				unstack(s);
 			}
 			seed(lifetime);
+			if (lifetime.imported == null) lifetime.imported = new ArrayList<>();
+			if (lifetime.importedFrom == null) lifetime.importedFrom = new HashMap<>();
+			// added by a version that did not keep the case: the newer line names it, an older one's stays unknown (and
+			// is never forgotten: it could be counted twice)
+			for (String line : lifetime.imported) {
+				String[] opened = parseOpened(chatOf(line));
+				lifetime.importedFrom.putIfAbsent(line, opened == null ? "" : caseNamed(opened[1]));
+			}
 		}
 		return lifetime;
 	}
@@ -409,8 +419,10 @@ public final class SkyCase {
 		final boolean opened;
 		/** Seconds of the day; -1 when the line has no time. */
 		final int at;
-		/** A line of it was added before, so the win is counted already. */
-		boolean known;
+		/** A line of it was added before, so the win is counted already: the case it was counted for ("" when not known); null for a new win. */
+		String known;
+		/** Its lines not added before. */
+		final List<String> lines = new ArrayList<>(2);
 
 		LogWin(String reward, boolean opened, int at) {
 			this.reward = reward;
@@ -425,43 +437,74 @@ public final class SkyCase {
 		}
 	}
 
+	/** Where a line pasted right after a win line without a new line between begins: at its time, or its "SkyCase »". */
+	private static final Pattern GLUED = Pattern.compile("(?=\\[[^\\[\\]]*\\d{2}:\\d{2}:\\d{2}[^\\[\\]]*\\]\\s*\\[)|(?<=!)(?=SkyCase\\s*(?:»|>>))");
+
+	/** The line said by the chat, without the log's start of a line. */
+	private static String chatOf(String line) {
+		return LOG_PREFIX.matcher(line).replaceFirst("");
+	}
+
 	/**
 	 * Wins the counter missed, added by hand from a part of the game's log (logs/latest.log) pasted
 	 * in: SkyUp's lines of both kinds, of the newer one only the player's own; a win said in both
 	 * counts once. A line added before is not added again, and one that is there more times than
-	 * before (the same win a few times within a second) adds only the rest. How many wins were added.
+	 * before (the same win a few times within a second) adds only the rest. The same part pasted twice
+	 * into one box is seen by its time going back: from there it is read as a paste of its own. (With no
+	 * times, or all within one second, it cannot be told from the same wins again, and they count.)
+	 * How many wins were added.
 	 */
 	public static int addFromLog(String text, String player) {
 		Data life = lifetime();
-		if (life.imported == null) life.imported = new ArrayList<>();
 		long now = System.currentTimeMillis();
-		// how many times each line was added before this paste
-		Map<String, Integer> before = new HashMap<>();
-		for (String line : life.imported) before.merge(line, 1, Integer::sum);
+		// how many times each line was added so far, and how many times it came since the log's time last went back
+		Map<String, Integer> have = new HashMap<>(), seen = new HashMap<>();
+		for (String line : life.imported) have.merge(line, 1, Integer::sum);
+		java.util.Set<String> pasted = new java.util.HashSet<>();
 		int had = life.imported.size();
 		List<LogWin> wins = new ArrayList<>();
-		// the last win, while its other line may still come
+		// the last win, while its other line may still come (past midnight too)
 		LogWin last = null;
+		int latest = -1, lastChat = -1;
 		for (String raw : text.split("\\r?\\n")) {
-			String line = raw.strip();
-			if (line.isEmpty()) continue;
-			Matcher time = LOG_TIME.matcher(line);
-			int at = time.find() ? (Integer.parseInt(time.group(1)) * 60 + Integer.parseInt(time.group(2))) * 60 + Integer.parseInt(time.group(3)) : -1;
-			String chat = LOG_PREFIX.matcher(line).replaceFirst("");
-			String[] opened = parseOpened(chat);
-			String reward = opened == null ? parse(chat) : opened[0].equalsIgnoreCase(player) ? opened[2] : null;
-			if (reward == null) {
-				// with no times only two lines in a row are one win
-				if (last != null && last.at < 0) last = null;
-				continue;
+			// only a win line is taken apart: what a player writes in the chat is no line of the log
+			String whole = chatOf(raw.strip());
+			String[] parts = parse(whole) != null || parseOpened(whole) != null ? GLUED.split(raw.strip()) : new String[] { raw };
+			for (int i = 0; i < parts.length; i++) {
+				String line = parts[i].strip();
+				if (line.isEmpty()) continue;
+				Matcher time = LOG_TIME.matcher(line);
+				int at = time.find() ? (Integer.parseInt(time.group(1)) * 60 + Integer.parseInt(time.group(2))) * 60 + Integer.parseInt(time.group(3)) : -1;
+				boolean said = line.contains("[CHAT]");
+				// the chat's lines are always in order; the game's other threads may be written a moment late
+				if (i > 0 || at >= 0 && (said && at < lastChat || at < latest - 2)) {
+					seen.clear();
+					latest = lastChat = -1;
+				}
+				latest = Math.max(latest, at);
+				if (said && at >= 0) lastChat = at;
+				String chat = chatOf(line);
+				String[] opened = parseOpened(chat);
+				String reward = opened == null ? parse(chat) : opened[0].equalsIgnoreCase(player) ? opened[2] : null;
+				if (reward == null) {
+					// with no times only two lines in a row are one win
+					if (last != null && last.at < 0) last = null;
+					continue;
+				}
+				LogWin win = last;
+				if (win != null && win.pair(reward, opened != null, at)) last = null;
+				else wins.add(last = win = new LogWin(reward, opened != null, at));
+				// the line naming the case is right, whichever came first
+				if (opened != null) win.type = caseNamed(opened[1]);
+				pasted.add(line);
+				int times = seen.merge(line, 1, Integer::sum);
+				if (times <= have.getOrDefault(line, 0)) win.known = life.importedFrom.getOrDefault(line, "");
+				else {
+					life.imported.add(line);
+					have.put(line, times);
+					win.lines.add(line);
+				}
 			}
-			LogWin win = last;
-			if (win != null && win.pair(reward, opened != null, at)) last = null;
-			else wins.add(last = win = new LogWin(reward, opened != null, at));
-			// the line naming the case is right, whichever came first
-			if (opened != null) win.type = caseNamed(opened[1]);
-			if (before.merge(line, -1, Integer::sum) >= 0) win.known = true;
-			else life.imported.add(line);
 		}
 		// the case looked at last stays as the game had it, for the next win in the chat
 		String type = contextType;
@@ -469,15 +512,29 @@ public final class SkyCase {
 		boolean fromWindow = contextFromWindow;
 		int added = 0;
 		for (LogWin win : wins) {
-			if (win.known) continue;
-			won(win.type, win.reward, now, false);
-			added++;
+			String from = win.known;
+			if (from == null) {
+				from = won(win.type, win.reward, now, false);
+				added++;
+			}
+			// one line counted for two cases: neither's, so a reset of one does not bring back the other's win
+			for (String line : win.lines) life.importedFrom.merge(line, from, (a, b) -> a.equals(b) ? a : "");
 		}
 		contextType = type;
 		contextAt = typeAt;
 		contextFromWindow = fromWindow;
-		if (life.imported.size() > had) save();
-		while (life.imported.size() > 5000) life.imported.remove(0);
+		if (life.imported.size() > had) {
+			// the oldest are forgotten, but none of those just pasted: the same long log again must add nothing
+			// shortcut: a log of over 5000 win lines pasted again after other parts adds its forgotten lines anew, raise the 5000 if one comes
+			List<String> kept = new ArrayList<>(life.imported.stream().filter(l -> !pasted.contains(l)).toList());
+			List<String> fresh = life.imported.stream().filter(pasted::contains).toList();
+			int room = Math.max(5000, fresh.size()) - fresh.size();
+			if (kept.size() > room) kept.subList(0, kept.size() - room).clear();
+			kept.addAll(fresh);
+			life.imported = kept;
+			life.importedFrom.keySet().retainAll(new java.util.HashSet<>(kept));
+			save();
+		}
 		return added;
 	}
 
@@ -1013,11 +1070,14 @@ public final class SkyCase {
 		return s.replace('.', ',');
 	}
 
-	/** A case's wins forgotten, this session's and the saved ones (what it gives stays). */
+	/** A case's wins forgotten, this session's and the saved ones, also those added from the log, which can be added again (what it gives stays). */
 	static void reset(String type) {
 		session.cases.remove(type);
 		recent.removeIf(d -> d.type().equals(type));
-		Stats s = lifetime().cases.get(type);
+		Data life = lifetime();
+		life.imported.removeIf(line -> type.equals(life.importedFrom.get(line)));
+		life.importedFrom.values().removeIf(type::equals);
+		Stats s = life.cases.get(type);
 		if (s != null) {
 			if (UNASSIGNED.equals(type)) lifetime().cases.remove(type);
 			else {

@@ -710,6 +710,8 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 
 	/** Asking before a server is deleted: a small window over the list, in our look. */
 	private void drawConfirm(GuiGraphicsExtractor g, int mx, int my) {
+		// the cards and buttons under it do not take clicks: one beside the question only closes it
+		hits.clear();
 		Ui.layer(g);
 		g.fill(0, 0, width, height, 0xA0000000);
 		int dw = Math.min(260, width - 24);
@@ -799,7 +801,12 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 	}
 
 	private void askDelete() {
-		if (selected instanceof ServerData d && !PinnedServer.is(d)) confirm = d;
+		if (!(selected instanceof ServerData d) || PinnedServer.is(d)) return;
+		// asked with the Delete key while the mouse holds a server or the scrollbar: let go of, it would move under the question
+		drop();
+		bar.release();
+		hits.clear();
+		confirm = d;
 	}
 
 	/** Deleting the game's way (it also saves the list), after the question was answered. */
@@ -945,12 +952,14 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 	@Override
 	//#if MC >= 1.21.9
 	public boolean charTyped(net.minecraft.client.input.CharacterEvent e) {
-		if (search != null && confirm == null && !search.isFocused()) setFocused(search);
+		if (confirm != null) return true;
+		if (search != null && !search.isFocused()) setFocused(search);
 		return super.charTyped(e);
 	}
 	//#else
 	//$ public boolean charTyped(char c, int modifiers) {
-	//$ 	if (search != null && confirm == null && !search.isFocused()) setFocused(search);
+	//$ 	if (confirm != null) return true;
+	//$ 	if (search != null && !search.isFocused()) setFocused(search);
 	//$ 	return super.charTyped(c, modifiers);
 	//$ }
 	//#endif

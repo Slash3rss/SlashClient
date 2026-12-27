@@ -133,7 +133,7 @@ public class KeyPresetsScreen extends Screen {
 			if (visible) hits.add(new Hit(bx, ry + 2, lw, 17, () -> load(p.name)));
 			Component label = Ui.text(p.name);
 			if (active) label = label.copy().append(Ui.tr("slashclient-hud.keyPresets.active").withStyle(s -> s.withColor(Ui.MUTED)));
-			Ui.draw(g, Ui.fit(asking ? Ui.tr("slashclient-hud.keyPresets.deleteAsk", p.name) : label, bx - x - 6), x, ry + 6, asking ? 0xF87171 : active ? Ui.ACCENT_LIGHT : Ui.TEXT_2);
+			Ui.draw(g, Ui.fit(asking ? Ui.tr("slashclient-hud.keyPresets.deleteAsk", p.name) : label, bx - x - 6), x, ry + 6, asking ? 0xFFF87171 : active ? Ui.ACCENT_LIGHT : Ui.TEXT_2);
 		}
 		Ui.end();
 		g.disableScissor();

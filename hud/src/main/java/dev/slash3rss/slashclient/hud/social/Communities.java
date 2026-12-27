@@ -413,7 +413,8 @@ public final class Communities {
 				if (chat != null) add(chat, m);
 				boolean mine = m.from().equals(Social.myId());
 				boolean open = m.channel().equals(viewing);
-				bump(m, !mine && !open);
+				// unread also with the channel open: that is what markRead tells the server about
+				bump(m, !mine);
 				if (open && !mine) markRead(c.id(), m.channel());
 				else if (!mine && ("all".equals(c.notifyMode()) || "mentions".equals(c.notifyMode()) && m.mentionsMe())) Social.toast(c.name() + " · " + m.author(), toastText(m), "m-players");
 				// a channel not open: its picture or poll is fetched with it when it opens
@@ -470,7 +471,7 @@ public final class Communities {
 		return p != null ? Component.translatable("slashclient-hud.poll.toast", p.question()).getString() : ChatGifs.shown(m.text());
 	}
 
-	/** One more message: up the list, unread (and a mention) unless it is open or ours. */
+	/** One more message: up the list, unread (and a mention) unless it is ours. */
 	private static void bump(Message m, boolean unread) {
 		List<Community> next = new ArrayList<>();
 		for (Community c : list) {
@@ -605,14 +606,7 @@ public final class Communities {
 	}
 
 	private static void markRead(String communityId, String channelId) {
-		if (!read(communityId, channelId)) return;
-		Thread.ofVirtual().start(() -> {
-			try {
-				Social.api("POST", "/v1/communities/" + communityId + "/channels/" + channelId + "/read", null);
-			} catch (Exception ignored) {
-				// shows as unread a little longer; harmless
-			}
-		});
+		if (read(communityId, channelId)) Social.sendRead("/v1/communities/" + communityId + "/channels/" + channelId + "/read");
 	}
 
 	/** The first page of members, for the read-only view. */

@@ -64,6 +64,33 @@ public final class SkyCaseTestHooks {
 		return screen.addedForTest();
 	}
 
+	/** What the open window's box holds. */
+	public static String importText() {
+		return Compat.screen(Minecraft.getInstance()) instanceof SkyCaseImportScreen screen ? screen.textForTest() : "no window";
+	}
+
+	/** "Reset" on a case. */
+	public static void resetCase(String type) {
+		SkyCase.reset(type);
+	}
+
+	/** Saved and read back; `old`: the file as older versions left it, without the case of each added line. How many added lines it holds. */
+	public static int reloadSaved(boolean old) {
+		SkyCase.save();
+		SkyCase.reloadForTest();
+		SkyTasks.awaitWrites();
+		try {
+			var saved = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(SkyCase.FILE)).getAsJsonObject();
+			if (old) {
+				saved.remove("importedFrom");
+				java.nio.file.Files.writeString(SkyCase.FILE, saved.toString());
+			}
+			return saved.getAsJsonArray("imported").size();
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
 	/** A part of the log added at once: how many wins it added. */
 	public static int addLog(String text) {
 		return SkyCase.addFromLog(text, playerName());

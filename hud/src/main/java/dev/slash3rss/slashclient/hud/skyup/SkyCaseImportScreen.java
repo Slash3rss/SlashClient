@@ -76,12 +76,19 @@ public class SkyCaseImportScreen extends Screen {
 	}
 
 	void add() {
-		added = SkyCase.addFromLog(text, minecraft.player == null ? "" : minecraft.player.getGameProfile().name());
+		int wins = SkyCase.addFromLog(text, minecraft.player == null ? "" : minecraft.player.getGameProfile().name());
+		// empty for the next part of the log, not pasted after this one
+		box.setValue("");
+		added = wins;
 	}
 
 	/** For the test: pastes the text, as Ctrl+V would. */
 	void paste(String value) {
 		box.setValue(value);
+	}
+
+	String textForTest() {
+		return text;
 	}
 
 	int addedForTest() {

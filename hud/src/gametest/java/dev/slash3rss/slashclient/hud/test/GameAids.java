@@ -182,10 +182,39 @@ public class GameAids implements FabricClientGameTest {
 			if (!p[0].equals("key.keyboard.space") || !p[1].equals("key.keyboard.k,1,PvP") || !p[2].equals("1")) throw new AssertionError("Key presets: " + presets);
 			context.waitTicks(5);
 			context.takeScreenshot("aids-key-presets");
+			// the bin clicked once: the question is written in red in the preset's row
+			context.runOnClient(mc -> {
+				var s = dev.slash3rss.slashclient.hud.Compat.screen(mc);
+				TestHooks.mouse("press", new double[] { (s.width + Math.min(s.width - 24, 340)) / 2.0 - 20, (s.height - 150) / 2.0 + 86 });
+			});
+			context.waitTicks(3);
+			int[] at = context.computeOnClient(mc -> {
+				var s = dev.slash3rss.slashclient.hud.Compat.screen(mc);
+				return new int[] { s.width, (s.width - Math.min(s.width - 24, 340)) / 2 + 12, (s.height - 150) / 2 + 80 };
+			});
+			redText(context.takeScreenshot("aids-key-presets-delete"), at);
 			context.runOnClient(mc -> TestHooks.reportAudit());
 			context.runOnClient(mc -> TestHooks.keyPresetsCleanUp(p[3]));
 			context.runOnClient(mc -> TestHooks.audit(false));
 			context.setScreen(() -> null);
+		}
+	}
+
+	/** Red letters in the 100×12 GUI pixels from `at` (the screen's width, x, y). */
+	private static void redText(java.nio.file.Path shot, int[] at) {
+		try {
+			var img = javax.imageio.ImageIO.read(shot.toFile());
+			double scale = img.getWidth() / (double) at[0];
+			int red = 0;
+			for (int x = (int) (at[1] * scale); x < (at[1] + 100) * scale; x++) {
+				for (int y = (int) (at[2] * scale); y < (at[2] + 12) * scale; y++) {
+					var c = new java.awt.Color(img.getRGB(x, y));
+					if (c.getRed() > 200 && c.getGreen() < 130 && c.getBlue() < 130) red++;
+				}
+			}
+			if (red < 50) throw new AssertionError("The question before deleting a key preset is not to be seen: " + red + " red pixels");
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
 		}
 	}
 }

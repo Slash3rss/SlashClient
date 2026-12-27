@@ -18,6 +18,9 @@ import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.util.List;
+import dev.slash3rss.slashclient.hud.social.Social;
+import dev.slash3rss.slashclient.hud.social.ChatEditsTestHooks;
 
 /**
  * Group chats and clans in the game (made-up data, no launcher): the friends window with the
@@ -97,6 +100,8 @@ public class GameGroupsClans implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.audit(false));
 			if (!problems.isEmpty()) throw new AssertionError("Layout problems:\n" + problems);
 			context.setScreen(() -> null);
+			readWhileOpen(context);
+			longList(context);
 
 			// the clan's tag by the name: above the head and on the tab list
 			String shown = context.computeOnClient(mc -> SocialTestHooks.ownClan("WOLF"));
@@ -122,6 +127,126 @@ public class GameGroupsClans implements FabricClientGameTest {
 			context.setScreen(() -> null);
 		}
 		context.runOnClient(mc -> TestHooks.vanillaMenu());
+	}
+
+	/** Messages coming while their chat is on screen: the server is told they are read, once for a few in a row. */
+	private static void readWhileOpen(ClientGameTestContext context) {
+		List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+		Social.fakeLauncher = path -> {
+			if (path.endsWith("/read")) asked.add(path);
+			return new com.google.gson.JsonObject();
+		};
+		context.runOnClient(mc -> SocialTestHooks.viewGroup("ekipa"));
+		context.setScreen(() -> new FriendsScreen(null));
+		context.waitTicks(3);
+		for (int i = 0; i < 3; i++) incoming(context, 40 + i, "ola");
+		int unread = context.computeOnClient(mc -> Groups.group("ekipa").unread());
+		pause(context, 1000);
+		if (unread != 0 || !asked.equals(List.of("/v1/groups/ekipa/read"))) throw new AssertionError("Three messages in the open group: " + unread + " unread, the server told " + asked);
+		incoming(context, 43, "ola");
+		pause(context, 1000);
+		// our own from the phone is nothing to read
+		incoming(context, 44, "me");
+		pause(context, 600);
+		if (asked.size() != 2) throw new AssertionError("One more message in the open group, the server told " + asked);
+		Social.fakeLauncher = null;
+	}
+
+	private static void incoming(ClientGameTestContext context, long id, String from) {
+		context.runOnClient(mc -> {
+			try {
+				ChatEditsTestHooks.event("group-message", ChatEditsTestHooks.message(id, from, null, "ekipa", "Halo", System.currentTimeMillis(), 0, false));
+			} catch (Exception e) {
+				throw new RuntimeException(e);
+			}
+		});
+	}
+
+	/** Real time, not ticks: the request goes a moment after the message. */
+	private static void pause(ClientGameTestContext context, long ms) {
+		long until = System.currentTimeMillis() + ms;
+		while (System.currentTimeMillis() < until) context.waitTick();
+	}
+
+	/** More requests, groups and friends than fit on the left: the wheel over them reaches the last one, over the chat it moves the messages; a begun message stays in its chat. */
+	private static void longList(ClientGameTestContext context) {
+		context.runOnClient(mc -> {
+			List<Social.Friend> friends = new java.util.ArrayList<>();
+			for (int i = 1; i <= 20; i++) friends.add(new Social.Friend("f" + i, "Znajomy " + i, "znajomy" + i, i < 8 ? "online" : "offline", "launcher", "", 0, 0));
+			Social.friendsForTest(friends);
+			Social.incomingForTest(List.of(new Social.Request("r1", "Prosi1", "prosi1"), new Social.Request("r2", "Prosi2", "prosi2")));
+			SocialTestHooks.viewGroup("ekipa");
+			TestHooks.audit(true);
+		});
+		FriendsScreen[] s = new FriendsScreen[1];
+		context.setScreen(() -> s[0] = new FriendsScreen(null));
+		context.waitTicks(5);
+		context.takeScreenshot("groups-long-list");
+		context.runOnClient(mc -> {
+			double[] row = s[0].lastRowForTest();
+			for (int i = 0; i < 50; i++) TestHooks.scroll(row[0], row[1], -1);
+		});
+		context.waitTicks(3);
+		context.takeScreenshot("groups-long-list-scrolled");
+		String scrolled = context.computeOnClient(mc -> s[0].scrolledForTest());
+		context.runOnClient(mc -> TestHooks.mouse("press", s[0].lastRowForTest()));
+		String chat = context.computeOnClient(mc -> s[0].chatForTest());
+		if (!chat.equals("friend f20") || scrolled.startsWith("0 ") || !scrolled.endsWith(" 0")) throw new AssertionError("The last of 20 friends, scrolled to and clicked: " + chat + ", scrolled " + scrolled);
+		// over the messages the wheel leaves the list alone
+		context.runOnClient(mc -> {
+			s[0].selectGroup("ekipa");
+		});
+		for (int i = 0; i < 30; i++) incoming(context, 100 + i, "ola");
+		context.waitTicks(3);
+		context.runOnClient(mc -> TestHooks.scroll(s[0].width / 2.0 + 60, s[0].height / 2.0, 2));
+		String both = context.computeOnClient(mc -> s[0].scrolledForTest());
+		if (!both.equals(scrolled.split(" ")[0] + " 40")) throw new AssertionError("The wheel over the messages: " + both + " after " + scrolled);
+		String problems = context.computeOnClient(mc -> {
+			TestHooks.reportAudit();
+			TestHooks.audit(false);
+			return SocialTestHooks.problems();
+		});
+		if (!problems.isEmpty()) throw new AssertionError("Layout problems in the long list:\n" + problems);
+
+		// a message begun: there after another size of the window and after another screen, not in another chat
+		context.runOnClient(mc -> s[0].typeForTest("Zaraz wracam"));
+		context.getInput().resizeWindow(1000, 700);
+		context.waitTicks(3);
+		written(context, s[0], "Zaraz wracam", 1, "a new size");
+		context.setScreen(() -> dev.slash3rss.slashclient.hud.social.ShotPickerScreen.forGroup(s[0], "ekipa", "Ekipa"));
+		context.waitTicks(2);
+		context.getInput().resizeWindow(854, 480);
+		context.waitTicks(3);
+		context.setScreen(() -> s[0]);
+		context.waitTicks(2);
+		written(context, s[0], "Zaraz wracam", 1, "the screenshots");
+		context.runOnClient(mc -> s[0].selectGroup("clanchat"));
+		written(context, s[0], "", 0, "another chat");
+		context.runOnClient(mc -> s[0].selectGroup("ekipa"));
+		written(context, s[0], "Zaraz wracam", 12, "back in its chat");
+		// an edit goes on after a new size, and does not go to another chat
+		context.runOnClient(mc -> s[0].startEditing(null, "ekipa", 4, "No to jesteśmy umówieni!"));
+		context.getInput().resizeWindow(1000, 700);
+		context.waitTicks(3);
+		written(context, s[0], "No to jesteśmy umówieni!", 24, "a new size while editing");
+		if (context.computeOnClient(mc -> s[0].editingForTest()) != 4) throw new AssertionError("The edit was let go of by a new size");
+		context.runOnClient(mc -> s[0].selectGroup("clanchat"));
+		written(context, s[0], "", 0, "another chat while editing");
+		context.getInput().resizeWindow(854, 480);
+		// the list short again: not scrolled past its end
+		context.runOnClient(mc -> {
+			Social.incomingForTest(List.of());
+			SocialTestHooks.sample();
+		});
+		context.waitTicks(3);
+		String shorter = context.computeOnClient(mc -> s[0].scrolledForTest());
+		if (!shorter.startsWith("0 ")) throw new AssertionError("A short list still scrolled: " + shorter);
+		context.setScreen(() -> null);
+	}
+
+	private static void written(ClientGameTestContext context, FriendsScreen s, String text, int cursor, String after) {
+		String got = context.computeOnClient(mc -> s.inputForTest() + "|" + s.cursorForTest());
+		if (!got.equals(text + "|" + cursor)) throw new AssertionError("The message being written after " + after + ": " + got);
 	}
 
 	/** A made-up logo: a wolf's head in a blue shield on a see-through background, 64×64. */

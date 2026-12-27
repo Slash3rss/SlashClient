@@ -185,7 +185,8 @@ public final class Groups {
 				if (chat != null) add(chat, m);
 				boolean mine = m.from().equals(Social.myId());
 				boolean open = m.group().equals(viewing);
-				bump(m.group(), mine || open || !m.event().isEmpty() ? 0 : 1, m.at());
+				// unread also with the chat open: that is what markRead tells the server about
+				bump(m.group(), mine || !m.event().isEmpty() ? 0 : 1, m.at());
 				if (open && !mine) markRead(m.group());
 				else if (!mine && m.event().isEmpty()) Social.toast(title(g) + " · " + g.nameOf(m.from()), ChatGifs.shown(m.text()), "m-friends");
 			}
@@ -284,13 +285,7 @@ public final class Groups {
 		Group g = group(id);
 		if (g == null || g.unread() == 0) return;
 		bump(id, 0, 0);
-		Thread.ofVirtual().start(() -> {
-			try {
-				Social.api("POST", "/v1/groups/" + id + "/read", null);
-			} catch (Exception ignored) {
-				// shows as unread a little longer; harmless
-			}
-		});
+		Social.sendRead("/v1/groups/" + id + "/read");
 	}
 
 	/** Sends a message to the group; it shows up when the server confirms it. */

@@ -356,6 +356,44 @@ public class GameServerList implements FabricClientGameTest {
 		context.waitTicks(3);
 		if (!context.computeOnClient(mc -> screen().confirmingForTest())) throw new AssertionError("Delete did not ask");
 		context.takeScreenshot("server-list-delete-question");
+		// a double click on a server beside the question: the first closes it, the second only chooses that server (joining throws in screen())
+		context.runOnClient(mc -> screen().scrollToForTest(grabbed));
+		context.waitTicks(2);
+		context.getInput().setCursorPos(80, 2 * context.computeOnClient(mc -> screen().cardYForTest(grabbed)));
+		context.waitTick();
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTick();
+		String beside = context.computeOnClient(mc -> screen().confirmingForTest() + " " + screen().selectedForTest());
+		if (!beside.equals("false Delta")) throw new AssertionError("A click on a server beside the question: " + beside);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		String again = context.computeOnClient(mc -> screen().selectedForTest());
+		if (!again.equals(grabbed)) throw new AssertionError("The second click chose " + again);
+		// asked while the mouse holds a server: it does not move, and letters do not search under the question
+		List<String> order = context.computeOnClient(mc -> saved());
+		// (the next one down: the first cannot go higher, past the pinned one)
+		context.getInput().moveCursor(0, 2 * 39);
+		context.waitTicks(10);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTick();
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(3);
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.runOnClient(mc -> {
+			for (var child : screen().children()) if (child instanceof net.minecraft.client.gui.components.EditBox box) screen().setFocused(box);
+		});
+		context.getInput().typeChars("zzz");
+		context.waitTicks(2);
+		if (!context.computeOnClient(mc -> screen().confirmingForTest())) throw new AssertionError("Delete with a server held did not ask");
+		if (!context.computeOnClient(mc -> saved()).equals(order)) throw new AssertionError("The held server moved under the question: " + order + " → " + context.computeOnClient(mc -> saved()));
+		if (context.computeOnClient(mc -> screen().shownForTest()).isEmpty()) throw new AssertionError("Letters typed at the question searched the list");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.getInput().setCursorPos(10, 10);
+		context.runOnClient(mc -> screen().selectForTest("Delta"));
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(3);
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(2);
 		if (context.computeOnClient(mc -> screen().confirmingForTest() || !saved().contains("Delta"))) throw new AssertionError("Esc should keep the server and close the question");

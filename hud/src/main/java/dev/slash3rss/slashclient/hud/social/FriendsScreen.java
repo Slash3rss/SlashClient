@@ -1,6 +1,7 @@
 package dev.slash3rss.slashclient.hud.social;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.slash3rss.slashclient.hud.ui.Scrollbar;
 import dev.slash3rss.slashclient.hud.ui.Ui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -41,6 +42,10 @@ public class FriendsScreen extends Screen {
 	/** Messages scrolled up from the newest, in pixels. */
 	private int scroll;
 	private int maxScroll;
+	/** The left list scrolled down, in pixels, when its rows do not all fit. */
+	private int listScroll, maxListScroll;
+	/** Messages begun and not sent, by their chat: each waits in its own chat while the window is open. */
+	private final java.util.Map<String, String> drafts = new java.util.HashMap<>();
 	private record Hit(int x, int y, int w, int h, Runnable action) {}
 	/** A button in a chat's header. */
 	private record Action(String id, String icon, Component label, Runnable run) {}
@@ -99,19 +104,36 @@ public class FriendsScreen extends Screen {
 		px = (width - pw) / 2;
 		py = (height - ph) / 2;
 		int chatX = px + LIST_W + 1;
+		// a new size, or back from the screenshots: the message being written stays, its cursor too
+		String typed = input == null ? "" : input.getValue();
+		int cursor = input == null ? 0 : input.getCursorPosition();
 		// borderless text on our own rounded field (drawn in drawChat), like the editor's search
 		input = new EditBox(font, chatX + 16, py + ph - INPUT_H - 8 + 6, pw - LIST_W - 1 - 32 - 30 - 24, 12, Component.translatable("slashclient-hud.friends.write"));
 		input.setBordered(false);
 		input.setTextColor(Ui.TEXT);
 		input.setMaxLength(2000);
 		input.setHint(Component.translatable("slashclient-hud.friends.write"));
+		input.setValue(typed);
+		input.setCursorPosition(cursor);
+		input.setHighlightPos(cursor);
 		input.visible = selected != null || selectedGroup != null || selectedCommunity != null;
 		addRenderableWidget(input);
 		if (input.visible) setInitialFocus(input);
 	}
 
-	private void select(String id) {
+	/** Which chat is open, for its draft. */
+	private String chatKey() {
+		return selectedCommunity != null ? "channel " + selectedChannel : selectedGroup != null ? "group " + selectedGroup : "friend " + selected;
+	}
+
+	/** Another chat opens: what was being written stays with the one left (an edit is let go of). */
+	private void leaveChat() {
 		stopEditing();
+		drafts.put(chatKey(), input.getValue());
+	}
+
+	private void select(String id) {
+		leaveChat();
 		menu = null;
 		selected = id;
 		selectedGroup = null;
@@ -120,6 +142,7 @@ public class FriendsScreen extends Screen {
 		Communities.viewing = null;
 		scroll = 0;
 		Social.open(id);
+		input.setValue(drafts.getOrDefault(chatKey(), ""));
 		input.visible = true;
 		setFocused(input);
 		input.setFocused(true);
@@ -127,7 +150,7 @@ public class FriendsScreen extends Screen {
 
 	/** Opens a group chat (or the clan's) in place of a friend's conversation. */
 	public void selectGroup(String id) {
-		stopEditing();
+		leaveChat();
 		menu = null;
 		selectedGroup = id;
 		selected = null;
@@ -137,6 +160,7 @@ public class FriendsScreen extends Screen {
 		showMembers = false;
 		scroll = 0;
 		Groups.open(id);
+		input.setValue(drafts.getOrDefault(chatKey(), ""));
 		input.visible = true;
 		setFocused(input);
 		input.setFocused(true);
@@ -147,7 +171,7 @@ public class FriendsScreen extends Screen {
 		Communities.Community c = Communities.community(communityId);
 		Communities.Channel ch = c == null ? null : channelId != null ? c.channel(channelId) : c.general();
 		if (ch == null) return;
-		stopEditing();
+		leaveChat();
 		menu = null;
 		selectedCommunity = communityId;
 		selectedChannel = ch.id();
@@ -158,6 +182,7 @@ public class FriendsScreen extends Screen {
 		showCommunityMembers = false;
 		scroll = 0;
 		Communities.open(communityId, ch.id());
+		input.setValue(drafts.getOrDefault(chatKey(), ""));
 		input.visible = true;
 		setFocused(input);
 		input.setFocused(true);
@@ -326,6 +351,34 @@ public class FriendsScreen extends Screen {
 		return input.getValue();
 	}
 
+	/** For the in-game test: a message begun, the cursor after its first letter. */
+	public void typeForTest(String text) {
+		input.setValue(text);
+		input.setCursorPosition(1);
+		input.setHighlightPos(1);
+	}
+
+	public int cursorForTest() {
+		return input.getCursorPosition();
+	}
+
+	/** For the in-game test: the chat open ("friend kumpel"). */
+	public String chatForTest() {
+		return chatKey();
+	}
+
+	/** For the in-game test: the middle of the last thing to click in the left list, as far as it shows. */
+	public double[] lastRowForTest() {
+		Hit last = null;
+		for (Hit h : hits) if (h.x() < px + LIST_W && h.y() >= py + 26) last = h;
+		return new double[] { last.x() + last.w() / 2.0, last.y() + last.h() / 2.0 };
+	}
+
+	/** For the in-game test: how far the left list and the messages are scrolled. */
+	public String scrolledForTest() {
+		return listScroll + " " + scroll;
+	}
+
 	/** The menu's rows by the mouse, kept inside the window; returns {x, y, w}. */
 	private int[] menuBox() {
 		int w = 0;
@@ -475,21 +528,28 @@ public class FriendsScreen extends Screen {
 			titleW -= 22;
 		}
 		Ui.draw(g, Ui.fit(Ui.trBold("slashclient-hud.friends.title", Social.onlineCount()), titleW), px + 10, py + 10, Ui.TEXT);
-		int y = py + 26;
-		y = drawRequests(g, y, mx, my);
-		y = drawGroups(g, y, mx, my);
-		y = drawCommunities(g, y, mx, my);
+		int top = listTop(), bottom = listBottom();
 		if (friends.isEmpty() && Groups.groups().isEmpty() && Communities.list().isEmpty() && Social.incoming().isEmpty()) {
-			int ty = y + 4;
+			int ty = top + 4;
 			for (FormattedCharSequence line : font.split(Ui.tr("slashclient-hud.friends.none"), LIST_W - 20)) {
 				g.text(font, line, px + 10, ty, Ui.MUTED, false);
 				ty += 11;
 			}
 			return;
 		}
-		int bottom = py + ph - 8;
+		// rows scrolled out of sight are not under the mouse
+		if (!Ui.inside(mx, my, px, top, LIST_W, bottom - top)) mx = my = -1;
+		g.enableScissor(px, top, px + LIST_W, bottom);
+		Ui.beginClip("friends list", px, top, LIST_W, bottom - top);
+		int y = top - listScroll;
+		y = drawRequests(g, y, mx, my);
+		y = drawGroups(g, y, mx, my);
+		y = drawCommunities(g, y, mx, my);
 		for (Social.Friend f : friends) {
-			if (y + ROW_H > bottom) break;
+			if (outOfSight(y)) {
+				y += ROW_H + 2;
+				continue;
+			}
 			int rx = px + 5, rw = LIST_W - 10;
 			boolean over = Ui.inside(mx, my, rx, y, rw, ROW_H);
 			float t = Ui.hover("friend:" + f.id(), over);
@@ -525,9 +585,36 @@ public class FriendsScreen extends Screen {
 				Ui.draw(g, n, rx + rw - bw - 3 + (bw - Ui.width(n)) / 2, y + 10, 0xFFFFFFFF);
 			}
 			String id = f.id();
-			hits.add(new Hit(rx, y, rw, ROW_H, () -> select(id)));
+			listHit(rx, y, rw, ROW_H, () -> select(id));
 			y += ROW_H + 2;
 		}
+		Ui.end();
+		g.disableScissor();
+		// shorter now (a request answered, a friend gone): not scrolled past its end
+		maxListScroll = Math.max(0, y - 2 + listScroll - bottom);
+		listScroll = Math.min(listScroll, maxListScroll);
+		// only shows that there is more and where the list is (it is not dragged)
+		new Scrollbar().draw(g, px + LIST_W - 4, top, bottom - top, listScroll, maxListScroll, -1, -1);
+	}
+
+	/** Where the left list's rows show: under its title, down to the window's edge. */
+	private int listTop() {
+		return py + 26;
+	}
+
+	private int listBottom() {
+		return py + ph - 8;
+	}
+
+	/** Whether a row of the left list at `y` is scrolled out of it. */
+	private boolean outOfSight(int y) {
+		return y + ROW_H <= listTop() || y >= listBottom();
+	}
+
+	/** Something to click in the left list: only its part in sight. */
+	private void listHit(int x, int y, int w, int h, Runnable action) {
+		int[] seen = visible(x, y, w, h, listTop(), listBottom());
+		if (seen != null) hits.add(new Hit(seen[0], seen[1], seen[2], seen[3], action));
 	}
 
 	/** Who asks to be a friend, on top: ✔ takes them, × turns them down; returns where the rest starts. */
@@ -537,6 +624,10 @@ public class FriendsScreen extends Screen {
 		Ui.draw(g, Ui.fit(Ui.trBold("slashclient-hud.friends.requests", asking.size()), LIST_W - 20), px + 10, y + 2, Ui.MUTED);
 		y += 14;
 		for (Social.Request r : asking) {
+			if (outOfSight(y)) {
+				y += ROW_H + 2;
+				continue;
+			}
 			int rx = px + 5, rw = LIST_W - 10;
 			Ui.round(g, rx, y, rw, ROW_H, 4, 0xFF1A2236);
 			Ui.round(g, rx + 4, y + 4, 18, 18, 5, Ui.ACCENT_DARK);
@@ -549,11 +640,11 @@ public class FriendsScreen extends Screen {
 			int by = y + 4, bx = rx + rw - 4 - 18;
 			Ui.button(g, "request:no:" + r.id(), bx, by, 18, 18, "close", Component.empty(), false, mx, my);
 			if (Ui.inside(mx, my, bx, by, 18, 18)) tooltip = Ui.tr("slashclient-hud.friends.decline");
-			if (!busy) hits.add(new Hit(bx, by, 18, 18, () -> Social.answer(r, false)));
+			if (!busy) listHit(bx, by, 18, 18, () -> Social.answer(r, false));
 			bx -= 21;
 			Ui.button(g, "request:yes:" + r.id(), bx, by, 18, 18, "check", Component.empty(), !busy, mx, my);
 			if (Ui.inside(mx, my, bx, by, 18, 18)) tooltip = Ui.tr("slashclient-hud.friends.accept");
-			if (!busy) hits.add(new Hit(bx, by, 18, 18, () -> Social.answer(r, true)));
+			if (!busy) listHit(bx, by, 18, 18, () -> Social.answer(r, true));
 			y += ROW_H + 2;
 		}
 		return y + 4;
@@ -561,9 +652,11 @@ public class FriendsScreen extends Screen {
 
 	/** The clan's chat and the group chats, above the friends; returns where the friends start. */
 	private int drawGroups(GuiGraphicsExtractor g, int y, int mx, int my) {
-		int bottom = py + ph - 8;
 		for (Groups.Group gr : Groups.groups()) {
-			if (y + ROW_H > bottom) break;
+			if (outOfSight(y)) {
+				y += ROW_H + 2;
+				continue;
+			}
 			int rx = px + 5, rw = LIST_W - 10;
 			boolean over = Ui.inside(mx, my, rx, y, rw, ROW_H);
 			float t = Ui.hover("group:" + gr.id(), over);
@@ -589,7 +682,7 @@ public class FriendsScreen extends Screen {
 				Ui.draw(g, n, rx + rw - bw - 3 + (bw - Ui.width(n)) / 2, y + 10, 0xFFFFFFFF);
 			}
 			String id = gr.id();
-			hits.add(new Hit(rx, y, rw, ROW_H, () -> selectGroup(id)));
+			listHit(rx, y, rw, ROW_H, () -> selectGroup(id));
 			y += ROW_H + 2;
 		}
 		if (!Groups.groups().isEmpty()) {
@@ -601,10 +694,12 @@ public class FriendsScreen extends Screen {
 
 	/** The communities, under the groups: a logo (or people on teal), the name, #TAG and size, unread or mentions. */
 	private int drawCommunities(GuiGraphicsExtractor g, int y, int mx, int my) {
-		int bottom = py + ph - 8;
 		List<Communities.Community> list = Communities.list();
 		for (Communities.Community c : list) {
-			if (y + ROW_H > bottom) break;
+			if (outOfSight(y)) {
+				y += ROW_H + 2;
+				continue;
+			}
 			int rx = px + 5, rw = LIST_W - 10;
 			boolean over = Ui.inside(mx, my, rx, y, rw, ROW_H);
 			float t = Ui.hover("community:" + c.id(), over);
@@ -628,7 +723,7 @@ public class FriendsScreen extends Screen {
 				Ui.draw(g, n, rx + rw - bw - 3 + (bw - Ui.width(n)) / 2, y + 10, 0xFFFFFFFF);
 			}
 			String id = c.id();
-			hits.add(new Hit(rx, y, rw, ROW_H, () -> selectCommunity(id, null)));
+			listHit(rx, y, rw, ROW_H, () -> selectCommunity(id, null));
 			y += ROW_H + 2;
 		}
 		if (!list.isEmpty()) {
@@ -1575,7 +1670,9 @@ public class FriendsScreen extends Screen {
 	//$ public boolean mouseScrolled(double x, double y, double v) {
 	//$ 	double h = 0;
 	//#endif
-		scroll = (int) Math.max(0, Math.min(maxScroll, scroll + v * 20));
+		// over the left list: the list; anywhere else the messages
+		if (Ui.inside(x, y, px, py, LIST_W, ph)) listScroll = (int) Math.max(0, Math.min(maxListScroll, listScroll - v * 20));
+		else scroll = (int) Math.max(0, Math.min(maxScroll, scroll + v * 20));
 		menu = null;
 		return true;
 	}

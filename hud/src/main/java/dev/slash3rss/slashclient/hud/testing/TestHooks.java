@@ -780,10 +780,15 @@ public final class TestHooks {
 
 	/** The editor's page scrolled to its end, as with the mouse wheel. */
 	public static void scrollDown() {
+		scroll(0, 0, -100);
+	}
+
+	/** The wheel turned with the mouse at a place on the screen. */
+	public static void scroll(double x, double y, double by) {
 		//#if MC >= 1.20.2
-		screen().mouseScrolled(0, 0, 0, -100);
+		screen().mouseScrolled(x, y, 0, by);
 		//#else
-		//$ screen().mouseScrolled(0, 0, -100);
+		//$ screen().mouseScrolled(x, y, by);
 		//#endif
 	}
 

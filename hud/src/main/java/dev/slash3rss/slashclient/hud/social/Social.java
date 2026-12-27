@@ -997,6 +997,24 @@ public final class Social {
 		});
 	}
 
+	/** Chats read a moment ago whose request is still to go (its path). */
+	private static final java.util.Set<String> reading = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	/** Tells the server a group or channel was read, so the launcher and phone drop their badge; messages coming in a row go in one request. */
+	static void sendRead(String path) {
+		if (!reading.add(path)) return;
+		Thread.ofVirtual().start(() -> {
+			try {
+				Thread.sleep(300);
+				// what comes from now on needs a request of its own
+				reading.remove(path);
+				api("POST", path, null);
+			} catch (Exception ignored) {
+				// shows as unread a little longer; harmless
+			}
+		});
+	}
+
 	/** Sends a message; it shows up when the server confirms it (the "message" event). */
 	public static void send(String friendId, String text) {
 		String t = text.strip();

@@ -282,6 +282,10 @@ public class GameSkyCase implements FabricClientGameTest {
 			int first = context.computeOnClient(mc -> SkyCaseTestHooks.importAdd());
 			context.waitTicks(3);
 			context.takeScreenshot("skycase-import");
+			// the box is empty for the next part
+			String left = context.computeOnClient(mc -> SkyCaseTestHooks.importText());
+			check(left.isEmpty(), "the box after adding", left);
+			context.runOnClient(mc -> SkyCaseTestHooks.importScreen(log));
 			int second = context.computeOnClient(mc -> SkyCaseTestHooks.importAdd());
 			String imported = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
 			check(first == 5 && second == 0 && imported.contains("Cassis=2") && imported.contains("Kask Górnika=5") && !imported.contains("Bilion") && !imported.contains("!"), "added from the log (" + first + ", " + second + ")", imported);
@@ -299,6 +303,7 @@ public class GameSkyCase implements FabricClientGameTest {
 			String adds = context.computeOnClient(mc -> SkyCaseTestHooks.addLog(part) + " " + SkyCaseTestHooks.addLog(whole) + " " + SkyCaseTestHooks.addLog(whole));
 			String both = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
 			check(adds.equals("1 9 0") && both.contains("Dziennik: 0/8 {Beta=3, Kask Górnika=1, Gama=1, Delta=1, Epsilon=1, Zeta=1}") && both.contains("Kask Górnika=5"), "wins said in both lines of the log (" + adds + ")", both);
+			pastedTwice(context, say, me + " otworzył Dwukrotny i wygrał: ");
 			// and wins counted wrong that way before are mended at start
 			String mended = context.computeOnClient(mc -> SkyCaseTestHooks.unstacked());
 			check(mended.equals("{Cassis=3, 5x Zaklęta butelka=1, Kaptur sztormowy=1}"), "wins with the chat's ×2 mended", mended);
@@ -308,6 +313,62 @@ public class GameSkyCase implements FabricClientGameTest {
 	}
 
 	//#if MC >= 26.3
+	/** The same part of the log twice in one box counts once, a reset case's lines can be added again, and a very long log is remembered whole. */
+	private static void pastedTwice(ClientGameTestContext context, String say, String won) {
+		// two equal wins in a second are two; a line of another thread written a moment late changes nothing
+		String day = "[10:00:00]" + say + won + "Alfa!\n[10:00:05]" + say + won + "Beta!\n[10:00:06] [IO-Worker-1/INFO]: Saved\n[10:00:05]" + say + won + "Beta!\n[10:00:10]" + say + won + "Gama!";
+		// past midnight, a win said in both lines across it
+		String night = "[23:59:58]" + say + won + "Alfa!\n[23:59:59]" + say + "Wygrano: Delta!\n[00:00:00]" + say + won + "Delta!\n[00:00:01]" + say + won + "Alfa!\n[00:00:01]" + say + won + "Alfa!\n";
+		// no times: equal lines are wins of their own
+		String bare = "SkyCase » " + won + "Eta!\n";
+		added(context, "a part ending without a new line, pasted twice", day + day, 4);
+		added(context, "that part twice again", day + "\n" + day + "\n", 0);
+		added(context, "one win more in the second copy", day + "\n" + day + "\n[10:00:10]" + say + won + "Gama!", 1);
+		added(context, "a night pasted twice", night + night, 4);
+		added(context, "the night again", night, 0);
+		added(context, "one line pasted twice", ("[12:00:00]" + say + won + "Teta!").repeat(2), 1);
+		added(context, "two wins with no times", bare + bare, 2);
+		added(context, "those again", bare + bare, 0);
+		added(context, "one line with no time pasted twice", ("SkyCase » " + won + "Jota!").repeat(2), 1);
+		added(context, "a player writing lines of a log", "[12:30:00] [Render thread/INFO]: [System] [CHAT] <Gracz> hej! [12:30:01]" + say + won + "Bilion!", 0);
+		String all = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
+		check(all.contains("Dwukrotny: 0/13 {Alfa=4, Beta=2, Gama=2, Delta=1, Teta=1, Eta=2, Jota=1}"), "pasted twice", all);
+
+		// reset: its lines can be added again (also after a restart), another case's not
+		String others = "[00:01:00]" + say + won.replace("Dwukrotny", "Dziennik") + "Beta!\n[11:56:02]" + say + "Wygrano: Kask Górnika!\n";
+		context.runOnClient(mc -> SkyCaseTestHooks.reloadSaved(false));
+		context.runOnClient(mc -> SkyCaseTestHooks.resetCase("Dwukrotny"));
+		added(context, "after a reset", day + "\n" + others, 4);
+		added(context, "after a reset, again", day + "\n" + others, 0);
+		// the same from a file saved by an older version: the lines naming the case are its, a "Wygrano" one stays known
+		context.runOnClient(mc -> SkyCaseTestHooks.reloadSaved(true));
+		String kept = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
+		check(kept.contains("Dwukrotny: 0/4 {") && kept.contains("Dziennik: 0/8 {"), "read from an older file", kept);
+		context.runOnClient(mc -> SkyCaseTestHooks.resetCase("Dwukrotny"));
+		added(context, "after a reset, from an older file", day + "\n" + others, 4);
+		context.runOnClient(mc -> SkyCaseTestHooks.resetCase("Górniczy"));
+		added(context, "an older version's line with no case", others, 0);
+
+		// more win lines than are kept for good: the same log again adds nothing, also after a restart
+		StringBuilder log = new StringBuilder();
+		for (int i = 0; i < 6000; i++) log.append(String.format("[%02d:%02d:%02d]", 13 + i / 3600, i / 60 % 60, i % 60)).append(say).append(won).append("Kappa!\n");
+		added(context, "a very long log", log.toString(), 6000);
+		added(context, "a very long log again", log.toString(), 0);
+		int saved = context.computeOnClient(mc -> SkyCaseTestHooks.reloadSaved(false));
+		check(saved == 6000, "lines saved of a very long log", String.valueOf(saved));
+		added(context, "a very long log after a restart", log.toString(), 0);
+		// a short part after it: the file holds as many as the game remembers
+		added(context, "a short part", "[20:00:00]" + say + won + "Lambda!", 1);
+		saved = context.computeOnClient(mc -> SkyCaseTestHooks.reloadSaved(false));
+		check(saved == 5000, "lines saved after a short part", String.valueOf(saved));
+		added(context, "the short part again", "[20:00:00]" + say + won + "Lambda!", 0);
+	}
+
+	private static void added(ClientGameTestContext context, String what, String log, int wins) {
+		int got = context.computeOnClient(mc -> SkyCaseTestHooks.addLog(log));
+		check(got == wins, what + ", " + wins + " expected", String.valueOf(got));
+	}
+
 	private static void parsed(ClientGameTestContext context, String line, String reward) {
 		String got = context.computeOnClient(mc -> SkyCaseTestHooks.parse(line));
 		check(got.equals(reward), "the line \"" + line + "\"", got);

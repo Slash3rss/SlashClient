@@ -96,7 +96,18 @@ public class GameCommunities implements FabricClientGameTest {
 			context.runOnClient(mc -> ChatEditsTestHooks.key(screen[0], InputConstants.KEY_ESCAPE));
 
 			// a new message pushed by the server, mentioning us: in the chat at once (it is open)
+			List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+			Social.fakeLauncher = path -> {
+				if (path.endsWith("/read")) asked.add(path);
+				return new com.google.gson.JsonObject();
+			};
 			context.runOnClient(mc -> CommunitiesTestHooks.incoming(CommunitiesTestHooks.BIG, CommunitiesTestHooks.GENERAL, 7, "ola", "Ola", "@Ty mam już kamień, dzięki!", true));
+			// and the server is told, so the launcher and the phone drop their badge (in real time, a moment after)
+			long until = System.currentTimeMillis() + 1000;
+			while (System.currentTimeMillis() < until) context.waitTick();
+			Social.fakeLauncher = null;
+			String told = context.computeOnClient(mc -> asked + " " + Communities.community(CommunitiesTestHooks.BIG).channel(CommunitiesTestHooks.GENERAL).unread() + " " + Communities.community(CommunitiesTestHooks.BIG).mentions());
+			if (!told.equals("[/v1/communities/budn/channels/budn-g/read] 0 0")) throw new AssertionError("A message in the open channel, the server told and unread: " + told);
 			if (context.computeOnClient(mc -> Communities.chat(CommunitiesTestHooks.GENERAL).size()) != 7) throw new AssertionError("The pushed message is not in the chat");
 			context.waitTicks(3);
 			context.takeScreenshot("communities-pushed");
@@ -263,6 +274,8 @@ public class GameCommunities implements FabricClientGameTest {
 	private static void back(ClientGameTestContext context, FriendsScreen screen) {
 		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc).onClose());
 		if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc)) != screen) throw new AssertionError("The friends window did not come back");
+		// the chat is marked read on a thread of its own
+		context.waitTicks(5);
 	}
 
 	private static void event(ClientGameTestContext context, String type, com.google.gson.JsonObject message) {

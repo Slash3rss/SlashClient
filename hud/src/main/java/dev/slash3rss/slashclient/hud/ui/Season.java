@@ -196,6 +196,11 @@ public final class Season {
 		}
 	}
 
+	/** How far something has gone by now at `speed` pixels a second, going round every `span`: the whole way since 1970 does not fit an int. */
+	public static int moved(long ms, double speed, int span) {
+		return (int) (ms / 1000.0 * speed % span);
+	}
+
 	/** A bat, 9×5 pixels, its wings up ('X' a pixel) and down. */
 	private static final String[][] BAT = {
 		{ "X.......X", "XX.....XX", "XXX.X.XXX", ".XXXXXXX.", "...X.X..." },
@@ -232,7 +237,7 @@ public final class Season {
 			boolean left = i % 2 == 0;
 			int span = w + 40;
 			int base = (int) ((i * 97L) % span);
-			int run = still ? 0 : (int) (ms / 1000.0 * speed);
+			int run = still ? 0 : moved(ms, speed, span);
 			int x = Math.floorMod(base + (left ? -run : run), span) - 20;
 			int y = 12 + (int) ((i * 53L) % Math.max(20, h / 2)) + (still ? 0 : (int) Math.round(Math.sin(ms / 700.0 + i) * 4));
 			int frame = still ? 0 : (int) ((ms / 160 + i) % 2);
@@ -247,7 +252,7 @@ public final class Season {
 		for (int i = 0; i < count; i++) {
 			int span = h + 20;
 			double speed = 12 + (i * 13 % 17);
-			int fall = still ? 0 : (int) (ms / 1000.0 * speed);
+			int fall = still ? 0 : moved(ms, speed, span);
 			int y = Math.floorMod((int) ((i * 131L) % span) + fall, span) - 10;
 			int x = (int) ((i * 211L) % Math.max(1, w)) + (still ? 0 : (int) Math.round(Math.sin(ms / 900.0 + i) * 6));
 			int size = 2 + i % 2;
@@ -265,7 +270,7 @@ public final class Season {
 			boolean near = i % 4 == 0;
 			int span = h + 10;
 			double speed = (near ? 14 : 7) + (i * 7 % 6);
-			int fall = still ? 0 : (int) (ms / 1000.0 * speed);
+			int fall = still ? 0 : moved(ms, speed, span);
 			int y = Math.floorMod((int) ((i * 137L) % span) + fall, span) - 5;
 			int x = (int) ((i * 199L) % Math.max(1, w)) + (still ? 0 : (int) Math.round(Math.sin(ms / 1400.0 + i * 1.7) * (near ? 5 : 3)));
 			if (near) {
