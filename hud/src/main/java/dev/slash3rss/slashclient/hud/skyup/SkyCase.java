@@ -398,34 +398,86 @@ public final class SkyCase {
 	/** The game log's start of a chat line: "[14:08:00] [Render thread/INFO]: [System] [CHAT] ", then the chat's time stamp if on ("[14:08] "). */
 	private static final Pattern LOG_PREFIX = Pattern.compile("^\\s*(?:(?:\\[[^\\]]*\\]\\s*)+?:?\\s*(?:\\[System\\]\\s*)?\\[CHAT\\]\\s*)?(?:\\[\\d{2}:\\d{2}\\]\\s*)?");
 
+	/** When the log's line was written: "[14:08:00]", NeoForge's "[26Dec2026 14:08:00.123]". */
+	private static final Pattern LOG_TIME = Pattern.compile("^\\[[^\\]]*?(\\d{2}):(\\d{2}):(\\d{2})");
+
+	/** A win read from a pasted log, from one line of it or from both. */
+	private static final class LogWin {
+		/** The case, when a line names it. */
+		String type;
+		final String reward;
+		final boolean opened;
+		/** Seconds of the day; -1 when the line has no time. */
+		final int at;
+		/** A line of it was added before, so the win is counted already. */
+		boolean known;
+
+		LogWin(String reward, boolean opened, int at) {
+			this.reward = reward;
+			this.opened = opened;
+			this.at = at;
+		}
+
+		/** Whether a line says this same win the other way, as `again` tells it in the chat (also past midnight). */
+		boolean pair(String reward, boolean opened, int at) {
+			return opened != this.opened && key(reward).equals(key(this.reward))
+				&& (at < 0 || this.at < 0 ? at == this.at : Math.floorMod(at - this.at, 24 * 3600) < 3);
+		}
+	}
+
 	/**
 	 * Wins the counter missed, added by hand from a part of the game's log (logs/latest.log) pasted
-	 * in: SkyUp's lines of both kinds, of the newer one only the player's own. A line added once is
-	 * not added again. How many wins were added.
+	 * in: SkyUp's lines of both kinds, of the newer one only the player's own; a win said in both
+	 * counts once. A line added before is not added again, and one that is there more times than
+	 * before (the same win a few times within a second) adds only the rest. How many wins were added.
 	 */
 	public static int addFromLog(String text, String player) {
 		Data life = lifetime();
 		if (life.imported == null) life.imported = new ArrayList<>();
 		long now = System.currentTimeMillis();
-		int added = 0;
+		// how many times each line was added before this paste
+		Map<String, Integer> before = new HashMap<>();
+		for (String line : life.imported) before.merge(line, 1, Integer::sum);
+		int had = life.imported.size();
+		List<LogWin> wins = new ArrayList<>();
+		// the last win, while its other line may still come
+		LogWin last = null;
 		for (String raw : text.split("\\r?\\n")) {
 			String line = raw.strip();
-			if (line.isEmpty() || life.imported.contains(line)) continue;
+			if (line.isEmpty()) continue;
+			Matcher time = LOG_TIME.matcher(line);
+			int at = time.find() ? (Integer.parseInt(time.group(1)) * 60 + Integer.parseInt(time.group(2))) * 60 + Integer.parseInt(time.group(3)) : -1;
 			String chat = LOG_PREFIX.matcher(line).replaceFirst("");
 			String[] opened = parseOpened(chat);
-			String type = null, reward = null;
-			if (opened != null) {
-				if (!opened[0].equalsIgnoreCase(player)) continue;
-				type = caseNamed(opened[1]);
-				reward = opened[2];
-			} else reward = parse(chat);
-			if (reward == null) continue;
-			won(type, reward, now, false);
-			life.imported.add(line);
+			String reward = opened == null ? parse(chat) : opened[0].equalsIgnoreCase(player) ? opened[2] : null;
+			if (reward == null) {
+				// with no times only two lines in a row are one win
+				if (last != null && last.at < 0) last = null;
+				continue;
+			}
+			LogWin win = last;
+			if (win != null && win.pair(reward, opened != null, at)) last = null;
+			else wins.add(last = win = new LogWin(reward, opened != null, at));
+			// the line naming the case is right, whichever came first
+			if (opened != null) win.type = caseNamed(opened[1]);
+			if (before.merge(line, -1, Integer::sum) >= 0) win.known = true;
+			else life.imported.add(line);
+		}
+		// the case looked at last stays as the game had it, for the next win in the chat
+		String type = contextType;
+		long typeAt = contextAt;
+		boolean fromWindow = contextFromWindow;
+		int added = 0;
+		for (LogWin win : wins) {
+			if (win.known) continue;
+			won(win.type, win.reward, now, false);
 			added++;
 		}
+		contextType = type;
+		contextAt = typeAt;
+		contextFromWindow = fromWindow;
+		if (life.imported.size() > had) save();
 		while (life.imported.size() > 5000) life.imported.remove(0);
-		if (added > 0) save();
 		return added;
 	}
 

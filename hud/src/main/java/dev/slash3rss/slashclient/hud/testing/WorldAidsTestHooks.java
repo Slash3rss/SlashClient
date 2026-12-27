@@ -99,6 +99,14 @@ public final class WorldAidsTestHooks {
 		return Minecraft.getInstance().level.getRainLevel(1f);
 	}
 
+	/** What the game's rules and our sky line get told: whether it rains, whether the player stands in the rain, and the line's weather. */
+	public static String raining() {
+		var mc = Minecraft.getInstance();
+		String line = "missing";
+		for (HudModule m : SlashHud.modules()) if (m.id().equals("sky")) line = ((dev.slash3rss.slashclient.hud.modules.Modules.TextModule) m).content(mc).getString();
+		return mc.level.isRaining() + " " + mc.player.isInWaterOrRain() + " " + line.contains(net.minecraft.network.chat.Component.translatable("slashclient-hud.sky.rain").getString());
+	}
+
 	/** The F5 camera's distance on (needing its key or not), at a distance (NaN: the set one). */
 	public static void cameraDistance(boolean on, boolean needsKey, float distance) {
 		cfg().cameraDistance = on;

@@ -82,6 +82,14 @@ public class GameServerPacks implements FabricClientGameTest {
 		});
 		context.runOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.skyUp(true));
 		try {
+			// the server's packs declined or ignored: nothing is downloaded either
+			for (ServerPacks.Mode mode : new ServerPacks.Mode[] { ServerPacks.Mode.DECLINE, ServerPacks.Mode.IGNORE }) {
+				int had = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.served());
+				boolean stands = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url, dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.sha(), mode));
+				waitFetched(context);
+				int got = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.served()) - had;
+				if (stands || got != 0) throw new AssertionError("SkyUp's pack with \"" + mode.id() + "\": stands in " + stands + ", downloads " + got);
+			}
 			// a server sending something else than a SHA-1: the pack kept by its address, and not downloaded again at the next join
 			int before = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.served());
 			for (int i = 0; i < 2; i++) {
@@ -133,6 +141,9 @@ public class GameServerPacks implements FabricClientGameTest {
 			answers = heard(context, 3);
 			String screen = context.computeOnClient(mc -> Compat.screen(mc) == null ? "none" : Compat.screen(mc).getClass().getSimpleName());
 			if (!answers.equals(List.of("ACCEPTED", "DOWNLOADED", "SUCCESSFULLY_LOADED")) || !screen.equals("none")) throw new AssertionError("SkyUp's pack switched on: " + answers + " screen " + screen);
+			// declined, but the copy is on by the player's own choice: the server still hears it is loaded, so it lets the player in
+			boolean declined = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.offer(url, sha, ServerPacks.Mode.DECLINE));
+			if (!declined) throw new AssertionError("SkyUp's pack declined with the copy on: the server hears no");
 			// a new version on the server: not standing in any more, the copy brought up to date
 			context.computeOnClient(mc -> {
 				try {

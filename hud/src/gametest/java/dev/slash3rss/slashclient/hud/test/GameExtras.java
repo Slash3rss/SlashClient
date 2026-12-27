@@ -234,6 +234,7 @@ public class GameExtras implements FabricClientGameTest {
 			TestHooks.pmWindow(false);
 		});
 		accounts(context);
+		manyAccounts(context);
 		// switching accounts in the main menu, without a restart (an offline account here)
 		context.runOnClient(mc -> TestHooks.slashMenu());
 		context.setScreen(dev.slash3rss.slashclient.hud.ui.SlashTitleScreen::new);
@@ -298,6 +299,43 @@ public class GameExtras implements FabricClientGameTest {
 		String after = context.computeOnClient(mc -> (Compat.screen(mc) instanceof TitleScreen) + " " + mc.getUser().getName());
 		Social.fakeLauncher = null;
 		if (!after.equals("true Inne")) throw new AssertionError("Switching the account in the menu: " + after);
+	}
+
+	/** More accounts than fit: the wheel brings the last one into view, and a click there picks it. */
+	private static void manyAccounts(ClientGameTestContext context) {
+		var done = new java.util.concurrent.CountDownLatch(1);
+		Social.fakeLauncher = path -> {
+			if (path.equals("/accounts")) {
+				StringBuilder all = new StringBuilder();
+				for (int i = 1; i <= 14; i++) all.append(i == 1 ? "" : ",").append("{\"id\":\"a" + i + "\",\"name\":\"Konto" + i + "\",\"type\":\"offline\"}");
+				return com.google.gson.JsonParser.parseString("{\"accounts\":[" + all + "]}").getAsJsonObject();
+			}
+			try {
+				done.await();
+			} catch (InterruptedException e) {
+				throw new RuntimeException(e);
+			}
+			throw new IllegalStateException("not switched in this test");
+		};
+		context.runOnClient(mc -> mc.setScreenAndShow(new dev.slash3rss.slashclient.hud.account.AccountsScreen(Compat.screen(mc))));
+		context.waitTicks(10);
+		context.takeScreenshot("accounts-many");
+		context.runOnClient(mc -> {
+			for (int i = 0; i < 20; i++) TestHooks.scrollDown();
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("accounts-many-scrolled");
+		String picked = context.computeOnClient(mc -> {
+			var s = (dev.slash3rss.slashclient.hud.account.AccountsScreen) Compat.screen(mc);
+			TestHooks.mouse("press", s.lastRowForTest());
+			return s.switchingForTest();
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("accounts-many-switching");
+		done.countDown();
+		context.waitTicks(5);
+		Social.fakeLauncher = null;
+		if (!"a14".equals(picked)) throw new AssertionError("The last of 14 accounts, scrolled to and clicked: " + picked);
 	}
 
 	/** Opens the accounts from this screen and clicks the second one. */

@@ -71,7 +71,12 @@ public final class SkyPackTestHooks {
 
 	/** The same with this in place of the pack's SHA-1. */
 	public static boolean offer(String url, String hash) {
-		return KeptPacks.covers(new ServerData("SkyUp", "skyup.pl", ServerData.Type.OTHER), ServerPacks.Mode.PROMPT, url, hash);
+		return offer(url, hash, ServerPacks.Mode.PROMPT);
+	}
+
+	/** The same with the server's packs set to `mode`. */
+	public static boolean offer(String url, String hash, ServerPacks.Mode mode) {
+		return KeptPacks.covers(new ServerData("SkyUp", "skyup.pl", ServerData.Type.OTHER), mode, url, hash);
 	}
 
 	public static boolean fetching() {

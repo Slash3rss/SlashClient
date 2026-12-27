@@ -122,7 +122,8 @@
 		"SlotLockMixin", "DungeonLootMixin", "DungeonDropMixin",
 		"TimeMixin",
 		"TimePacketMixin",
-		"WeatherMixin"
+		"WeatherMixin",
+		"BlockWeatherMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -110,7 +110,8 @@ public final class KeptPacks {
 		}
 		boolean keep = mode == ServerPacks.Mode.KEEP;
 		if (!current(name, url, hash)) {
-			fetch(name, url, hash, keep);
+			// a player who takes no pack from this server gets none downloaded; a copy already on still answers below
+			if (mode != ServerPacks.Mode.DECLINE && mode != ServerPacks.Mode.IGNORE) fetch(name, url, hash, keep);
 			return false;
 		}
 		if (selected(name)) return true;

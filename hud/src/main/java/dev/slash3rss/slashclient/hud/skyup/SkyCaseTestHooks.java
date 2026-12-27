@@ -64,6 +64,11 @@ public final class SkyCaseTestHooks {
 		return screen.addedForTest();
 	}
 
+	/** A part of the log added at once: how many wins it added. */
+	public static int addLog(String text) {
+		return SkyCase.addFromLog(text, playerName());
+	}
+
 	public static String playerName() {
 		return Minecraft.getInstance().player.getGameProfile().name();
 	}

@@ -181,8 +181,8 @@ public final class ServerLayouts {
 			HudConfig merged = GSON.fromJson(all, HudConfig.class);
 			if (merged == null) return;
 			cfg.copyFrom(HudConfig.fillMissing(merged));
-		} catch (IllegalArgumentException e) {
-			// a layout that could not be saved again (a number too big): the HUD stays as it is, the file is kept aside
+		} catch (IllegalArgumentException | JsonParseException e) {
+			// a layout that cannot be read (a text in place of a number) or saved again (a number too big): the HUD stays as it is, the file is kept aside
 			SlashHud.LOG.warn("Zły układ w {}: {}", FILE, e.toString());
 			dev.slash3rss.slashclient.hud.config.SafeFiles.keepAside(FILE);
 			return;
@@ -199,6 +199,22 @@ public final class ServerLayouts {
 			mc.options.save();
 			ChatLook.rescale(mc);
 		}
+	}
+
+	/** For the test: joins a server whose layout in the file is this broken one: "<HUD unchanged>,<files kept aside>" (the copies then deleted). */
+	public static String brokenForTest(String server, String layout) throws IOException {
+		store.layouts.put(server, com.google.gson.JsonParser.parseString(layout).getAsJsonObject());
+		save();
+		String was = GSON.toJson(SlashHud.config);
+		switchTo(server);
+		boolean same = was.equals(GSON.toJson(SlashHud.config));
+		List<Path> kept;
+		try (var files = Files.list(FILE.getParent())) {
+			kept = files.filter(p -> p.getFileName().toString().startsWith(FILE.getFileName() + ".broken-")).toList();
+		}
+		for (Path p : kept) Files.delete(p);
+		switchTo(null);
+		return same + "," + kept.size();
 	}
 
 	/** For the test: forgets every layout without touching the HUD. */

@@ -169,6 +169,9 @@ public class GameWorldAids implements FabricClientGameTest {
 		context.waitTicks(20);
 		float off = context.computeOnClient(mc -> WorldAidsTestHooks.rainLevel());
 		if (off != 0f) throw new AssertionError("Weather off still rains: " + off);
+		// only its look is off: the game's rules (a trident with Riptide) and our own line still know that it rains
+		String told = context.computeOnClient(mc -> WorldAidsTestHooks.raining());
+		if (!told.equals("true true true")) throw new AssertionError("Weather off hides the rain from the game's rules or the HUD: " + told);
 		context.takeScreenshot("worldaids-weather-off");
 		// left on for the camera's pictures; reset() switches it off
 		server.runCommand("weather clear");

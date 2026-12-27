@@ -285,6 +285,20 @@ public class GameSkyCase implements FabricClientGameTest {
 			int second = context.computeOnClient(mc -> SkyCaseTestHooks.importAdd());
 			String imported = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
 			check(first == 5 && second == 0 && imported.contains("Cassis=2") && imported.contains("Kask Górnika=5") && !imported.contains("Bilion") && !imported.contains("!"), "added from the log (" + first + ", " + second + ")", imported);
+			// a win said in both lines is one, for the case its line names (also past midnight, and with no times in lines
+			// one after another); equal wins within a second all count, and a bigger part of the log adds only the rest
+			String say = " [Render thread/INFO]: [System] [CHAT] SkyCase » ", named = me + " otworzył Dziennik i wygrał: ";
+			String part = "[00:01:00]" + say + named + "Beta!\n";
+			String whole = "[23:59:59]" + say + "Wygrano: Kask Górnika!\n[00:00:01]" + say + named + "Kask Górnika!\n"
+				+ part + part + part
+				+ "[00:02:00]" + say + named + "Gama!\n[00:02:00]" + say + "Bentlej otworzył Dziennik i wygrał: Gama!\n[00:02:00]" + say + "Wygrano: Gama!\n"
+				+ "[00:02:30]" + say + named + "Delta!\n[00:02:40]" + say + "Wygrano: Delta!\n"
+				+ "SkyCase » Wygrano: Epsilon!\nSkyCase » " + named + "Epsilon!\n"
+				+ "SkyCase » " + named + "Zeta!\n<Gracz> gg\nSkyCase » Wygrano: Zeta!\n";
+			context.runOnClient(mc -> SkyCaseTestHooks.forget());
+			String adds = context.computeOnClient(mc -> SkyCaseTestHooks.addLog(part) + " " + SkyCaseTestHooks.addLog(whole) + " " + SkyCaseTestHooks.addLog(whole));
+			String both = context.computeOnClient(mc -> SkyCaseTestHooks.counted());
+			check(adds.equals("1 9 0") && both.contains("Dziennik: 0/8 {Beta=3, Kask Górnika=1, Gama=1, Delta=1, Epsilon=1, Zeta=1}") && both.contains("Kask Górnika=5"), "wins said in both lines of the log (" + adds + ")", both);
 			// and wins counted wrong that way before are mended at start
 			String mended = context.computeOnClient(mc -> SkyCaseTestHooks.unstacked());
 			check(mended.equals("{Cassis=3, 5x Zaklęta butelka=1, Kaptur sztormowy=1}"), "wins with the chat's ×2 mended", mended);

@@ -101,6 +101,17 @@ public class GameServerLayouts implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.closeScreen());
 			String after = context.computeOnClient(mc -> TestHooks.activeLayout() + " " + TestHooks.layoutState("fps"));
 			if (!after.equals("null " + standard)) throw new AssertionError("Deleting the layout did not bring the own one back: " + after);
+			// a layout broken in the file, a text for a number and a number too big: the HUD as it was, the file kept aside
+			for (String broken : new String[] { "{\"modules\":{\"fps\":{\"dx\":\"abc\"}}}", "{\"modules\":{\"fps\":{\"ax\":1e40}}}" }) {
+				String got = context.computeOnClient(mc -> {
+					try {
+						return dev.slash3rss.slashclient.hud.servers.ServerLayouts.brokenForTest(SERVER, broken);
+					} catch (Exception e) {
+						return e.toString();
+					}
+				});
+				if (!got.equals("true,1")) throw new AssertionError("A broken server layout " + broken + ": " + got);
+			}
 			context.runOnClient(mc -> TestHooks.serverLayoutsReset());
 		}
 		context.runOnClient(mc -> TestHooks.vanillaMenu());

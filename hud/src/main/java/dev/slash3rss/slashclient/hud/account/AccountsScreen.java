@@ -4,6 +4,7 @@ import dev.slash3rss.slashclient.hud.Compat;
 import dev.slash3rss.slashclient.hud.ErrorText;
 
 import dev.slash3rss.slashclient.hud.social.Social;
+import dev.slash3rss.slashclient.hud.ui.Scrollbar;
 import dev.slash3rss.slashclient.hud.ui.Ui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -22,6 +23,8 @@ public class AccountsScreen extends Screen {
 	private volatile List<Social.Account> accounts;
 	private volatile String status = "";
 	private volatile String switching;
+	/** The first account shown; the wheel moves it when they do not all fit. */
+	private int scroll;
 
 	public AccountsScreen(Screen parent) {
 		super(Component.translatable("slashclient-hud.accounts"));
@@ -76,8 +79,11 @@ public class AccountsScreen extends Screen {
 		hits.add(new Hit(px + pw - 26, py + 7, 18, 18, this::onClose));
 		int y = py + 36;
 		if (list == null) Ui.draw(g, Ui.tr("slashclient-hud.friends.connecting"), px + 14, y + 4, Ui.MUTED);
-		else for (Social.Account a : list) {
-			if (y + 24 > py + ph - 6) break;
+		int fit = Math.max(1, (py + ph - (status.isEmpty() ? 4 : 18) - y) / 26), max = list == null ? 0 : Math.max(0, list.size() - fit);
+		scroll = Math.max(0, Math.min(max, scroll));
+		// only shows that there is more and where the list is (the mouse left out: it is not dragged)
+		new Scrollbar().draw(g, px + pw - 7, y, fit * 26 - 4, scroll * 26, max * 26, -1, -1);
+		if (list != null) for (Social.Account a : list.subList(scroll, Math.min(list.size(), scroll + fit))) {
 			boolean over = Ui.inside(mx, my, px + 10, y, pw - 20, 22);
 			float t = Ui.hover("acc:" + a.id(), over && !a.current());
 			Ui.round(g, px + 10, y, pw - 20, 22, 4, a.current() ? 0xFF1C2B4A : Ui.blend(Ui.CARD, Ui.CARD_HOVER, t));
@@ -113,6 +119,27 @@ public class AccountsScreen extends Screen {
 			}
 		}
 		return false;
+	}
+
+	@Override
+	//#if MC >= 1.20.2
+	public boolean mouseScrolled(double x, double y, double h, double v) {
+	//#else
+	//$ public boolean mouseScrolled(double x, double y, double v) {
+	//#endif
+		scroll = Math.max(0, scroll - (int) Math.signum(v));
+		return true;
+	}
+
+	/** For the test: the middle of the last account shown. */
+	public double[] lastRowForTest() {
+		Hit h = hits.get(hits.size() - 1);
+		return new double[] { h.x() + h.w() / 2.0, h.y() + h.h() / 2.0 };
+	}
+
+	/** For the test: the account being switched to (its id). */
+	public String switchingForTest() {
+		return switching;
 	}
 
 	@Override
