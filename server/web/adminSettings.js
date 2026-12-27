@@ -106,11 +106,10 @@ function bannerPreview(values) {
   return el('div', {}, el('small', { class: 'muted', textContent: values['banner.enabled'] ? 'Podgląd (tak go zobaczą gracze):' : 'Podgląd (komunikat jest wyłączony):' }), box);
 }
 
-/** `kept`: changes not saved yet (key → value) to put back into their fields, as after saving another group. */
-export async function settingsPage(kept = new Map()) {
-  const main = $('#main');
+/** `kept`: changes not saved yet (key → value) to put back into their fields, as after saving another group; `main`: the tab's page, left alone once another tab took its place. */
+export async function settingsPage(kept = new Map(), main = $('#main')) {
   const res = await guard(() => api('GET', '/v1/admin/settings'));
-  if (!res) return;
+  if (!res || !main.isConnected) return;
   const byCat = new Map(res.categories.map((c) => [c.id, []]));
   for (const s of res.settings) byCat.get(s.category)?.push(s);
 
@@ -202,7 +201,9 @@ export async function settingsPage(kept = new Map()) {
         const r = await api('POST', '/v1/admin/settings', { values: Object.fromEntries(pending) });
         toast(r.changed.length ? `Zapisano (${r.changed.length}).` : 'Nic się nie zmieniło.');
         // the page is drawn anew, with what the other groups have not saved yet
-        settingsPage(new Map(groups.filter((g) => g.pending !== pending).flatMap((g) => [...g.pending])));
+        pending.clear();
+        refresh();
+        settingsPage(new Map(groups.flatMap((g) => [...g.pending])), main);
       } catch (err) {
         // "<code>:<key>": which field
         const [code, key] = String(err.code ?? '').split(':');

@@ -2,11 +2,11 @@
 // the link is the invite), its game server, and how to get in. The launcher registers no address
 // of its own (slashclient://), so the page gives the code to paste in the launcher:
 // Znajomi → Społeczności → the link button ("Dołącz przez zaproszenie").
-import { $, api, el, icon } from './common.js';
+import { $, L, api, el, english, icon, localizePage } from './common.js';
 
 const code = decodeURIComponent(location.pathname.split('/')[2] ?? '').toLowerCase();
-const EN = !/^pl\b/i.test(navigator.language || 'pl');
-const L = (pl, en) => (EN ? en : pl);
+const EN = english();
+localizePage();
 const LOCALE = EN ? 'en-GB' : 'pl-PL';
 const when = (ms) => new Date(ms).toLocaleString(LOCALE, { dateStyle: 'long', timeStyle: 'short' });
 /** "1 członek", "3 członków" (and "2 członków" as the launcher says it). */
@@ -17,7 +17,7 @@ export const verifiedBadge = () => el('span', { class: 'verified-badge', title: 
 
 function message(title, text) {
   $('#invite').replaceChildren(el('div', { class: 'glass card' }, el('h1', { textContent: title }), el('p', { class: 'muted', textContent: text }),
-    el('a', { class: 'btn', href: '/' }, icon('fa-solid fa-house'), ' ', L('Strona główna', 'Home page'))));
+    el('a', { class: 'btn', href: EN ? '/en' : '/' }, icon('fa-solid fa-house'), ' ', L('Strona główna', 'Home page'))));
 }
 
 async function main() {
@@ -78,7 +78,7 @@ async function main() {
         el('li', {}, L('Wklej link albo sam kod:', 'Paste the link or just the code:'))),
       el('div', { class: 'invite-code-row' }, el('div', { class: 'invite-code', textContent: code.toUpperCase() }), copy),
       el('p', { class: 'muted small', textContent: L('Nie masz launchera? Pobierz go, zaloguj się i wklej ten sam link.', 'No launcher yet? Download it, sign in and paste the same link.') }),
-      el('div', { class: 'row' }, el('a', { class: 'btn', href: '/#pobierz' }, icon('fa-solid fa-download'), ' ', L('Pobierz SlashClient', 'Download SlashClient'))),
+      el('div', { class: 'row' }, el('a', { class: 'btn', href: EN ? '/en#pobierz' : '/#pobierz' }, icon('fa-solid fa-download'), ' ', L('Pobierz SlashClient', 'Download SlashClient'))),
       el('p', { class: 'muted small', textContent: L('Czat społeczności nie jest szyfrowany od nadawcy do odbiorcy: moderatorzy społeczności i administracja SlashClient mogą czytać i usuwać wiadomości.', 'Community chat is not end-to-end encrypted: the community\'s moderators and SlashClient staff can read and remove messages.') })));
 }
 

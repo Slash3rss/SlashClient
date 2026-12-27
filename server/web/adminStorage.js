@@ -150,8 +150,9 @@ export async function storagePage(main = $('#main')) {
     el('div', { class: 'st-list' }, ...cards),
     top);
 
-  // the move's progress comes in by itself
-  if (s.move?.running) timer = setTimeout(() => { if (location.hash === '#storage' && !document.querySelector('.drawer')) storagePage(main); }, 2000);
+  // the move's progress comes in by itself (once a form open over it is closed)
+  const later = () => { timer = setTimeout(() => { if (main.isConnected) (document.querySelector('.drawer') ? later : storagePage)(main); }, 2000); };
+  if (s.move?.running) later();
 }
 
 function moveCard(s, main) {

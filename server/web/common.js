@@ -15,7 +15,7 @@ const TOKEN = 'slashclient.token';
  * (/support and /bugs, the links of the English home page; the server sends those in English already, web.ts); the admin panel stays Polish.
  * Asked on each use: the router moves between the site and the panel without loading this file again.
  */
-export const english = () => /^\/(support|bugs)(\/|$)/.test(location.pathname) || (!location.pathname.startsWith('/admin') && !/^pl\b/i.test(navigator.language || 'pl'));
+export const english = () => /^\/(support|bugs|join)(\/|$)/.test(location.pathname) || (!location.pathname.startsWith('/admin') && !/^pl\b/i.test(navigator.language || 'pl'));
 /** The Polish or the English text, by the page's language. */
 export const L = (pl, en) => (english() ? en : pl);
 /** Dates and numbers in the page's language. */
@@ -396,7 +396,8 @@ export async function copyText(text, done, failed = L('Nie udało się skopiowa�
 }
 export function hasUnsaved() {
   for (const e of editors) if (!e.node.isConnected) editors.delete(e);
-  return [...editors].some((e) => e.dirty());
+  // the cards drawn by `redraw` say it by their fields
+  return [...editors].some((e) => e.dirty()) || [...document.querySelectorAll('[data-keep]')].some((n) => drawnWith.has(n) && typedIn(n) !== drawnWith.get(n));
 }
 /** Whether what is on screen may go: nothing unsaved in it, or the admin said to drop it. */
 export const mayDrop = async () => !hasUnsaved() || !!await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true });

@@ -435,7 +435,6 @@ async function editor(next = lang) {
   showStatus();
   renderHistory();
   void preview();
-  window.addEventListener('beforeunload', (e) => { if (document.contains(frame) && dirty()) e.preventDefault(); });
-  // and before another tab of the panel replaces the editor
+  // asked before the editor goes: another tab of the panel, another page, the browser's tab closed
   watchUnsaved(frame, dirty);
 }

@@ -457,6 +457,5 @@ async function editor(slug, main) {
       el('div', { class: 'glass card lg-pane' }, el('div', { class: 'row lg-pane-head' }, previewTitle, backToLive), preview)),
     el('div', { class: 'glass card' }, history));
   load(state);
-  window.addEventListener('beforeunload', (e) => { if ($('.lg-source') === area && anyDirty()) e.preventDefault(); });
   watchUnsaved(area, anyDirty);
 }

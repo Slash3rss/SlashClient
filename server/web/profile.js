@@ -2,15 +2,15 @@
 // from the server and achievements. The server sends only what the owner lets this visitor see
 // (profiles.ts); the owner and admins get the whole profile and tools for it.
 import { Preview } from './preview.js';
-import { $, SLOTS, ApiError, api, cosmeticEl, el, errorText, guard, icon, promptModal, toast, token } from './common.js';
+import { $, L, SLOTS, ApiError, api, cosmeticEl, el, english, errorText, guard, icon, localizePage, promptModal, toast, token } from './common.js';
 import { rankChip } from './ranks.js';
 import { streamSection } from './profileStream.js';
 
 const handle = decodeURIComponent(location.pathname.split('/')[2] ?? '');
 const asPublic = new URLSearchParams(location.search).get('view') === 'public';
 /** The page is Polish; a browser in another language gets the English texts. */
-const EN = !/^pl\b/i.test(navigator.language || 'pl');
-const L = (pl, en) => (EN ? en : pl);
+const EN = english();
+localizePage();
 const LOCALE = EN ? 'en-GB' : 'pl-PL';
 
 const RANKS = {

@@ -172,7 +172,7 @@ function tiersSection(main) {
   const grace = el('input', { type: 'number', min: 0, max: 30, required: true, value: data.graceDays });
   const box = el('div', { class: 'sup-tiers' },
     el('div', { class: 'glass card row', dataset: { keep: 'grace' } }, el('span', { class: 'grow small', textContent: 'Dni karencji po nieudanym odnowieniu subskrypcji (ranga zostaje, zanim operator ponowi płatność):' }),
-      el('div', { class: 'st-field' }, grace), el('button', { onclick: async () => { if (grace.reportValidity() && await call('POST', '/v1/admin/support/settings', { graceDays: Number(grace.value) })) toast('Zapisano.'); } }, 'Zapisz')),
+      el('div', { class: 'st-field' }, grace), el('button', { onclick: async () => { if (grace.reportValidity() && await call('POST', '/v1/admin/support/settings', { graceDays: Number(grace.value) })) { toast('Zapisano.'); reload(main, 'grace'); } } }, 'Zapisz')),
     ...data.tiers.map((t) => tierCard(t, main)), tierCard(undefined, main));
   return box;
 }

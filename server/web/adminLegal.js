@@ -2,7 +2,7 @@
 // English. Each is edited as Markdown with a live preview (rendered by the server, exactly as the
 // site shows it), saved as a draft or published, and every version stays in the history to view,
 // compare and restore. The administrator's details fill {{admin.…}} in all of them.
-import { $, api, changedFrom, confirmModal, el, fmtDate, guard, icon, saveVersion, toast, watchUnsaved } from './common.js';
+import { $, api, changedFrom, confirmModal, el, fmtDate, guard, icon, mayDrop, saveVersion, toast, watchUnsaved } from './common.js';
 
 /** The question before leaving the editor's changes behind. */
 const DISCARD = { title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true };
@@ -35,6 +35,8 @@ export async function legalPage() {
     el('div', { class: 'lg-vars-grid' }, ...fields),
     el('div', { class: 'row' }, saveVars));
 
+  watchUnsaved(varsCard, () => Object.keys(changedFrom(first, readVars())).length > 0);
+
   // ---- the documents ----
   const cards = res.docs.map((d) => {
     const langRow = (l) => {
@@ -45,7 +47,7 @@ export async function legalPage() {
         el('span', { class: 'grow muted small' }, s.publishedAt ? `opublikowano ${fmtDate(s.publishedAt)}` : 'nieopublikowany',
           draft ? el('span', { class: 'chip gold lg-chip', textContent: `szkic z ${fmtDate(s.draftAt)}` }) : ''),
         el('a', { class: 'btn', href: s.path, target: '_blank', rel: 'noopener', title: 'Otwórz na stronie' }, icon('fa-solid fa-arrow-up-right-from-square')),
-        el('button', { class: 'primary', onclick: () => editor(d.id, l) }, icon('fa-solid fa-pen'), 'Edytuj'));
+        el('button', { class: 'primary', onclick: async () => { if (await mayDrop()) editor(d.id, l); } }, icon('fa-solid fa-pen'), 'Edytuj'));
     };
     const banner = el('select', {},
       el('option', { value: 'default', textContent: `Domyślnie (LEGAL_DRAFT: ${res.bannerDefault ? 'widoczny' : 'ukryty'})`, selected: d.banner === null }),
@@ -276,7 +278,6 @@ async function editor(doc, lang) {
       el('div', { class: 'glass card lg-pane' }, el('div', { class: 'row lg-pane-head' }, previewTitle, backToLive), preview)),
     el('div', { class: 'glass card' }, history));
   load(state);
-  window.addEventListener('beforeunload', (e) => { if ($('.lg-source') === area && dirty()) e.preventDefault(); });
-  // and before another tab of the panel replaces the editor
+  // asked before the editor goes: another tab of the panel, another page, the browser's tab closed
   watchUnsaved(area, dirty);
 }

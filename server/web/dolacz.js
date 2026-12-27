@@ -1,10 +1,10 @@
 // "Dołącz do gry" under a player's Discord status (/dolacz?serwer=…&wersja=…, the launcher's joinLink.ts): the page
 // opens SlashClient by its own address (slashclient://join), which shows its "join a server" window. The browser
 // asks first, and says nothing when the launcher is not installed: so the download and the address are right here.
-import { $, el, icon } from './common.js';
+import { $, L, el, english, icon, localizePage } from './common.js';
 
-const EN = location.pathname.startsWith('/join') || !/^pl\b/i.test(navigator.language || 'pl');
-const L = (pl, en) => (EN ? en : pl);
+const EN = english();
+localizePage();
 const query = new URLSearchParams(location.search);
 const ADDRESS = /^[a-z0-9](?:[a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(?::\d{1,5})?$/i;
 const server = (query.get('serwer') ?? query.get('server') ?? '').trim().toLowerCase();

@@ -190,6 +190,8 @@ async function start() {
 
 // the same question before the whole panel is left for another page of the site: the logo, back and forward (router.js)
 addEventListener('slashclient-leaving', (e) => { if (hasUnsaved()) e.detail.answer = mayDrop(); });
+// and the browser's own one before the tab is closed or loaded again
+addEventListener('beforeunload', (e) => { if (hasUnsaved()) e.preventDefault(); });
 
 /** Another tab: an editor with unsaved changes (home page, documents) asks first, and on "no" the panel stays. */
 async function go(next) {
@@ -232,7 +234,7 @@ function layout() {
     }
   }
   side.append(el('div', { class: 'me' }, avatarEl(me), el('div', { class: 'grow' }, el('b', { textContent: me.name }), el('small', { class: 'muted', textContent: ` @${me.handle}` })),
-    el('button', { class: 'icon-btn', title: 'Wyloguj', onclick: async () => { await signOut(); me = undefined; gate(); } }, icon('fa-solid fa-right-from-bracket'))));
+    el('button', { class: 'icon-btn', title: 'Wyloguj', onclick: async () => { if (!await mayDrop()) return; await signOut(); me = undefined; gate(); } }, icon('fa-solid fa-right-from-bracket'))));
   const main = el('main', { class: 'main', id: 'main' });
   $('#root').replaceChildren(el('div', { class: 'admin' }, side, main));
   PAGES[tab]?.();

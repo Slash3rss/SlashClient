@@ -1,6 +1,6 @@
 // The admin panel's "Bot Discord": how the bot is doing, its status, About me and switches, a restart, and below
 // what it writes to its console (it sends the lines itself, server/src/botLog.ts), refreshed on its own.
-import { $, ago, api, changedFrom, confirmModal, el, errorText, guard, icon, toast } from './common.js';
+import { $, ago, api, changedFrom, confirmModal, el, errorText, guard, icon, toast, watchUnsaved } from './common.js';
 
 const state = { q: '', errors: false, live: true };
 const EVERY = 3000;
@@ -49,7 +49,7 @@ function form(res) {
     first = now;
     toast('Zapisane. Bot weźmie zmiany w kilkanaście sekund.');
   };
-  return el('form', { class: 'glass card ach-editor', onsubmit: save },
+  const node = el('form', { class: 'glass card ach-editor', onsubmit: save },
     el('div', { class: 'row two' }, field('Status (tekst pod nickiem)', status), field('Kropka przy bocie', presence)),
     field('O mnie', about, left),
     names.length ? el('details', {}, el('summary', { textContent: 'Wstaw emoji bota' }),
@@ -57,6 +57,8 @@ function form(res) {
         ids[n] ? el('img', { src: `https://cdn.discordapp.com/emojis/${ids[n]}.webp?size=48`, alt: '', width: 22, height: 22, loading: 'lazy', referrerPolicy: 'no-referrer' }) : `{${n}}`)))) : '',
     opt('Tickety na Discordzie ze zgłoszeń ze strony', tickets), opt('Zgłoszenia z Discorda na stronie (formularz „Zgłoś błąd”)', fromDiscord), opt('Role na Discordzie za rangi', roles),
     el('div', { class: 'row' }, el('button', { type: 'submit', class: 'primary' }, icon('fa-solid fa-check'), 'Zapisz')));
+  watchUnsaved(node, () => Object.keys(changedFrom(first, read())).length > 0);
+  return node;
 }
 
 export async function botLogPage() {
