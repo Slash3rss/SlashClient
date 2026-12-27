@@ -33,6 +33,7 @@ const twitchCalls: { method: string; path: string; body: string; query: URLSearc
 const twitchUsers: Record<string, { id: string; login: string; display_name: string }> = {
   'code-ala': { id: '1001', login: 'Ala_TV', display_name: 'AlaTV' },
   'code-bob': { id: '1001', login: 'Ala_TV', display_name: 'AlaTV' },
+  'code-other': { id: '1003', login: 'Bob_Two', display_name: 'BobTwo' },
 };
 /** Who is live now, by user id. */
 const twitchLive = new Map<string, Record<string, unknown>>();
@@ -709,5 +710,38 @@ describe('the feature switch and the admin\'s tools', () => {
     const before = twitchSubs;
     await call('POST', '/v1/admin/streams/reconcile', admin.token);
     assert.equal(twitchSubs, before);
+  });
+
+  const liveBob = (id: string) => twitchLive.set(id, { user_id: id, type: 'live', title: 'x', game_name: 'Minecraft', viewer_count: 1, started_at: new Date(clock).toISOString() });
+  const seen = async () => !!(await call('GET', '/v1/friends', ala.token)).body.friends.find((f: any) => f.id === bob.user.id).stream;
+
+  it('a platform switched off in the panel: nobody stays live on it', async () => {
+    liveBob('101');
+    await app.streams.reconcile('twitch');
+    assert.equal(await seen(), true);
+    const ws = await connect(ala.token);
+    assert.equal((await call('POST', '/v1/admin/streams/providers/twitch', admin.token, { enabled: false })).status, 200);
+    await ws.waitFor((e) => e.type === 'stream' && e.id === bob.user.id && e.stream === null);
+    assert.equal(await seen(), false);
+    // a message still on its way does not bring it back
+    await eventsub('notification', online('101'));
+    assert.equal(await seen(), false);
+    ws.ws.close();
+    await call('POST', '/v1/admin/streams/providers/twitch', admin.token, { enabled: true });
+    await app.streams.reconcile('twitch');
+    assert.equal(await seen(), true);
+  });
+
+  it('another channel linked in place of the first: that one\'s webhooks and live badge go', async () => {
+    const [ws, before] = [await connect(ala.token), twitchCalls.length];
+    const start = await call('POST', '/v1/me/streams/twitch/start', bob.token);
+    const asked = await call('GET', `/v1/streams/twitch/callback?state=${start.body.state}&code=code-other`);
+    assert.equal((await call('POST', formOf(asked.text, 'confirm'))).status, 200);
+    await ws.waitFor((e) => e.type === 'stream' && e.id === bob.user.id && e.stream === null);
+    await settle();
+    assert.equal(await seen(), false);
+    assert.equal(twitchCalls.slice(before).filter((c) => c.method === 'DELETE').length, 3);
+    assert.equal(app.db.sql.prepare("SELECT COUNT(*) AS n FROM stream_live WHERE platform = 'twitch' AND subject = '101'").get()!.n, 0);
+    ws.ws.close();
   });
 });

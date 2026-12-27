@@ -199,7 +199,8 @@ export function createStreams(ctx: StreamsContext) {
   function apply(platform: Platform, subject: string, given: LiveInfo | undefined) {
     const a = store.bySubject(platform, subject);
     if (!a) return;
-    const info = given && allowed(given) ? given : undefined;
+    // a platform switched off is not watched any more: nothing would ever end a stream it still told us about
+    const info = given && ready(platform) && allowed(given) ? given : undefined;
     const at = now();
     const prev = store.live(platform, subject);
     if (!info) {
@@ -365,9 +366,17 @@ export function createStreams(ctx: StreamsContext) {
       link.error = 'provider_failed';
       return false;
     }
+    const before = store.account(link.uuid, p);
     if (!store.link({ uuid: link.uuid, platform: p, subject: id.subject, login: id.login, name: id.name, linkedAt: now() })) {
       link.error = 'already_linked';
       return false;
+    }
+    // another channel in place of the one linked before: that one goes as when unlinked
+    if (before && before.subject !== id.subject) {
+      const wasLive = !!store.live(p, before.subject)?.live;
+      store.forgetLive(p, before.subject);
+      void unsubscribe(before);
+      if (wasLive) fanOut(link.uuid, false);
     }
     link.result = { linked: true, streams: mine(link.uuid) };
     // its webhooks and whether it is live already, in the background
@@ -522,6 +531,8 @@ export function createStreams(ctx: StreamsContext) {
       row.updatedBy = me;
       store.saveProvider(row);
       if (changed.length) ctx.audit(me, 'streams_provider', NAMES[p], changed.join(', '));
+      // switched off (or without its keys): nobody is live there any more, for nothing would tell when they end
+      if (!ready(p)) for (const a of store.all(p)) apply(p, a.subject, undefined);
       // a new provider (or keys): channels are asked about soon
       due[p] = 0;
       return adminView();
