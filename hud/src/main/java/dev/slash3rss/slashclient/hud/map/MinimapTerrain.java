@@ -161,6 +161,8 @@ public final class MinimapTerrain {
 			}
 			seenLayer = layer(mc);
 			seen = explored.computeIfAbsent(seenLayer, k -> new java.util.LinkedHashMap<>());
+			// only the layers the player comes to are read from disk: all of a big world's took much memory
+			MapStore.read();
 			lastKey = Long.MIN_VALUE;
 			exploredVersion++;
 		}

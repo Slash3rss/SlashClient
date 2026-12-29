@@ -425,6 +425,7 @@ public final class Social {
 			playing.clear();
 			FriendStreams.clear();
 			LanWorlds.clear();
+			FriendSuggestions.clear();
 			missed = true;
 		}
 	}

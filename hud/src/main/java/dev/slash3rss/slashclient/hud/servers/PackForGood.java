@@ -46,7 +46,7 @@ public final class PackForGood {
 		var checkbox = net.minecraft.client.gui.components.Checkbox.builder(label, mc.font).pos(screen.width / 2 - w / 2, below + 6).selected(on[0])
 			.onValueChange((c, value) -> box[0] = value)
 			.tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("slashclient-hud.serverPacks.forGoodHint"))).build();
-		net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(screen).add(checkbox);
+		dev.slash3rss.slashclient.hud.ui.OwnWidgets.put(screen, PackForGood.class, checkbox);
 		//#endif
 	}
 

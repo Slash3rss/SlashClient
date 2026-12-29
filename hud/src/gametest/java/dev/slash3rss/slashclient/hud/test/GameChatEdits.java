@@ -60,6 +60,18 @@ public class GameChatEdits implements FabricClientGameTest {
 			if (context.computeOnClient(mc -> screen[0].editingForTest()) != -1 || !context.computeOnClient(mc -> screen[0].inputForTest()).isEmpty()) throw new AssertionError("Esc did not stop editing");
 			if (context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.screen(mc)) != screen[0]) throw new AssertionError("Esc while editing closed the window");
 
+			// a new message begun before editing an older one waits: back after Esc, also with the window resized meanwhile
+			context.runOnClient(mc -> {
+				screen[0].typeForTest("Zaraz wracam");
+				screen[0].startEditing(F, null, 6, "Weź ze sobą kilof");
+				dev.slash3rss.slashclient.hud.Compat.relayout(screen[0]);
+			});
+			String editing = context.computeOnClient(mc -> screen[0].inputForTest());
+			context.runOnClient(mc -> ChatEditsTestHooks.key(screen[0], InputConstants.KEY_ESCAPE));
+			String draft = context.computeOnClient(mc -> screen[0].inputForTest());
+			if (!editing.equals("Weź ze sobą kilof") || !draft.equals("Zaraz wracam")) throw new AssertionError("A message begun before editing: " + editing + " → " + draft);
+			context.runOnClient(mc -> screen[0].typeForTest(""));
+
 			// a friend's message: only copying; an old one of ours: no editing any more
 			List<String> theirs = rightClick(context, screen[0], 2);
 			if (theirs.size() != 1) throw new AssertionError("A friend's message's menu: " + theirs);
@@ -105,6 +117,15 @@ public class GameChatEdits implements FabricClientGameTest {
 			List<String> ours = rightClick(context, screen[0], 4);
 			if (ours.size() != 3) throw new AssertionError("Our group message's menu: " + ours);
 			context.runOnClient(mc -> ChatEditsTestHooks.click(screen[0], 1, 1, true));
+			// leaving the chat while editing: its draft is the message begun, not the edited text
+			String kept = context.computeOnClient(mc -> {
+				screen[0].typeForTest("Będę później");
+				screen[0].startEditing(null, "ekipa", 4, "No to jesteśmy");
+				screen[0].selectGroup("ekipa");
+				return screen[0].editingForTest() + " " + screen[0].inputForTest();
+			});
+			if (!kept.equals("-1 Będę później")) throw new AssertionError("The chat's draft after leaving it while editing: " + kept);
+			context.runOnClient(mc -> screen[0].typeForTest(""));
 			context.runOnClient(mc -> {
 				try {
 					ChatEditsTestHooks.event("group-message-delete", ChatEditsTestHooks.message(7, "kumpel", null, "ekipa", "", now - 90_000, 0, true));

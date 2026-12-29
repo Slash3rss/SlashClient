@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import dev.slash3rss.slashclient.hud.account.AccountSwitch;
+import dev.slash3rss.slashclient.hud.ui.OwnWidgets;
 import dev.slash3rss.slashclient.hud.SlashHud;
 import dev.slash3rss.slashclient.hud.Compat;
 
@@ -262,12 +263,13 @@ public final class SessionRenew {
 	}
 
 	private static void show(Screen screen, Component line) {
-		var widgets = Screens.getWidgets(screen);
-		int top = widgets.stream().mapToInt(AbstractWidget::getY).min().orElse(screen.height / 2);
+		// the line from before a resize goes first, so the new one is not placed above it
+		OwnWidgets.remove(screen, SessionRenew.class);
+		int top = Screens.getWidgets(screen).stream().mapToInt(AbstractWidget::getY).min().orElse(screen.height / 2);
 		var font = Minecraft.getInstance().font;
 		Component text = line.copy().withStyle(net.minecraft.ChatFormatting.YELLOW);
 		int w = font.width(text);
-		widgets.add(new StringWidget((screen.width - w) / 2, Math.max(4, top - 16), w, 10, text, font));
+		OwnWidgets.put(screen, SessionRenew.class, new StringWidget((screen.width - w) / 2, Math.max(4, top - 16), w, 10, text, font));
 	}
 
 	/** Whether the screen's text says the server did not accept the session. */

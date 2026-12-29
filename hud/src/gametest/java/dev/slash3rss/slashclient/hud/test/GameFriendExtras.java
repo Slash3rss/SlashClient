@@ -83,6 +83,11 @@ public class GameFriendExtras implements FabricClientGameTest {
 				dev.slash3rss.slashclient.hud.social.FriendToast.showMsForTest("Ala", "x".repeat(2000)) });
 			if (shownFor[0] != 5000 || shownFor[1] <= 5000 || shownFor[1] > 15000 || shownFor[2] != 15000)
 				throw new AssertionError("How long toasts show: " + java.util.Arrays.toString(shownFor));
+			// a very long one is cut, never in the middle of an emoji
+			String[] cut = context.computeOnClient(mc -> new String[] { dev.slash3rss.slashclient.hud.social.FriendToast.cut("x".repeat(2000)),
+				dev.slash3rss.slashclient.hud.social.FriendToast.cut("x".repeat(199) + "\uD83D\uDE00".repeat(50)), dev.slash3rss.slashclient.hud.social.FriendToast.cut("Hej") });
+			if (!cut[0].equals("x".repeat(200) + "…") || !cut[1].equals("x".repeat(199) + "…") || !cut[2].equals("Hej"))
+				throw new AssertionError("Long toast texts cut: " + java.util.Arrays.toString(cut));
 			// a long message slides in its toast
 			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.Compat.toasts(mc).clear());
 			context.runOnClient(mc -> Social.toast("Społeczność · Ala", "Hej wszystkim, dziś wieczorem robimy wspólny event na wyspie, wbijajcie o 20!", "m-players"));

@@ -43,6 +43,8 @@ public final class ChatWindows {
 		for (HudConfig.ChatTab tab : SlashHud.config.chatTabs) {
 			if (tab.window == null || !ChatTabs.matches(tab, plain)) continue;
 			ArrayDeque<Line> list = lines.computeIfAbsent(tab.name, k -> new ArrayDeque<>());
+			// a repeat stacks here as in the chat: "×3" in place of the line before
+			if (ChatExtras.replaced != null && !list.isEmpty() && list.peekLast().text() == ChatExtras.replaced) list.removeLast();
 			list.addLast(new Line(shown, now));
 			while (list.size() > KEEP) list.removeFirst();
 		}

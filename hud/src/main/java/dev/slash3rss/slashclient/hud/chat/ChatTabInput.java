@@ -42,11 +42,25 @@ public final class ChatTabInput {
 	public static String line(String prefix, String typed) {
 		String text = typed == null ? "" : typed.strip();
 		if (text.isEmpty()) return null;
-		if (prefix == null) prefix = "";
-		// a command prefix written without its space ("/g") still leaves one before the message
-		if (prefix.startsWith("/") && !prefix.endsWith(" ")) prefix += " ";
-		String out = text.startsWith("/") ? text : prefix + text;
+		String out = text.startsWith("/") ? text : whole(prefix) + text;
 		return out.length() > MAX ? out.substring(0, MAX) : out;
+	}
+
+	/** The prefix as it is sent: a command written without its space ("/g") still leaves one before the message. */
+	private static String whole(String prefix) {
+		if (prefix == null) return "";
+		return prefix.startsWith("/") && !prefix.endsWith(" ") ? prefix + " " : prefix;
+	}
+
+	/**
+	 * How much fits in a line now: what the prefix leaves of the game's limit, all of it for the player's own command.
+	 * A text already longer (written in another tab) stays, in red until it is short enough: it would be sent cut.
+	 */
+	private static void limit(EditBox in, String prefix, int color) {
+		String typed = in.getValue();
+		int max = typed.startsWith("/") ? MAX : Math.max(1, MAX - whole(prefix).length());
+		in.setMaxLength(Math.max(max, typed.length()));
+		in.setTextColor(typed.length() > max ? 0xFFFF5555 : color);
 	}
 
 	static void register() {
@@ -112,6 +126,7 @@ public final class ChatTabInput {
 		int pw = labelWidth(mainPrefix(), screen.width);
 		in.setX(4 + pw);
 		in.setWidth(screen.width - 4 - pw);
+		limit(in, mainPrefix(), 0xFFE0E0E0);
 	}
 
 	/** The dim prefix in front of the chat's line (drawn after the chat, over its dark bar). */
@@ -126,6 +141,10 @@ public final class ChatTabInput {
 
 	// ---------- the typing line of a pulled-out window ----------
 
+	/** What is written in the windows' lines while the chat is open, and the one with the cursor: a resized game window makes the lines anew. */
+	private static final java.util.Map<HudConfig.ChatTab, String> typed = new java.util.IdentityHashMap<>();
+	private static HudConfig.ChatTab typing;
+
 	/** A window's line: the chat's look without a border, with its own way through the sent messages. */
 	public static final class Field extends EditBox {
 		public final HudConfig.ChatTab tab;
@@ -138,8 +157,10 @@ public final class ChatTabInput {
 			this.tab = tab;
 			setBordered(false);
 			setTextColor(Ui.TEXT);
-			setMaxLength(Math.max(1, MAX - tab.prefix().length()));
+			setMaxLength(MAX);
 			setHint(Component.translatable("slashclient-hud.chat.input.hint", tab.name));
+			setValue(typed.getOrDefault(tab, ""));
+			setResponder(text -> typed.put(tab, text));
 		}
 
 		/** Only a click puts the cursor here: the arrow keys and Tab stay with the chat's line. */
@@ -197,8 +218,19 @@ public final class ChatTabInput {
 			place(f, sw, sh);
 			fields.add(f);
 			Screens.getWidgets(screen).add(f);
+			if (tab == typing) screen.setFocused(f);
 		}
 		fitMain(screen);
+		ScreenEvents.beforeExtract(screen).register((s, g, mx, my, delta) -> {
+			EditBox in = mainInput(s);
+			if (in != null) limit(in, mainPrefix(), 0xFFE0E0E0);
+			for (Field f : fields) limit(f, f.tab.prefix(), Ui.TEXT);
+			typing = s.getFocused() instanceof Field f ? f.tab : null;
+		});
+		ScreenEvents.remove(screen).register(s -> {
+			typed.clear();
+			typing = null;
+		});
 		ScreenEvents.afterExtract(screen).register((s, g, mx, my, delta) -> drawMainLabel(g, s));
 		if (fields.isEmpty()) return;
 		// windows move and change size while the chat is open: the lines follow before each frame

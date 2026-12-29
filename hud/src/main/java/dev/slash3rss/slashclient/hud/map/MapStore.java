@@ -28,8 +28,8 @@ import java.util.zip.GZIPOutputStream;
 /**
  * The full map kept on disk, so it is there again the next time the player joins the same server or world: a folder
  * per world (WaypointKeys.terrainKey) under .minecraft/slashclient/maps, a file per layer (each dimension, its caves
- * apart) with the chunks as drawn, their biomes and, for a dimension, the trail walked. Read in the background when
- * the world is joined (what is seen meanwhile stays newer), written in the background every few minutes, when the
+ * apart) with the chunks as drawn, their biomes and, for a dimension, the trail walked. Each read in the background when
+ * the player first comes to that layer (what is seen meanwhile stays newer), written in the background every few minutes, when the
  * player leaves the world and when the game closes. A file that cannot be read is put aside (".bad-<time>"), never deleted.
  */
 public final class MapStore {
@@ -52,9 +52,11 @@ public final class MapStore {
 	private record Snapshot(String layer, List<Map.Entry<Long, MinimapTerrain.Chunk>> chunks, List<String> biomes, List<int[]> trail) {}
 
 	private static final Set<String> dirty = new HashSet<>();
-	private static String world = "";
-	/** The world whose map was read from disk (none while saving was off): only its map may be written over. */
-	private static String readFor = "";
+	private static volatile String world = "";
+	/** The world's layers read from disk (none while saving was off): only these may be written over. */
+	private static final Set<String> readLayers = new HashSet<>();
+	/** Layers of `world` that could not be written (a full disk, a file held by another program): tried again with the next save. */
+	private static final Set<String> failed = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	private static CompletableFuture<Map<String, Loaded>> loading;
 	/** Files (or a world's whole folder) that could not be read and are still there, held by another program: never written over. */
 	private static final Set<Path> unread = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -69,26 +71,42 @@ public final class MapStore {
 		dirty.add(layer);
 	}
 
-	/** A world joined: its map read from disk in the background. */
+	/** A world joined: its layers are read from disk as the player comes to them. */
 	static void enter(String key) {
 		world = key;
 		dirty.clear();
+		failed.clear();
 		loading = null;
-		readFor = "";
+		readLayers.clear();
+		// tried again at every visit
+		Path folder = folder(key);
+		unread.removeIf(p -> p.startsWith(folder));
 		read();
 	}
 
-	/** The world's map read from disk in the background, once per world, as soon as saving is on. */
-	private static void read() {
-		if (!on() || world.isEmpty() || world.equals(readFor)) return;
-		readFor = world;
+	/** The layers the player has been to in this world, read from disk in the background, once each, as soon as saving is on. */
+	static void read() {
+		if (!on() || world.isEmpty()) return;
 		Path folder = folder(world);
-		loading = CompletableFuture.supplyAsync(() -> load(folder), IO);
+		for (String layer : MinimapTerrain.explored.keySet()) {
+			if (!readLayers.add(layer)) continue;
+			var before = loading == null ? CompletableFuture.completedFuture(new HashMap<String, Loaded>()) : loading;
+			loading = before.thenApplyAsync(all -> {
+				load(folder, layer, all);
+				return all;
+			}, IO);
+		}
+	}
+
+	/** What could not be written, to be written again. */
+	private static void retry() {
+		for (String layer : failed) if (failed.remove(layer)) dirty.add(layer);
 	}
 
 	/** The world left: what changed written (after what was being read is merged, so nothing is lost). */
 	static void leave(String key) {
 		if (key.isEmpty() || !key.equals(world)) return;
+		retry();
 		read();
 		finishLoading(true);
 		save(false);
@@ -105,11 +123,15 @@ public final class MapStore {
 			return;
 		}
 		finishLoading(false);
-		if (++ticks % EVERY == 0) save(false);
+		if (++ticks % EVERY == 0) {
+			retry();
+			save(false);
+		}
 	}
 
 	/** Leaving a server or closing the game: written now, waiting for it. */
 	public static void flush() {
+		retry();
 		read();
 		finishLoading(true);
 		save(true);
@@ -173,11 +195,12 @@ public final class MapStore {
 
 	private static void write(Path folder, String key, List<Snapshot> layers) {
 		if (unread.contains(folder)) return;
-		try {
-			Files.createDirectories(folder);
-			Files.writeString(folder.resolve("world.txt"), key);
-			for (Snapshot s : layers) {
-				if (unread.contains(folder.resolve(file(s.layer())))) continue;
+		for (Snapshot s : layers) {
+			if (unread.contains(folder.resolve(file(s.layer())))) continue;
+			// one layer that cannot be written does not keep the others from the disk
+			try {
+				Files.createDirectories(folder);
+				Files.writeString(folder.resolve("world.txt"), key);
 				ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 				try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
 					out.writeInt(MAGIC);
@@ -198,54 +221,46 @@ public final class MapStore {
 					}
 				}
 				SafeFiles.write(folder.resolve(file(s.layer())), bytes.toByteArray());
+			} catch (IOException | RuntimeException e) {
+				SlashHud.LOG.warn("SlashClient: could not save the map", e);
+				if (key.equals(world)) failed.add(s.layer());
 			}
-		} catch (IOException | RuntimeException e) {
-			SlashHud.LOG.warn("SlashClient: could not save the map", e);
 		}
 	}
 
-	private static Map<String, Loaded> load(Path folder) {
-		Map<String, Loaded> out = new HashMap<>();
-		// tried again at every visit
-		unread.removeIf(p -> p.startsWith(folder));
-		if (!Files.isDirectory(folder)) return out;
-		try (var files = Files.list(folder)) {
-			for (Path f : files.filter(p -> p.toString().endsWith(".scmap")).toList()) {
-				try (DataInputStream in = new DataInputStream(new GZIPInputStream(new BufferedInputStream(Files.newInputStream(f))))) {
-					if (in.readInt() != MAGIC || in.readInt() != VERSION) throw new IOException("not a map file");
-					String layer = in.readUTF();
-					int nb = in.readInt();
-					List<String> biomes = new ArrayList<>();
-					for (int i = 0; i < nb; i++) biomes.add(in.readUTF());
-					int n = Math.min(in.readInt(), MinimapTerrain.EXPLORED);
-					LinkedHashMap<Long, MinimapTerrain.Chunk> chunks = new LinkedHashMap<>();
-					for (int i = 0; i < n; i++) {
-						long k = in.readLong();
-						int[] cols = new int[256];
-						for (int j = 0; j < 256; j++) cols[j] = in.readInt();
-						short[] b = new short[16];
-						for (int j = 0; j < 16; j++) b[j] = in.readShort();
-						chunks.put(k, new MinimapTerrain.Chunk(cols, b));
-					}
-					int nt = Math.min(in.readInt(), 4000);
-					List<int[]> trail = new ArrayList<>();
-					for (int i = 0; i < nt; i++) trail.add(new int[] { in.readInt(), in.readInt() });
-					out.put(layer, new Loaded(chunks, biomes, trail));
-				} catch (IOException | RuntimeException e) {
-					SlashHud.LOG.warn("SlashClient: could not read the map file " + f + ", put aside", e);
-					try {
-						// its own name each time, so a file put aside earlier is never written over
-						Files.move(f, f.resolveSibling(f.getFileName() + ".bad-" + System.currentTimeMillis()));
-					} catch (IOException held) {
-						unread.add(f);
-					}
-				}
+	/** One layer's file, when there is one, into `out`. */
+	private static void load(Path folder, String wanted, Map<String, Loaded> out) {
+		Path f = folder.resolve(file(wanted));
+		if (!Files.exists(f)) return;
+		try (DataInputStream in = new DataInputStream(new GZIPInputStream(new BufferedInputStream(Files.newInputStream(f))))) {
+			if (in.readInt() != MAGIC || in.readInt() != VERSION) throw new IOException("not a map file");
+			String layer = in.readUTF();
+			int nb = in.readInt();
+			List<String> biomes = new ArrayList<>();
+			for (int i = 0; i < nb; i++) biomes.add(in.readUTF());
+			int n = Math.min(in.readInt(), MinimapTerrain.EXPLORED);
+			LinkedHashMap<Long, MinimapTerrain.Chunk> chunks = new LinkedHashMap<>();
+			for (int i = 0; i < n; i++) {
+				long k = in.readLong();
+				int[] cols = new int[256];
+				for (int j = 0; j < 256; j++) cols[j] = in.readInt();
+				short[] b = new short[16];
+				for (int j = 0; j < 16; j++) b[j] = in.readShort();
+				chunks.put(k, new MinimapTerrain.Chunk(cols, b));
 			}
+			int nt = Math.min(in.readInt(), 4000);
+			List<int[]> trail = new ArrayList<>();
+			for (int i = 0; i < nt; i++) trail.add(new int[] { in.readInt(), in.readInt() });
+			out.put(layer, new Loaded(chunks, biomes, trail));
 		} catch (IOException | RuntimeException e) {
-			SlashHud.LOG.warn("SlashClient: could not read the map", e);
-			unread.add(folder);
+			SlashHud.LOG.warn("SlashClient: could not read the map file " + f + ", put aside", e);
+			try {
+				// its own name each time, so a file put aside earlier is never written over
+				Files.move(f, f.resolveSibling(f.getFileName() + ".bad-" + System.currentTimeMillis()));
+			} catch (IOException held) {
+				unread.add(f);
+			}
 		}
-		return out;
 	}
 
 	/** For the test: the world's map forgotten in memory and read again from disk (waiting for it). */
@@ -300,6 +315,36 @@ public final class MapStore {
 			changed(layer);
 			save(true);
 			return kept && !before.equals(Files.getLastModifiedTime(file));
+		} catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/**
+	 * For the test: a layer whose file cannot be written (a folder is in its place) saved together with the open one:
+	 * whether the open one got to the disk, and the other one too once it could be written.
+	 */
+	public static boolean failedLayerForTest() {
+		String layer = MinimapTerrain.layer(Minecraft.getInstance()), other = "slashclient:test";
+		Path file = folder(world).resolve(file(layer)), blocked = folder(world).resolve(file(other));
+		try {
+			flush();
+			var before = Files.getLastModifiedTime(file);
+			MinimapTerrain.merge(other, new LinkedHashMap<>());
+			readLayers.add(other);
+			Files.createDirectories(blocked.resolve("in the way"));
+			changed(other);
+			changed(layer);
+			Thread.sleep(50);
+			save(true);
+			boolean open = !before.equals(Files.getLastModifiedTime(file)) && Files.isDirectory(blocked);
+			Files.delete(blocked.resolve("in the way"));
+			Files.delete(blocked);
+			flush();
+			boolean later = Files.isRegularFile(blocked);
+			Files.deleteIfExists(blocked);
+			MinimapTerrain.explored.remove(other);
+			return open && later;
 		} catch (Exception e) {
 			throw new IllegalStateException(e);
 		}

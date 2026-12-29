@@ -143,6 +143,7 @@ public class GameMapExtras implements FabricClientGameTest {
 			int before = context.computeOnClient(mc -> MapSortTestHooks.explored());
 			int red = context.computeOnClient(mc -> MapSortTestHooks.exploredColor(8, -8));
 			if (!context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.map.MapStore.unreadKeptForTest())) throw new AssertionError("A map file that could not be read was written over");
+			if (!context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.map.MapStore.failedLayerForTest())) throw new AssertionError("A layer that could not be written kept the others from the disk, or was not written later");
 			String folder = context.computeOnClient(mc -> MapSortTestHooks.mapReload());
 			int after = context.computeOnClient(mc -> MapSortTestHooks.explored());
 			int redAfter = context.computeOnClient(mc -> MapSortTestHooks.exploredColor(8, -8));

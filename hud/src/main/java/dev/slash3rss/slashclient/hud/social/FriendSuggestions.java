@@ -50,6 +50,8 @@ public final class FriendSuggestions {
 	private static volatile boolean nearbyUnsupported;
 	private static volatile boolean loading;
 	private static volatile long loadedAt;
+	/** Counts account switches: an answer asked for before one is the last account's. */
+	private static volatile int account;
 	private static volatile boolean sending;
 	private static int ticks;
 	/** Rows with a request or dismissal on the way. */
@@ -74,21 +76,38 @@ public final class FriendSuggestions {
 		if (!Social.bridged() || !Social.signedIn() || unsupported || loading) return;
 		if (!force && System.currentTimeMillis() - loadedAt < REFRESH_MS) return;
 		loading = true;
+		int asked = account;
 		Thread.ofVirtual().start(() -> {
 			try {
-				take(Social.api("GET", "/v1/friends/suggestions?limit=6", null));
+				take(Social.api("GET", "/v1/friends/suggestions?limit=6", null), asked);
 			} catch (Exception e) {
 				if (missing(e)) unsupported = true;
 				SlashHud.LOG.debug("SlashClient: friend suggestions: {}", e.toString());
 			} finally {
-				loadedAt = System.currentTimeMillis();
-				loading = false;
+				if (asked == account) {
+					loadedAt = System.currentTimeMillis();
+					loading = false;
+				}
 			}
 		});
 	}
 
+	/** Another account (or none): the last one's suggestions go, and the next window asks anew. */
+	static synchronized void clear() {
+		account++;
+		list = List.of();
+		visible = true;
+		loadedAt = 0;
+		loading = false;
+	}
+
+	private static synchronized void drop(String id) {
+		list = list.stream().filter(x -> !x.id().equals(id)).toList();
+	}
+
 	/** The server's answer: { enabled, visible, suggestions: [...] }. */
-	static void take(JsonObject res) {
+	private static synchronized void take(JsonObject res, int asked) {
+		if (asked != account) return;
 		visible = !res.has("visible") || Social.bool(res, "visible");
 		boolean enabled = !res.has("enabled") || Social.bool(res, "enabled");
 		List<Suggestion> out = new ArrayList<>();
@@ -113,7 +132,7 @@ public final class FriendSuggestions {
 		Thread.ofVirtual().start(() -> {
 			try {
 				JsonObject res = Social.api("POST", "/v1/friends/requests", body);
-				list = list.stream().filter(x -> !x.id().equals(s.id())).toList();
+				drop(s.id());
 				boolean friends = "friends".equals(Social.str(res, "status"));
 				Social.toast(s.name(), Component.translatable(friends ? "slashclient-hud.suggestions.friends" : "slashclient-hud.suggestions.sent").getString(), null);
 				// they had asked us already: now a friend, in the list at once
@@ -129,10 +148,11 @@ public final class FriendSuggestions {
 	/** "×": not suggested again (either way) for a long time. */
 	public static void dismiss(Suggestion s) {
 		if (!Social.bridged() || !busy.add(s.id())) return;
-		list = list.stream().filter(x -> !x.id().equals(s.id())).toList();
+		drop(s.id());
+		int asked = account;
 		Thread.ofVirtual().start(() -> {
 			try {
-				take(Social.api("POST", "/v1/friends/suggestions/" + s.id() + "/dismiss", null));
+				take(Social.api("POST", "/v1/friends/suggestions/" + s.id() + "/dismiss", null), asked);
 			} catch (Exception e) {
 				SlashHud.LOG.debug("SlashClient: dismissing a suggestion: {}", e.toString());
 			} finally {
@@ -216,7 +236,17 @@ public final class FriendSuggestions {
 		list = List.copyOf(sample);
 	}
 
-	public static void clearForTest() {
-		list = List.of();
+	/** The account switched while the last one's answer was on its way: how many suggestions show after it came. */
+	public static int lateAnswerForTest() {
+		int asked = account;
+		clear();
+		JsonObject s = new JsonObject();
+		s.addProperty("id", "s-late");
+		JsonArray all = new JsonArray();
+		all.add(s);
+		JsonObject res = new JsonObject();
+		res.add("suggestions", all);
+		take(res, asked);
+		return list.size();
 	}
 }

@@ -170,9 +170,9 @@ public final class MouseTweaks {
 	/**
 	 * A server's menu in a chest's window (a shop, warps): its slots are buttons, and the wheel's three clicks would
 	 * press one twice. Its title is the server's own text, while the game's containers have names it translates; a chest
-	 * renamed by a player looks the same as a menu, so on a server the wheel leaves it alone too.
+	 * renamed by a player looks the same as a menu, so on a server the wheel (and sorting) leaves it alone too.
 	 */
-	private static boolean serverMenu(Minecraft mc, AbstractContainerScreen<?> screen) {
+	static boolean serverMenu(Minecraft mc, AbstractContainerScreen<?> screen) {
 		AbstractContainerMenu menu = screen.getMenu();
 		if (mc.isLocalServer() || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu || menu instanceof HopperMenu || menu instanceof DispenserMenu)) return false;
 		// "entity.": a chest in a boat or a minecart

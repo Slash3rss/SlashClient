@@ -8,7 +8,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 /**
  * The emotes as moves: each of the eight played on our own player, seen from the front half way
  * through (its picture in front of the face), one from the side; the camera turned to the front for
- * our own and back after; walking off ends it.
+ * our own and back after, also with the cosmetics menu opened meanwhile; walking off ends it.
  */
 public class GameEmotes implements FabricClientGameTest {
 	private static final String[] EMOTES = { "wave", "heart", "laugh", "gg", "like", "angry", "question", "fire", "sixseven" };
@@ -43,6 +43,14 @@ public class GameEmotes implements FabricClientGameTest {
 			context.waitTicks(100);
 			String after = context.computeOnClient(mc -> mc.options.getCameraType().name());
 			if (!during.equals("THIRD_PERSON_FRONT") || !after.equals("FIRST_PERSON")) throw new AssertionError("The camera for our own emote: " + during + " → " + after);
+			// the cosmetics menu opened during it: closed after the emote, the camera is the player's again
+			context.runOnClient(mc -> TestHooks.emoteSend("gg"));
+			context.setScreen(() -> new dev.slash3rss.slashclient.hud.cosmetics.CosmeticsScreen(null));
+			context.waitTicks(100);
+			context.setScreen(() -> null);
+			context.waitTicks(3);
+			String closed = context.computeOnClient(mc -> mc.options.getCameraType().name());
+			if (!closed.equals("FIRST_PERSON")) throw new AssertionError("The camera after the cosmetics menu opened during an emote: " + closed);
 			// walking off ends it
 			context.runOnClient(mc -> TestHooks.emoteSend("fire"));
 			context.waitTicks(5);

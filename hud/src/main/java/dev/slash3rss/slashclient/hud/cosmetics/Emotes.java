@@ -139,6 +139,12 @@ public final class Emotes {
 		mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
 	}
 
+	/** The camera the player chose: the one from before their emote while it holds the front view. */
+	static CameraType camera(Minecraft mc) {
+		CameraType now = mc.options.getCameraType();
+		return cameraBefore != null && now == CameraType.THIRD_PERSON_FRONT ? cameraBefore : now;
+	}
+
 	public static void tick(Minecraft mc) {
 		if (mc.player == null) return;
 		boolean playing = Cosmetics.playing(mc.player.getUUID()) != null;

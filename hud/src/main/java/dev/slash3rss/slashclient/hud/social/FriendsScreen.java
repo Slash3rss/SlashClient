@@ -233,6 +233,8 @@ public class FriendsScreen extends Screen {
 	/** Puts our message's text in the field; Enter saves it, Esc lets go. Public for the in-game test. */
 	public void startEditing(String friendId, String groupId, long id, String text) {
 		menu = null;
+		// a new message begun waits as the chat's draft until the editing ends
+		if (editingId < 0) drafts.put(chatKey(), input.getValue());
 		editingId = id;
 		editingFriend = friendId;
 		editingGroup = groupId;
@@ -254,7 +256,7 @@ public class FriendsScreen extends Screen {
 		if (editingId < 0) return;
 		editingId = -1;
 		editingFriend = editingGroup = editingCommunity = editingChannel = null;
-		if (input != null) input.setValue("");
+		if (input != null) input.setValue(drafts.getOrDefault(chatKey(), ""));
 	}
 
 	/** The right-click menu for a message: edit (ours, for a while), copy (text), delete (ours, or as the group's moderator). */

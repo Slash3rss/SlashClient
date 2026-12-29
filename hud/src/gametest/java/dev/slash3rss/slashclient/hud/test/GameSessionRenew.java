@@ -154,10 +154,17 @@ public class GameSessionRenew implements FabricClientGameTest {
 			context.waitTicks(20);
 			expect(context, t4, "after the server refused the session");
 			if (!SessionRenew.asked.equals(List.of("refused")) || !forced) throw new AssertionError("Not renewed at once: " + SessionRenew.asked + " forced " + forced);
-			boolean shown = context.computeOnClient(mc -> Screens.getWidgets(dev.slash3rss.slashclient.hud.Compat.screen(mc)).stream().anyMatch(w ->
-				w.getMessage().getContents() instanceof TranslatableContents t && t.getKey().equals("slashclient-hud.sessionRenew.renewed")));
-			if (!shown) throw new AssertionError("No line about the renewed session");
+			List<Integer> shown = renewedLines(context);
+			if (shown.size() != 1) throw new AssertionError("Lines about the renewed session: " + shown);
 			context.takeScreenshot("session-renewed");
+			// the window resized and back: still one line, in its place
+			context.getInput().resizeWindow(700, 420);
+			context.waitTicks(4);
+			List<Integer> smaller = renewedLines(context);
+			context.getInput().resizeWindow(854, 480);
+			context.waitTicks(4);
+			List<Integer> back = renewedLines(context);
+			if (smaller.size() != 1 || !back.equals(shown)) throw new AssertionError("The line about the renewed session after a resize: " + shown + " " + smaller + " " + back);
 
 			// "Reconnect" once: not again when the screen is laid out anew, and not beside another mod's
 			context.runOnClient(mc -> TestHooks.reconnectTo(new net.minecraft.client.multiplayer.ServerData("Testowy", "127.0.0.1:1",
@@ -223,6 +230,13 @@ public class GameSessionRenew implements FabricClientGameTest {
 	private static void answered(ClientGameTestContext context) {
 		slow.countDown();
 		context.waitTicks(40);
+	}
+
+	/** How high each line about the renewed session is. */
+	private static List<Integer> renewedLines(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> Screens.getWidgets(dev.slash3rss.slashclient.hud.Compat.screen(mc)).stream()
+			.filter(w -> w.getMessage().getContents() instanceof TranslatableContents t && t.getKey().equals("slashclient-hud.sessionRenew.renewed"))
+			.map(w -> w.getY()).toList());
 	}
 
 	/** Buttons on the screen that reconnect (ours or another mod's). */

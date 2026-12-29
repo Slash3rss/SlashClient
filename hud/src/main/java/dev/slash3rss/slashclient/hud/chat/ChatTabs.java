@@ -34,6 +34,8 @@ public final class ChatTabs {
 	private static int active = -1;
 	/** What the search box over the open chat looks for ("" = nothing). */
 	private static String search = "";
+	/** The same as written in the box: a resized game window makes the box anew. */
+	private static String searchText = "";
 	private static final Map<Integer, Integer> unread = new HashMap<>();
 	/** Lines that named the player since the chat was last open. */
 	private static int mentions;
@@ -99,6 +101,7 @@ public final class ChatTabs {
 				box.setTextColor(dev.slash3rss.slashclient.hud.ui.Ui.TEXT);
 				box.setHint(Component.translatable("slashclient-hud.chat.search"));
 				box.setMaxLength(64);
+				box.setValue(searchText);
 				box.setResponder(ChatTabs::searchFor);
 				Screens.getWidgets(screen).add(box);
 				ScreenEvents.beforeExtract(screen).register((s, g, mouseX, mouseY, delta) -> {
@@ -107,6 +110,7 @@ public final class ChatTabs {
 					dev.slash3rss.slashclient.hud.ui.Ui.icon(g, "search", bx + 5, y + 3, 7, dev.slash3rss.slashclient.hud.ui.Ui.MUTED);
 				});
 				ScreenEvents.remove(screen).register(s -> {
+					searchText = "";
 					if (search.isEmpty()) return;
 					search = "";
 					apply();
@@ -136,6 +140,7 @@ public final class ChatTabs {
 
 	/** The search box's text (also for the in-game test). */
 	public static void searchFor(String text) {
+		searchText = text;
 		search = text.strip().toLowerCase(Locale.ROOT);
 		apply();
 	}

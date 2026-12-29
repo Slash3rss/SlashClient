@@ -120,7 +120,9 @@ public class GameFriendStreams implements FabricClientGameTest {
 		});
 		context.waitTicks(10);
 		context.takeScreenshot("friends-suggestions");
-		context.runOnClient(mc -> FriendSuggestions.clearForTest());
+		// another account: the last one's are gone, also when an answer for it comes late
+		int late = context.computeOnClient(mc -> FriendSuggestions.lateAnswerForTest());
+		if (late != 0) throw new AssertionError("Suggestions of the last account after a switch: " + late);
 	}
 
 	private static int toasts(ClientGameTestContext context) {

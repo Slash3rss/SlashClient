@@ -16,7 +16,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
  * The inventory tools in a survival world: a shulker box's contents in its tooltip, the search
  * box framing what matches, Shift held and the mouse swept over slots moving each of them, a locked hotbar slot (its lock drawn, Q, the number keys and the
  * offhand key stopped on it, while an unlocked slot still drops), the inventory module on the
- * HUD and in the editor, F2's screenshot with its caption drawn in, and the wheel over slots (on a server not over its own menus).
+ * HUD and in the editor, F2's screenshot with its caption drawn in, and the wheel over slots (on a server not over its own menus,
+ * nor sorting there).
  */
 public class GameInventoryTools implements FabricClientGameTest {
 	private static final String SHULKER = "minecraft:red_shulker_box[container=["
@@ -256,6 +257,14 @@ public class GameInventoryTools implements FabricClientGameTest {
 			context.getInput().setCursorPos(4, 4);
 			context.waitTicks(5);
 			context.takeScreenshot("invtools-search");
+			// the window resized twice: one box, with what was typed
+			context.getInput().resizeWindow(1000, 700);
+			context.waitTicks(4);
+			context.getInput().resizeWindow(854, 480);
+			context.waitTicks(4);
+			String resized = context.computeOnClient(mc -> net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(dev.slash3rss.slashclient.hud.Compat.screen(mc)).stream()
+				.filter(w -> w instanceof net.minecraft.client.gui.components.EditBox).count() + " " + dev.slash3rss.slashclient.hud.inventory.InventorySearch.boxText());
+			if (!resized.equals("1 diamond")) throw new AssertionError("The search box after a resize: " + resized);
 			// pinned with a double click: the next window opened has it already; a double click again unpins
 			String pin = context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.inventory.InventorySearch.doubleClickForTest());
 			context.setScreen(() -> null);
@@ -406,11 +415,40 @@ public class GameInventoryTools implements FabricClientGameTest {
 				roll(context, context.computeOnClient(mc -> InvToolsTestHooks.slotOnWindow(1)), way);
 				expect(context, "stone x10,dirt x5,-,", 1, "dirt x32", "the wheel over the player's items under a server's menu");
 			}
+			// nor do sorting and the arrows click there, while the player's own backpack is sorted
+			context.runOnClient(mc -> MapSortTestHooks.sortSettings(true, 0, false, "hypixel.net"));
+			server.runCommand("item replace entity @a inventory.5 with minecraft:cobblestone 7");
+			context.waitTicks(5);
+			String menu = context.computeOnClient(mc -> MapSortTestHooks.sort(false));
+			if (!menu.equals("menu")) throw new AssertionError("Sorting a server's menu: " + menu);
+			for (int[] at : context.computeOnClient(mc -> new int[][] { MapSortTestHooks.sortButton(false), MapSortTestHooks.moveButton(false), MapSortTestHooks.moveButton(true) })) {
+				context.getInput().setCursorPos(at[0], at[1]);
+				context.waitTicks(2);
+				context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+				context.waitTicks(5);
+				expect(context, "stone x10,dirt x5,-,", 14, "cobblestone x7", "sorting and moving in a server's menu");
+			}
+			context.takeScreenshot("sort-server-menu");
+			context.runOnClient(mc -> MapSortTestHooks.sort(true));
+			context.waitTicks(10);
+			expect(context, "stone x10,dirt x5,-,", 9, "cobblestone x7", "the player's backpack sorted under a server's menu");
 			context.runOnClient(mc -> MapSortTestHooks.closeWindow());
 			context.waitTicks(5);
 			open(context, 2);
 			roll(context, context.computeOnClient(mc -> MapSortTestHooks.chestSlotTop(1)), -1);
 			expect(context, "stone x10,dirt x4,", 1, "dirt x33", "the wheel over a chest on a server");
+			// a slow sort of the chest, and the server's menu opens in its place: no more clicks
+			context.runOnClient(mc -> MapSortTestHooks.sortSettings(true, 250, false, "hypixel.net"));
+			context.runOnClient(mc -> MapSortTestHooks.sort(false));
+			boolean began = context.computeOnClient(mc -> MapSortTestHooks.sorting());
+			context.runOnClient(mc -> MapSortTestHooks.use(0, 100, 2));
+			context.waitTicks(30);
+			String sort = context.computeOnClient(mc -> MapSortTestHooks.lastSort() + " " + MapSortTestHooks.sorting() + " " + MapSortTestHooks.chest());
+			if (!began || !sort.startsWith("closed false stone x10,dirt x5,-,")) throw new AssertionError("A sort going on when a server's menu opened: " + began + " " + sort);
+			context.runOnClient(mc -> MapSortTestHooks.sortSettings(true, 0, false, "hypixel.net"));
+			// what the sort had in hand came back to the player
+			server.runCommand("clear @a");
+			server.runCommand("item replace entity @a hotbar.1 with minecraft:dirt 33");
 			context.runOnClient(mc -> MapSortTestHooks.closeWindow());
 			context.waitTicks(5);
 			//#if MC >= 1.21.2

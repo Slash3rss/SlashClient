@@ -119,6 +119,15 @@ public class GameServerPacks implements FabricClientGameTest {
 			for (int i = 0; i < 40 && !context.computeOnClient(mc -> Compat.screen(mc) instanceof net.minecraft.client.gui.screens.ConfirmScreen); i++) context.waitTick();
 			context.waitTicks(5);
 			context.takeScreenshot("server-packs-for-good");
+			// ticked, and the window resized twice: one box, still ticked
+			context.runOnClient(mc -> dev.slash3rss.slashclient.hud.servers.PackForGood.tickForTest(Compat.screen(mc)));
+			context.getInput().resizeWindow(700, 420);
+			context.waitTicks(4);
+			context.getInput().resizeWindow(854, 480);
+			context.waitTicks(4);
+			List<Boolean> boxes = context.computeOnClient(mc -> Screens.getWidgets(Compat.screen(mc)).stream()
+				.filter(w -> w instanceof net.minecraft.client.gui.components.Checkbox).map(w -> ((net.minecraft.client.gui.components.Checkbox) w).selected()).toList());
+			if (!boxes.equals(List.of(true))) throw new AssertionError("\"Ustaw na stałe\" after a resize: " + boxes);
 			if (!context.computeOnClient(mc -> dev.slash3rss.slashclient.hud.skyup.SkyPackTestHooks.answerForGood())) throw new AssertionError("SkyUp's pack: the game's question has no \"Ustaw na stałe\"");
 			// the question gone: this time the game takes the server's pack its own way
 			context.waitTicks(5);

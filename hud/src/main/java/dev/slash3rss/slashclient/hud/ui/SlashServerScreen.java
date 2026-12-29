@@ -116,7 +116,7 @@ public class SlashServerScreen extends JoinMultiplayerScreen {
 				mc.setScreenAndShow(new SlashServerScreen(last));
 			}).bounds(width - 76, 6, 70, 20).build();
 			back.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("slashclient-hud.serverList.custom")));
-			net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(screen).add(back);
+			OwnWidgets.put(screen, SlashServerScreen.class, back);
 		});
 	}
 

@@ -530,6 +530,21 @@ public class HudScreenshots implements FabricClientGameTest {
 			context.waitTicks(2);
 			expectSent(context, "command:/msg Steve are you coming?", "The window's line with a command prefix");
 
+			// the game's window resized: the half-written message, its cursor and the search stay
+			reopenChat(context);
+			clickField(context, "PM");
+			keys.typeChars("half a mess");
+			context.runOnClient(mc -> TestHooks.chatSearch("Steve "));
+			context.waitTicks(2);
+			context.runOnClient(mc -> TestHooks.relayout());
+			context.waitTicks(2);
+			String afterResize = context.computeOnClient(mc -> TestHooks.chatFieldValue("PM") + "|" + TestHooks.chatFocus() + "|" + TestHooks.chatSearchBox());
+			if (!"half a mess|window:PM|Steve ".equals(afterResize)) throw new AssertionError("After a resize the chat has: " + afterResize);
+			// closed and opened again: both empty
+			reopenChat(context);
+			String fresh = context.computeOnClient(mc -> TestHooks.chatFieldValue("PM") + "|" + TestHooks.chatFocus() + "|" + TestHooks.chatSearchBox());
+			if (!"|chat|".equals(fresh)) throw new AssertionError("A chat opened again has: " + fresh);
+
 			// Esc leaves the line for the chat's own, sending nothing and keeping the chat open
 			reopenChat(context);
 			clickField(context, "PM");
@@ -578,6 +593,15 @@ public class HudScreenshots implements FabricClientGameTest {
 			context.runOnClient(mc -> TestHooks.selectChatTab("@"));
 			context.waitTicks(1);
 			if (context.computeOnClient(mc -> TestHooks.chatInputX()) <= 4) throw new AssertionError("The chat's line did not move over for the open tab's prefix");
+			// the prefix ("/g ") counts to the game's 256 characters, a command of the player's own has them all
+			int fits = context.computeOnClient(mc -> TestHooks.chatInputTakes("a".repeat(300)));
+			if (fits != 253) throw new AssertionError("With the prefix the chat's line takes " + fits + " characters, expected 253");
+			context.runOnClient(mc -> TestHooks.chatInputTakes("/"));
+			context.waitTicks(2);
+			fits = context.computeOnClient(mc -> TestHooks.chatInputTakes("/" + "a".repeat(300)));
+			if (fits != 256) throw new AssertionError("The player's own command takes " + fits + " characters, expected 256");
+			context.runOnClient(mc -> TestHooks.chatInputTakes(""));
+			context.waitTicks(2);
 			keys.typeChars("team meeting");
 			context.waitTicks(2);
 			context.takeScreenshot("chattab-main-prefix");

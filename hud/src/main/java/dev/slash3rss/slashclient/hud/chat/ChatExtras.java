@@ -37,6 +37,8 @@ public final class ChatExtras {
 	private static String lastText;
 	private static Component lastShown;
 	private static int repeats;
+	/** The line the newest one took the place of (a repeat), for the pulled-out windows; null when it is a line of its own. */
+	static Component replaced;
 
 	private static HudConfig cfg() {
 		return SlashHud.config;
@@ -47,12 +49,14 @@ public final class ChatExtras {
 	 * be added). When it repeats the last line, that line goes and this one says how many times.
 	 */
 	public static Component stack(ChatComponent chat, String raw, Component shown) {
+		replaced = null;
 		if (cfg() == null || !cfg().chatStack) return shown;
 		ChatComponentAccessor access = (ChatComponentAccessor) chat;
 		List<Object> all = access.slashclient$allMessages();
 		boolean same = raw.equals(lastText) && !all.isEmpty() && ((GuiMessage) all.get(0)).content() == lastShown;
 		repeats = same ? repeats + 1 : 1;
 		if (same) {
+			replaced = lastShown;
 			GuiMessage old = (GuiMessage) all.remove(0);
 			List<Object> lines = access.slashclient$lines();
 			if (access.slashclient$scroll() > 0) access.slashclient$refresh();

@@ -92,6 +92,9 @@ public final class FriendToast implements Toast {
 	// as wide as the game's own toasts, so it fits their box in the HUD editor
 	private static final int WIDTH = 160;
 
+	/** Longer texts are cut to this many letters: no more slides by while a toast shows, and each one is measured every frame. */
+	private static final int MAX_LETTERS = 200;
+
 	private final String title;
 	private final String text;
 	/** An icon instead of the initial, for what does not come from a person (a LAN world opened). */
@@ -116,6 +119,8 @@ public final class FriendToast implements Toast {
 	}
 
 	FriendToast(String title, String text, String icon, String sparks, String friendId, Kind kind) {
+		title = cut(title);
+		text = cut(text);
 		this.friendId = friendId;
 		this.kind = kind;
 		this.title = title;
@@ -125,6 +130,12 @@ public final class FriendToast implements Toast {
 		H = sparks == null ? 32 : 43;
 		W = sparks == null ? WIDTH : Math.max(WIDTH, Math.min(WIDTH + 40, 40 + Math.max(Ui.width(Ui.bold(title)), Ui.width(Ui.text(text)))));
 		showMs = showMs(title, text, W - 40);
+	}
+
+	/** The beginning of a long text, never half of an emoji at its end. Public for the in-game test. */
+	public static String cut(String s) {
+		if (s.length() <= MAX_LETTERS) return s;
+		return s.substring(0, Character.isHighSurrogate(s.charAt(MAX_LETTERS - 1)) ? MAX_LETTERS - 1 : MAX_LETTERS) + "…";
 	}
 
 	/** For the test: how long a toast of this title and text is shown (ms). */

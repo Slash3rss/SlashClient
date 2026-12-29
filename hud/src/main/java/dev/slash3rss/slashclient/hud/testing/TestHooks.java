@@ -2729,6 +2729,26 @@ public final class TestHooks {
 		return in == null ? -1 : in.getX();
 	}
 
+	/** A text put in the chat's own line: how much of it stayed there. */
+	public static int chatInputTakes(String text) {
+		var in = ChatTabInput.mainInput(screen());
+		in.setValue(text);
+		return in.getValue().length();
+	}
+
+	/** What the open chat's search box shows (null without one). */
+	public static String chatSearchBox() {
+		for (var child : screen().children()) {
+			if (child instanceof net.minecraft.client.gui.components.EditBox b && !(b instanceof ChatTabInput.Field) && b != ChatTabInput.mainInput(screen())) return b.getValue();
+		}
+		return null;
+	}
+
+	/** The open screen laid out again, as when the game's window changes its size. */
+	public static void relayout() {
+		dev.slash3rss.slashclient.hud.Compat.relayout(screen());
+	}
+
 	/** Whether the chat is open. */
 	public static boolean chatOpen() {
 		return screen() instanceof net.minecraft.client.gui.screens.ChatScreen;

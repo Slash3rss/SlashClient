@@ -34,7 +34,8 @@ import dev.slash3rss.slashclient.hud.Compat;
  * It is done with the game's ordinary clicks (pick up, put down), the ones a player's hand makes,
  * all at once by default, or one every few dozen milliseconds (the delay in the settings) for servers
  * that kick for fast clicking; never the creative inventory's own way of setting slots. Closing
- * the window stops it. Servers in the settings' list (and Hypixel by default, whose rules forbid
+ * the window stops it, and so does another one opened in its place. A server's menu in a chest's window
+ * (a shop) is never clicked. Servers in the settings' list (and Hypixel by default, whose rules forbid
  * sorting mods) are left alone.
  */
 public final class InventorySort {
@@ -194,7 +195,8 @@ public final class InventorySort {
 		int right = a.slashclient$leftPos() + a.slashclient$imageWidth() - 7 - BUTTON;
 		// the "Inventory" line sits 94 pixels above the window's bottom in all of these windows
 		int[] player = { right, a.slashclient$topPos() + a.slashclient$imageHeight() - 96, 1 };
-		if (screen.getMenu() instanceof InventoryMenu) return new int[][] { player };
+		// only the player's part in a server's menu too: its slots are buttons
+		if (screen.getMenu() instanceof InventoryMenu || MouseTweaks.serverMenu(Minecraft.getInstance(), screen)) return new int[][] { player };
 		return new int[][] { { right, a.slashclient$topPos() + 4, 0 }, player };
 	}
 
@@ -213,7 +215,8 @@ public final class InventorySort {
 
 	private static boolean moveOn(AbstractContainerScreen<?> screen) {
 		AbstractContainerMenu menu = screen.getMenu();
-		return SlashHud.config != null && SlashHud.config.chestMove && (menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu);
+		return SlashHud.config != null && SlashHud.config.chestMove && (menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu)
+			&& !MouseTweaks.serverMenu(Minecraft.getInstance(), screen);
 	}
 
 	/** The arrows, left of the sort buttons: {x, y, 1 into the chest (by "Inventory"), 0 out of it (by the chest's title)}. */
@@ -259,7 +262,7 @@ public final class InventorySort {
 	 * player's hand would, so what does not fit stays where it was. True when the click was ours.
 	 */
 	static boolean move(Minecraft mc, AbstractContainerScreen<?> screen, boolean intoChest) {
-		if (mc.player == null || mc.gameMode == null) return false;
+		if (mc.player == null || mc.gameMode == null || MouseTweaks.serverMenu(mc, screen)) return false;
 		if (blockedHere(mc)) {
 			Compat.overlay(mc, Component.translatable("slashclient-hud.sort.blocked"));
 			return true;
@@ -281,6 +284,11 @@ public final class InventorySort {
 	/** Starts sorting one part of the window; true when it was ours to handle (even when it found nothing to do). */
 	public static boolean start(Minecraft mc, AbstractContainerScreen<?> screen, boolean player) {
 		if (!on() || mc.player == null || mc.gameMode == null || !sortable(screen)) return false;
+		// a click in a server's menu (a shop) could buy or sell; the player's own part is only their items
+		if (!player && MouseTweaks.serverMenu(mc, screen)) {
+			last = "menu";
+			return true;
+		}
 		if (blockedHere(mc)) {
 			last = "off";
 			Compat.overlay(mc, Component.translatable("slashclient-hud.sort.blocked"));

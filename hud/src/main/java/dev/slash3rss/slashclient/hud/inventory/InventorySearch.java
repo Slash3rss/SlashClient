@@ -1,11 +1,11 @@
 package dev.slash3rss.slashclient.hud.inventory;
 
 import dev.slash3rss.slashclient.hud.mixin.ContainerScreenAccessor;
+import dev.slash3rss.slashclient.hud.ui.OwnWidgets;
 import dev.slash3rss.slashclient.hud.ui.Ui;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -78,18 +78,22 @@ public final class InventorySearch {
 		field.setTextColor(Ui.TEXT);
 		field.setHint(Component.translatable("slashclient-hud.invSearch.hint"));
 		field.setMaxLength(48);
-		// a pinned search is there at once
-		if (pinned != null) {
-			field.setValue(pinned);
-			query = pinned.strip().toLowerCase(Locale.ROOT);
-		}
-		field.setResponder(text -> {
+		// the window resized (closing one lets go of its box): what was typed stays; else a pinned search is there at once
+		EditBox before = box;
+		String text = before != null ? before.getValue() : pinned;
+		if (text != null) {
+			field.setValue(text);
 			query = text.strip().toLowerCase(Locale.ROOT);
+		}
+		field.setResponder(typed -> {
+			query = typed.strip().toLowerCase(Locale.ROOT);
 			// the pinned search follows what is typed; emptied, it is unpinned
-			if (pinned != null) pinned = query.isEmpty() ? null : text;
+			if (pinned != null) pinned = query.isEmpty() ? null : typed;
 		});
 		box = field;
-		Screens.getWidgets(screen).add(field);
+		OwnWidgets.put(screen, InventorySearch.class, field);
+		// still writing: the next letters go to the new box
+		if (before != null && before.isFocused()) screen.setFocused(field);
 		// the window moves (the recipe book): the box follows before each frame
 		ScreenEvents.beforeExtract(screen).register((s, g, mx, my, delta) -> {
 			int[] at = place(screen);

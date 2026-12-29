@@ -261,7 +261,8 @@ public class CosmeticsScreen extends Screen {
 		px = width - pw - 12;
 		py = (height - ph) / 2;
 		if (camera == null) {
-			camera = minecraft.options.getCameraType();
+			// opened during an emote: not the front view it holds, which would stay for good
+			camera = Emotes.camera(minecraft);
 			load();
 		}
 	}

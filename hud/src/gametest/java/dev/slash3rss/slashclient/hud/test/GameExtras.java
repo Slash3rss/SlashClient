@@ -207,6 +207,10 @@ public class GameExtras implements FabricClientGameTest {
 			world.getServer().runCommand("tellraw @a \"[MSG] Steve -> me: hej\"");
 			context.waitTicks(5);
 			windowLines(context, 1, "with a message");
+			// the same again stacks ("×2") in the window as in the chat
+			world.getServer().runCommand("tellraw @a \"[MSG] Steve -> me: hej\"");
+			context.waitTicks(5);
+			windowLines(context, 1, "with the message repeated");
 		}
 		// a pulled-out window too
 		windowLines(context, 1, "after leaving");
