@@ -61,6 +61,16 @@ export function adminRoutes(ctx: AdminContext): [string, RegExp, Handler][] {
     }
   };
 
+  /** An account admin by configuration is changed only by another such admin. */
+  const guarded = (me: string, user: { handle: string }) => ctx.configAdmins.has(user.handle.toLowerCase()) && !ctx.configAdmins.has(userOr404(me).handle.toLowerCase());
+  /** The admin and the account, for a change: 403 for an account that is protected from this admin. */
+  const forChange = (req: http.IncomingMessage, id: string) => {
+    const me = ctx.admin(req);
+    const user = userOr404(id);
+    if (guarded(me, user)) ctx.fail(403, 'config_admin');
+    return { me, user };
+  };
+
   return [
     // the dashboard: `days` (7, 30 or 90, else 30) is the period of the charts and of the period's numbers;
     // what comes from the database is counted at most every STATS_CACHE_MS, unless `fresh=1`
@@ -85,12 +95,12 @@ export function adminRoutes(ctx: AdminContext): [string, RegExp, Handler][] {
       return { users: users.map(withConfig), total };
     }],
     ['GET', /^\/v1\/admin\/users\/([\w-]+)$/, (req, [id]) => {
-      ctx.admin(req);
-      return { ...withConfig(userOr404(id)), grants: db.grants(id) };
-    }],
-    ['POST', /^\/v1\/admin\/users\/([\w-]+)$/, async (req, [id]) => {
       const me = ctx.admin(req);
       const user = userOr404(id);
+      return { ...withConfig(user), protected: guarded(me, user), grants: db.grants(id) };
+    }],
+    ['POST', /^\/v1\/admin\/users\/([\w-]+)$/, async (req, [id]) => {
+      const { me, user } = forChange(req, id);
       const { banned, banReason, banUntil, role, cape, rank } = await ctx.body(req);
       // a ban may say why (the player sees it when signing in) and end on its own (`banUntil`, ms; 0 or none = for good);
       // sent again for a banned account, it changes the reason or the end
@@ -140,8 +150,7 @@ export function adminRoutes(ctx: AdminContext): [string, RegExp, Handler][] {
       return { ...withConfig(userOr404(id)), grants: db.grants(id) };
     }],
     ['POST', /^\/v1\/admin\/users\/([\w-]+)\/logout$/, (req, [id]) => {
-      const me = ctx.admin(req);
-      const user = userOr404(id);
+      const { me, user } = forChange(req, id);
       db.removeSessions(id);
       ctx.kick(id);
       db.log(me, 'logout', user.handle);

@@ -732,6 +732,23 @@ describe('the feature switch and the admin\'s tools', () => {
     assert.equal(await seen(), true);
   });
 
+  it('a banned player is not live, also when the ban came mid-stream', async () => {
+    liveBob('101');
+    await app.streams.reconcile('twitch');
+    assert.equal(await seen(), true);
+    const ban = (banned: boolean) => call('POST', `/v1/admin/users/${bob.user.id}`, admin.token, { banned });
+    assert.equal((await ban(true)).status, 200);
+    await app.streams.reconcile('twitch');
+    assert.equal(await seen(), false);
+    // a webhook does not bring them back
+    await eventsub('notification', online('101'));
+    assert.equal(await seen(), false);
+    await ban(false);
+    bob = await login('BobStream');
+    await app.streams.reconcile('twitch');
+    assert.equal(await seen(), true);
+  });
+
   it('another channel linked in place of the first: that one\'s webhooks and live badge go', async () => {
     const [ws, before] = [await connect(ala.token), twitchCalls.length];
     const start = await call('POST', '/v1/me/streams/twitch/start', bob.token);

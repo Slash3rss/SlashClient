@@ -384,8 +384,9 @@ CREATE INDEX IF NOT EXISTS shared_media_expires ON shared_media(expires_at);`);
   held(store: string) {
     return this.sql.prepare('SELECT id, kind, size + poster_size AS bytes FROM shared_media WHERE store = ?').all(store) as { id: string; kind: MediaKind; bytes: number }[];
   }
-  setPoster(id: string, size: number) {
-    this.sql.prepare('UPDATE shared_media SET poster_size = ? WHERE id = ?').run(size, id);
+  /** Notes a clip's first frame put in `store`; false when the clip is not there any more (deleted or moved meanwhile). */
+  setPoster(id: string, size: number, store: string): boolean {
+    return Number(this.sql.prepare('UPDATE shared_media SET poster_size = ? WHERE id = ? AND store = ?').run(size, id, store).changes) > 0;
   }
   relocate(id: string, from: string, to: string): boolean {
     return Number(this.sql.prepare('UPDATE shared_media SET store = ? WHERE id = ? AND store = ?').run(to, id, from).changes) > 0;
@@ -561,7 +562,11 @@ export function mediaRoutes(ctx: MediaContext) {
       const backend = storage.backend(m.store);
       if (!backend) ctx.fail(503, 'storage_unavailable');
       await backend.put(`media/${m.id}.poster.jpg`, data, 'image/jpeg');
-      store.setPoster(m.id, data.length);
+      // deleted or moved to another storage while the frame was going up: the frame is in the wrong place
+      if (!store.setPoster(m.id, data.length, m.store)) {
+        await backend.delete(`media/${m.id}.poster.jpg`).catch(() => undefined);
+        ctx.fail(store.get(m.id) ? 409 : 404, store.get(m.id) ? 'moved' : 'not_found');
+      }
       return { media: view(store.get(m.id)!) };
     }],
     ['DELETE', /^\/v1\/media\/(\w+)$/, async (req, [id]) => {

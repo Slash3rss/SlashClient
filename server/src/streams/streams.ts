@@ -199,8 +199,9 @@ export function createStreams(ctx: StreamsContext) {
   function apply(platform: Platform, subject: string, given: LiveInfo | undefined) {
     const a = store.bySubject(platform, subject);
     if (!a) return;
+    // a banned player is not shown live;
     // a platform switched off is not watched any more: nothing would ever end a stream it still told us about
-    const info = given && ready(platform) && allowed(given) ? given : undefined;
+    const info = given && ready(platform) && allowed(given) && !ctx.user(a.uuid)?.banned ? given : undefined;
     const at = now();
     const prev = store.live(platform, subject);
     if (!info) {
@@ -266,7 +267,10 @@ export function createStreams(ctx: StreamsContext) {
   async function reconcile(p: Platform, only?: StreamAccount[]): Promise<{ checked: number; ok: boolean; message: string }> {
     const c = p === 'twitch' ? client('twitch') : client('kick');
     if (!c) return { checked: 0, ok: false, message: 'not_configured' };
-    const accounts = (only ?? store.all(p)).filter((a) => !ctx.user(a.uuid)?.banned);
+    const all = only ?? store.all(p);
+    const accounts = all.filter((a) => !ctx.user(a.uuid)?.banned);
+    // banned while live: not asked about any more, so nothing else would end it
+    for (const a of all) if (!accounts.includes(a)) apply(p, a.subject, undefined);
     const size = p === 'twitch' ? 100 : 50;
     let checked = 0;
     let message = '';

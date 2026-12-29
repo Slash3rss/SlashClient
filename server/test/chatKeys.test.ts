@@ -184,6 +184,14 @@ describe('chat keys: a new device gets the history only after a yes on another o
     assert.equal((await call('GET', `/v1/chat-keys/wraps?device=${laptop.device}`, eve.token)).body.wraps.length, 0);
     // broken wraps are refused whole
     assert.equal((await call('POST', '/v1/chat-keys/wraps', ala.token, { device: laptop.device, wraps: [{ ...wrap, ct: 'x' }] })).status, 400);
+
+    // what was handed over goes with its messages: the group's, then a deleted account's
+    const left = (kind: string) => (app.db.sql.prepare('SELECT COUNT(*) AS n FROM chat_wraps WHERE kind = ?').get(kind) as { n: number }).n;
+    assert.ok(left('g') > 0 && left('m') > 0);
+    for (const who of [bob, ala]) assert.equal((await call('POST', `/v1/groups/${group}/leave`, who.token)).status, 200);
+    assert.equal(left('g'), 0);
+    app.db.deleteUser(bob.user.id);
+    assert.equal(left('m'), 0);
   });
 
   it('a "no" is kept, and the limits come from the admin panel', async () => {

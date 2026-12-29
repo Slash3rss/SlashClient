@@ -314,6 +314,13 @@ describe('a report\'s ticket on Discord', () => {
     app.db.sql.prepare("UPDATE bugs SET channel = '' WHERE id = ?").run(bug.id);
     await call('PATCH', `/v1/bugs/${bug.id}`, me.token, { status: 'closed' });
     assert.deepEqual((await bot('GET', '')).body.work, [], 'closed before it had a ticket');
+    // opened again: now it needs one
+    const boss = await login('Szef');
+    await call('PATCH', `/v1/bugs/${bug.id}`, boss.token, { status: 'open' });
+    const [again] = (await bot('GET', '')).body.work;
+    assert.deepEqual([again.kind, again.bug], ['open', bug.id]);
+    await call('PATCH', `/v1/bugs/${bug.id}`, boss.token, { status: 'closed' });
+    assert.deepEqual((await bot('GET', '')).body.work, []);
 
     const other = (await call('POST', '/v1/bugs', me.token, report)).body.bug;
     await done((await bot('GET', '')).body.work[0].id, { channel: next() });

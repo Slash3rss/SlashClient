@@ -10,7 +10,7 @@ const ERRORS = {
   bad_handle: () => 'Nick: od 1 do 24 znaków, tylko litery bez polskich znaków, cyfry, _ i kropka.',
   handle_taken: (d) => `Nick @${d.handle ?? ''} ma już inne konto.`,
   handle_reserved: () => 'Ten nick należy do admina z konfiguracji serwera (ADMIN_HANDLES).',
-  config_admin: () => 'To admin z konfiguracji serwera (ADMIN_HANDLES): tego nie można zmienić w panelu.',
+  config_admin: () => 'To admin z konfiguracji serwera (ADMIN_HANDLES): zmienia je tylko inny taki admin, a nicku i logowania nie zmienia się w panelu.',
   self: () => 'Tego nie zrobisz na własnym koncie.',
   has_subscription: () => 'To konto ma aktywne wsparcie miesięczne albo zaczęło je opłacać w ciągu ostatniej doby. Najpierw anuluj subskrypcję (u dostawcy płatności), a przy zaczętej płatności poczekaj, aż wygaśnie, bo inaczej płatności szłyby dalej.',
   last_provider: () => 'To jedyny sposób logowania: po odłączeniu nikt nie otworzyłby konta.',
@@ -89,7 +89,7 @@ export function accountSections(u, ctx) {
     d.formerHandles.length ? el('small', { class: 'muted', textContent: `Wcześniej: ${d.formerHandles.map((h) => `@${h}`).join(', ')}` }) : '',
     el('label', {}, 'Awatar', avatar),
     el('label', { class: 'opt' }, 'Serwer widoczny dla znajomych', el('span', { class: 'switch' }, shown, el('span'))),
-    el('button', { type: 'submit' }, icon('fa-solid fa-floppy-disk'), 'Zapisz dane'));
+    el('button', { type: 'submit', disabled: u.protected }, icon('fa-solid fa-floppy-disk'), 'Zapisz dane'));
     return section('Dane konta', 'fa-solid fa-id-badge', false, form);
   }
 
@@ -116,7 +116,7 @@ export function accountSections(u, ctx) {
       if (!Object.keys(loadout).length) return toast('Nic się nie zmieniło.');
       await send('POST', `/v1/admin/users/${u.id}/account`, { ...(target ? { character: target } : {}), loadout }, 'Wygląd zapisany.', { saved: keep });
     };
-    return el('form', { class: 'acc-form acc-set', dataset: { keep }, onsubmit: save }, ...rows, el('button', { type: 'submit' }, icon('fa-solid fa-floppy-disk'), 'Zapisz wygląd'));
+    return el('form', { class: 'acc-form acc-set', dataset: { keep }, onsubmit: save }, ...rows, el('button', { type: 'submit', disabled: u.protected }, icon('fa-solid fa-floppy-disk'), 'Zapisz wygląd'));
   }
 
   function looks(d) {
@@ -124,10 +124,10 @@ export function accountSections(u, ctx) {
       el('h5', { textContent: 'Zestaw konta' }), setEditor(d, d.loadout)];
     for (const c of d.characters) {
       parts.push(el('div', { class: 'row acc-char' }, el('h5', { class: 'grow', textContent: `Minecraft: ${c.name || c.uuid.slice(0, 8)}` }),
-        c.loadout ? el('button', { type: 'button', onclick: () => send('POST', `/v1/admin/users/${u.id}/account`, { character: c.uuid, own: false }, 'Postać nosi teraz zestaw konta.') }, icon('fa-solid fa-rotate-left'), 'Jak konto')
+        c.loadout ? el('button', { type: 'button', disabled: u.protected, onclick: () => send('POST', `/v1/admin/users/${u.id}/account`, { character: c.uuid, own: false }, 'Postać nosi teraz zestaw konta.') }, icon('fa-solid fa-rotate-left'), 'Jak konto')
           : el('span', { class: 'chip', textContent: 'jak konto' })));
       parts.push(c.loadout ? setEditor(d, c.loadout, c.uuid)
-        : el('button', { type: 'button', onclick: () => send('POST', `/v1/admin/users/${u.id}/account`, { character: c.uuid, loadout: {} }, 'Postać ma teraz własny zestaw.') }, icon('fa-solid fa-plus'), 'Własny zestaw tej postaci'));
+        : el('button', { type: 'button', disabled: u.protected, onclick: () => send('POST', `/v1/admin/users/${u.id}/account`, { character: c.uuid, loadout: {} }, 'Postać ma teraz własny zestaw.') }, icon('fa-solid fa-plus'), 'Własny zestaw tej postaci'));
     }
     return section('Wygląd', 'fa-solid fa-shirt', false, ...parts);
   }
@@ -146,13 +146,13 @@ export function accountSections(u, ctx) {
   function devices(d) {
     const sessions = d.sessions.map((s) => el('div', { class: 'acc-row' }, icon('fa-solid fa-desktop'),
       el('div', { class: 'grow' }, el('b', { textContent: `Sesja ${s.id}` }), el('small', { class: 'muted', textContent: ` od ${fmtDate(s.createdAt)}, ostatnio ${ago(s.lastUsed)}` })),
-      el('button', { class: 'icon-btn danger', title: 'Wyloguj tę sesję', onclick: async () => {
+      el('button', { class: 'icon-btn danger', title: 'Wyloguj tę sesję', disabled: u.protected, onclick: async () => {
         if (!await confirmModal({ title: 'Wylogować tę sesję?', text: 'Launcher albo przeglądarka z tą sesją od razu się wyloguje. Inne zostają.', ok: 'Wyloguj', danger: true })) return;
         await send('DELETE', `/v1/admin/users/${u.id}/sessions/${s.id}`, undefined, 'Sesja zakończona.');
       } }, icon('fa-solid fa-right-from-bracket'))));
     const phones = d.phones.map((p) => el('div', { class: 'acc-row' }, icon('fa-solid fa-mobile-screen'),
       el('div', { class: 'grow' }, el('b', { textContent: p.label || 'Telefon' }), el('small', { class: 'muted', textContent: ` ${p.lang}, ostatnio ${ago(p.usedAt)}` })),
-      el('button', { class: 'icon-btn danger', title: 'Wyłącz powiadomienia na tym telefonie', onclick: async () => {
+      el('button', { class: 'icon-btn danger', title: 'Wyłącz powiadomienia na tym telefonie', disabled: u.protected, onclick: async () => {
         if (!await confirmModal({ title: `Wyłączyć powiadomienia na „${p.label || 'telefonie'}”?`, text: 'Telefon przestanie dostawać powiadomienia, dopóki gracz znów ich nie włączy.', ok: 'Wyłącz', danger: true })) return;
         await send('DELETE', `/v1/admin/users/${u.id}/phones/${encodeURIComponent(p.id)}`, undefined, 'Powiadomienia wyłączone.');
       } }, icon('fa-solid fa-bell-slash'))));
@@ -175,6 +175,7 @@ export function accountSections(u, ctx) {
     // the sections open now stay open (by their place: the same ones are drawn each time)
     const open = [...box.querySelectorAll(':scope > details')].map((s) => s.open);
     redraw(box, saved,
+      u.protected ? el('p', { class: 'muted small' }, icon('fa-solid fa-lock'), ' Konto admina z konfiguracji serwera: możesz tylko podglądać.') : '',
       d.ban ? el('div', { class: 'acc-ban' }, icon('fa-solid fa-ban'), el('div', { class: 'grow' },
         el('b', { textContent: d.ban.until ? `Zablokowany do ${fmtDate(d.ban.until)}` : 'Zablokowany na zawsze' }),
         el('small', { textContent: d.ban.reason ? `Powód: ${d.ban.reason}` : 'Bez podanego powodu' })),

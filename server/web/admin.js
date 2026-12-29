@@ -382,7 +382,7 @@ async function openUser(id) {
     loadUsers();
     again();
   };
-  const capeSel = el('select', {}, el('option', { value: '', textContent: 'Bez peleryny' }), ...Object.entries(capeNames).map(([cid, name]) => el('option', { value: cid, textContent: name, selected: u.cape === cid })));
+  const capeSel = el('select', { disabled: u.protected }, el('option', { value: '', textContent: 'Bez peleryny' }), ...Object.entries(capeNames).map(([cid, name]) => el('option', { value: cid, textContent: name, selected: u.cape === cid })));
   capeSel.addEventListener('change', () => update({ cape: capeSel.value }, 'Peleryna zmieniona.'));
   const self = u.id === me.id;
   const drawer = el('aside', { class: 'glass drawer user-modal', role: 'dialog' },
@@ -413,7 +413,7 @@ async function openUser(id) {
         icon(u.banned ? 'fa-solid fa-unlock' : 'fa-solid fa-ban'), u.banned ? 'Odblokuj' : 'Zablokuj'),
       el('a', { class: 'btn', href: `/u/${encodeURIComponent(u.handle)}`, target: '_blank', rel: 'noopener' }, icon('fa-solid fa-id-card'), 'Profil publiczny'),
       profileHideButton(u, again),
-      el('button', { onclick: async () => { if (await confirmModal({ title: `Wylogować @${u.handle} ze wszystkich urządzeń?`, ok: 'Wyloguj' }) && await guard(() => api('POST', `/v1/admin/users/${id}/logout`))) { toast('Wylogowano ze wszystkich urządzeń.'); again(); } } },
+      el('button', { disabled: u.protected, title: u.protected ? 'Konto admina z konfiguracji serwera: zmienia je tylko inny taki admin.' : '', onclick: async () => { if (await confirmModal({ title: `Wylogować @${u.handle} ze wszystkich urządzeń?`, ok: 'Wyloguj' }) && await guard(() => api('POST', `/v1/admin/users/${id}/logout`))) { toast('Wylogowano ze wszystkich urządzeń.'); again(); } } },
         icon('fa-solid fa-right-from-bracket'), 'Wyloguj wszędzie'),
       el('button', { disabled: self || u.configAdmin, title: u.configAdmin ? 'Admin z konfiguracji serwera (ADMIN_HANDLES)' : '', onclick: async () => {
         const admin = u.role === 'admin';

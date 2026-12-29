@@ -56,6 +56,13 @@ export function createAccountAdmin(ctx: AccountContext) {
   const now = () => ctx.now?.() ?? Date.now();
   const userOr404 = (id: string) => db.user(id) ?? ctx.fail(404, 'not_found');
   const isConfig = (u: { handle: string }) => ctx.configAdmins.has(u.handle.toLowerCase());
+  /** The admin and the account, for a change: an account admin by configuration is changed only by another such admin. */
+  const forChange = (req: http.IncomingMessage, id: string) => {
+    const me = ctx.admin(req);
+    const u = userOr404(id);
+    if (isConfig(u) && !isConfig(userOr404(me))) ctx.fail(403, 'config_admin');
+    return { me, u };
+  };
 
   /** What a player may wear in each slot now: owned, free, their rank's or their tier's (the same check as POST /v1/me). */
   function wearable(u: User): { id: string; name: string; slot: Slot }[] {
@@ -202,8 +209,7 @@ export function createAccountAdmin(ctx: AccountContext) {
     }],
     // { name?, handle?, showServer?, avatarSource?, loadout? } for the account; { character, loadout? | own: false } for one Minecraft account
     ['POST', /^\/v1\/admin\/users\/([\w-]+)\/account$/, async (req, [id]) => {
-      const me = ctx.admin(req);
-      const u = userOr404(id);
+      const { me, u } = forChange(req, id);
       const { name, handle, showServer, avatarSource, loadout, character, own } = await ctx.body(req);
       // everything is checked before anything is saved
       let nextName: string | undefined;
@@ -294,16 +300,14 @@ export function createAccountAdmin(ctx: AccountContext) {
       return details(id);
     }],
     ['DELETE', /^\/v1\/admin\/users\/([\w-]+)\/sessions\/(\d{1,15})$/, (req, [id, sid]) => {
-      const me = ctx.admin(req);
-      const u = userOr404(id);
+      const { me, u } = forChange(req, id);
       const hash = db.removeSessionById(id, Number(sid)) ?? ctx.fail(404, 'not_found');
       ctx.closeSession(hash);
       db.log(me, 'session_revoke', u.handle, '', id);
       return details(id);
     }],
     ['DELETE', /^\/v1\/admin\/users\/([\w-]+)\/phones\/([\w-]{1,32})$/, (req, [id, pid]) => {
-      const me = ctx.admin(req);
-      const u = userOr404(id);
+      const { me, u } = forChange(req, id);
       const phone = ctx.phones?.of(id).find((p) => p.id === pid) ?? ctx.fail(404, 'not_found');
       ctx.phones!.remove(phone.id);
       db.log(me, 'push_revoke', u.handle, phone.label, id);

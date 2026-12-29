@@ -687,6 +687,11 @@ CREATE INDEX IF NOT EXISTS deleted_accounts_at ON deleted_accounts(deleted_at);
 
   /** Removes an account with everything that hangs on it (sign-ins, sessions, friends, messages, grants). */
   deleteUser(uuid: string) {
+    // the keys handed over to others for this account's messages, while the messages still say which
+    this.stmt("DELETE FROM chat_wraps WHERE kind = 'm' AND msg IN (SELECT id FROM messages WHERE from_uuid = ?1 OR to_uuid = ?1)").run(uuid);
+    if (this.stmt("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_group_messages'").get()) {
+      this.stmt("DELETE FROM chat_wraps WHERE kind = 'g' AND msg IN (SELECT id FROM chat_group_messages WHERE from_uuid = ?)").run(uuid);
+    }
     this.stmt('DELETE FROM messages WHERE from_uuid = ? OR to_uuid = ?').run(uuid, uuid);
     // what has no link to the account in the database (payments stay: the law keeps them, see the privacy policy)
     if (this.stmt("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'support_prefs'").get()) this.stmt('DELETE FROM support_prefs WHERE user = ?').run(uuid);

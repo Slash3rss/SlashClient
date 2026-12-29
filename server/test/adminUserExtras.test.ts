@@ -117,6 +117,16 @@ describe("the account drawer's further sections", () => {
     const view = await extras(owner.user.id, 'achievements', player.token);
     assert.equal(view.body.protected, true);
     assert.equal((await call('POST', `/v1/admin/users/${owner.user.id}/extras/streak`, player.token, { days: 0 })).body.error, 'config_admin');
+    // the drawer's own changes too: the name, looks, cape, one session or all of them
+    const at = `/v1/admin/users/${owner.user.id}`;
+    const session = (await call('GET', `${at}/account`, player.token)).body.sessions[0].id;
+    for (const [method, url, body] of [['POST', at, { cape: '' }], ['POST', `${at}/account`, { name: 'Zmieniony' }], ['POST', `${at}/logout`], ['DELETE', `${at}/sessions/${session}`], ['DELETE', `${at}/phones/x`]] as const) {
+      assert.deepEqual([url, (await call(method, url, player.token, body)).body.error], [url, 'config_admin']);
+    }
+    assert.equal((await call('GET', '/v1/me', owner.token)).status, 200);
+    assert.equal((await call('GET', at, player.token)).body.protected, true);
+    assert.equal((await call('GET', at, boss.token)).body.protected, false);
+    assert.equal((await call('POST', `${at}/account`, boss.token, { name: 'Wlasciciel' })).status, 200);
     // another admin by configuration may
     assert.equal((await extras(owner.user.id, 'achievements', boss.token)).body.protected, false);
     assert.equal((await call('POST', `/v1/admin/users/${owner.user.id}/extras/streak`, boss.token, { days: 0, dryRun: true })).status, 200);

@@ -264,7 +264,10 @@ CREATE INDEX IF NOT EXISTS bug_outbox_bug ON bug_outbox(bug_id, id);
       if (bug.channel && message) put(bug.id, 'delete', { message });
     },
     changed(bug: Bug, before: string) {
-      if (hasTicket(bug) && isActive(bug.status) !== isActive(before)) put(bug.id, 'status', { closed: !isActive(bug.status) });
+      if (isActive(bug.status) === isActive(before)) return;
+      if (hasTicket(bug)) put(bug.id, 'status', { closed: !isActive(bug.status) });
+      // closed before the bot made its ticket, and opened again: the ticket now
+      else if (bug.private && isActive(bug.status) && settings.bool('bugs.tickets')) put(bug.id, 'open');
     },
     /** The report itself deleted: its ticket is closed (a channel is deleted only by hand, on Discord). */
     removed(bug: Bug) {

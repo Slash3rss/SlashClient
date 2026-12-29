@@ -97,6 +97,7 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_author ON chat_group_messages(gro
   }
 
   remove(id: string) {
+    this.sql.prepare("DELETE FROM chat_wraps WHERE kind = 'g' AND msg IN (SELECT id FROM chat_group_messages WHERE group_id = ?)").run(id);
     this.sql.prepare('DELETE FROM chat_groups WHERE id = ?').run(id);
   }
 
@@ -135,9 +136,12 @@ CREATE INDEX IF NOT EXISTS chat_group_messages_author ON chat_group_messages(gro
 
   /** Who wrote the messages a member sees, those who left since too. */
   authors(id: string, reader: string): string[] {
-    // by each author's last message, from the index alone: DISTINCT would read every message of the chat
-    return (this.sql.prepare(`SELECT from_uuid AS uuid FROM chat_group_messages WHERE group_id = ? GROUP BY from_uuid
-      HAVING MAX(id) > (SELECT since_id FROM chat_group_members WHERE group_id = ? AND uuid = ?)`).all(id, id, reader) as { uuid: string }[]).map((r) => r.uuid);
+    // from one author to the next through the index: DISTINCT or GROUP BY would read every message of the chat
+    return (this.sql.prepare(`WITH RECURSIVE a(uuid) AS (
+        SELECT MIN(from_uuid) FROM chat_group_messages WHERE group_id = ?1
+        UNION ALL SELECT (SELECT MIN(from_uuid) FROM chat_group_messages WHERE group_id = ?1 AND from_uuid > a.uuid) FROM a WHERE a.uuid IS NOT NULL)
+      SELECT uuid FROM a WHERE uuid IS NOT NULL AND EXISTS (SELECT 1 FROM chat_group_messages WHERE group_id = ?1 AND from_uuid = a.uuid
+        AND id > (SELECT since_id FROM chat_group_members WHERE group_id = ?1 AND uuid = ?2))`).all(id, reader) as { uuid: string }[]).map((r) => r.uuid);
   }
 
   members(id: string): { uuid: string; joinedAt: number }[] {

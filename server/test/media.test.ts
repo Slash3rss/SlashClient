@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -338,6 +339,24 @@ describe('sharing screenshots and clips', () => {
     // deleting takes the frame too
     for (const id of [m.id, pic.body.media.id, aviUp.body.media.id]) assert.equal((await call('DELETE', `/v1/media/${id}`, owner.token)).status, 200);
     assert.ok(!readdirSync(mediaDir).some((f) => f.startsWith(m.id)));
+  });
+
+  it('leaves no first frame behind when the clip is deleted while it is being sent', async () => {
+    const owner = await login('MediaWebmGone');
+    const { id } = (await call('POST', '/v1/media', owner.token, webm({ width: 640, height: 360 }), 'video/webm')).body.media;
+    const frame = jpeg(640, 360);
+    const answer = new Promise<number>((resolve, reject) => {
+      const req = request(`${base}/v1/media/${id}/poster`, { method: 'PUT', headers: { Authorization: `Bearer ${owner.token}`, 'Content-Type': 'image/jpeg', 'Content-Length': frame.length } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+      req.on('error', reject);
+      req.write(frame.subarray(0, 10));
+      // the server has read the clip's row by now and waits for the rest
+      setTimeout(async () => {
+        assert.equal((await call('DELETE', `/v1/media/${id}`, owner.token)).status, 200);
+        req.end(frame.subarray(10));
+      }, 200);
+    });
+    assert.equal(await answer, 404);
+    assert.ok(!readdirSync(mediaDir).some((f) => f.startsWith(id)));
   });
 
   it('escapes the title in the preview', async () => {
