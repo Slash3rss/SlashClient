@@ -266,6 +266,8 @@ export interface RankDeps {
   sql: DatabaseSync;
   authed: (req: http.IncomingMessage) => string;
   admin: (req: http.IncomingMessage) => string;
+  /** Refuses (403) a change of an account admin by configuration, unless another such admin makes it. */
+  mayChange: (me: string, user: { handle: string }) => void;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   user: (uuid: string) => RankUser | undefined;
   /** By role or by the configuration. */
@@ -530,6 +532,7 @@ export function createRanks(deps: RankDeps) {
     ['POST', /^\/v1\/admin\/users\/([\w-]+)\/ranks$/, async (req, [id]) => {
       const me = deps.admin(req);
       const u = userOr404(id);
+      deps.mayChange(me, u);
       const { rank, expiresAt } = await deps.body(req);
       const d = typeof rank === 'string' ? store.def(rank) : undefined;
       if (!d) fail(400, 'bad_rank');
@@ -543,6 +546,7 @@ export function createRanks(deps: RankDeps) {
     ['DELETE', /^\/v1\/admin\/users\/([\w-]+)\/ranks\/([\w-]+)$/, (req, [id, rank]) => {
       const me = deps.admin(req);
       const u = userOr404(id);
+      deps.mayChange(me, u);
       if (!store.revoke(id, rank)) fail(404, 'not_found');
       deps.audit(me, 'rank_revoke', u.handle, rank);
       sync(id);

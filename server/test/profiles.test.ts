@@ -328,7 +328,7 @@ describe('achievements on a profile', () => {
       a('friends_locked', { group: 'friends', progress: 0.3 }),
     ];
     const profiles = profileRoutes({
-      db, publicUrl: 'https://x', authed: () => '', admin: () => '', isAdmin: () => false, body: async () => ({}), clientIp: () => '', limitViews: () => {},
+      db, publicUrl: 'https://x', authed: () => '', admin: () => '', mayChange: () => {}, isAdmin: () => false, body: async () => ({}), clientIp: () => '', limitViews: () => {},
       achievements: () => ({ achievements: list, stats: { hours: 1, streak: 0, bestStreak: 0, servers: 0 } }),
       worn: () => ({}), badge: () => '', status: () => 'offline', skinOf: async () => undefined, headOf: async () => undefined,
       audit: () => {}, versioned: (h) => h, fail: (s, c) => { throw new Error(`${s} ${c}`); },

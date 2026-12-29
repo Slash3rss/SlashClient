@@ -4,7 +4,7 @@ import { api, confirmModal, cosmeticEl, el, guard, icon, toast } from './common.
 import { sparks } from './sparks.js';
 
 /** The section in a player's drawer; loads itself. */
-export function walletSection(userId) {
+export function walletSection(userId, locked = false) {
   const box = el('div', { class: 'wallet-admin' }, el('h4', { textContent: 'Iskry' }), el('p', { class: 'muted small', textContent: 'Wczytywanie…' }));
   const show = (w) => {
     const amount = el('input', { type: 'number', step: 1, placeholder: '+100 albo -50', required: true });
@@ -18,7 +18,7 @@ export function walletSection(userId) {
       if (!res) return;
       toast(`Saldo: ${sparks(res.balance)}.`);
       show(res);
-    } }, amount, reason, el('button', { type: 'submit' }, icon('fa-solid fa-coins'), 'Zapisz'));
+    } }, amount, reason, el('button', { type: 'submit', disabled: locked }, icon('fa-solid fa-coins'), 'Zapisz'));
     const rows = w.ledger.slice(0, 30).map((e) => el('tr', {},
       el('td', { class: 'nowrap', textContent: new Date(e.at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) }),
       el('td', { textContent: e.reason === 'achievement' ? `Osiągnięcie: ${e.label || e.ref}` : e.reason === 'purchase' ? `Zakup: ${e.label || e.ref}` : e.reason === 'challenge' ? `Wyzwanie: ${e.label || e.ref}` : e.reason === 'referral' ? `${e.label || e.ref}${e.by ? ` (@${e.by})` : ''}` : `Admin${e.by ? ` @${e.by}` : ''}: ${e.note}` }),

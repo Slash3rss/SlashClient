@@ -400,9 +400,9 @@ async function openUser(id) {
       el('dt', { textContent: 'Przyznane' }), el('dd', { textContent: u.grants.map((g) => capeNames[g] ?? g).join(', ') || '—' })),
     el('div', {}, el('h4', { textContent: 'Peleryna' }), el('div', { class: 'row' }, u.cape ? capeEl(u.cape, true) : '', capeSel)),
     // sparks from achievements: the balance, giving and taking with a reason (adminSparks.js)
-    M.sparks.walletSection(id),
+    M.sparks.walletSection(id, u.protected),
     // several ranks, each until a day or for good (adminRanks.js)
-    M.ranks.userRanksSection(id, loadUsers),
+    M.ranks.userRanksSection(id, loadUsers, u.protected),
     // the account's details, looks, sign-ins, devices and own log (adminAccount.js)
     M.account.accountSections(u, { me, actions: ACTIONS, changed: () => { loadUsers(); again(); }, relist: loadUsers }),
     // achievements, friends, memberships, invites, support and stored files (adminUserExtras.js)
@@ -434,7 +434,7 @@ function profileHideButton(u, again) {
   const path = `/v1/profiles/${encodeURIComponent(u.handle)}`;
   api('GET', path).then(({ profile }) => {
     const hidden = !!profile.moderation?.hidden;
-    b.disabled = false;
+    b.disabled = u.protected;
     b.className = hidden ? '' : 'danger';
     b.replaceChildren(icon(hidden ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'), hidden ? 'Przywróć profil' : 'Ukryj profil');
     if (hidden && profile.moderation.reason) b.title = `Ukryty: ${profile.moderation.reason}`;

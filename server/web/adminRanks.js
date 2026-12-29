@@ -148,7 +148,7 @@ function rankCard(r, discord, main) {
 }
 
 /** The drawer's section: what the player holds and shows, giving (until a day or for good) and taking back. */
-export function userRanksSection(userId, changed) {
+export function userRanksSection(userId, changed, locked = false) {
   const box = el('div', {}, el('h4', { textContent: 'Rangi' }), el('p', { class: 'muted small', textContent: 'Ładowanie…' }));
   const draw = async (res) => {
     if (!defs.length) await loadDefs();
@@ -158,7 +158,7 @@ export function userRanksSection(userId, changed) {
       byId[g.rank] ? rankChip(byId[g.rank]) : el('span', { class: 'chip', textContent: g.rank }),
       el('span', { class: 'muted grow', textContent: [SOURCES[g.source] ?? g.source, g.grantedByHandle ? `przez @${g.grantedByHandle}` : '', fmtDate(g.grantedAt),
         g.expiresAt ? `${g.expired ? 'wygasła' : 'do'} ${fmtDate(g.expiresAt)}` : 'na zawsze'].filter(Boolean).join(' · ') }),
-      el('button', { class: 'icon-btn', title: 'Odbierz', onclick: async () => {
+      el('button', { class: 'icon-btn', title: 'Odbierz', disabled: locked, onclick: async () => {
         if (!await confirmModal({ title: `Odebrać rangę ${byId[g.rank]?.name ?? g.rank}?`, ok: 'Odbierz', danger: true })) return;
         const r = await guard(() => api('DELETE', `/v1/admin/users/${userId}/ranks/${encodeURIComponent(g.rank)}`));
         if (r) { toast('Ranga odebrana.'); draw(r); changed?.(); }
@@ -167,7 +167,7 @@ export function userRanksSection(userId, changed) {
     const auto = res.held.filter((h) => h.source === 'role' || h.source === 'payment' || h.source === 'owner').map((h) => el('div', { class: 'rank-grant' }, rankChip(h), el('span', { class: 'muted', textContent: SOURCES[h.source] })));
     const pick = el('select', {}, ...defs.filter((d) => !d.auto).map((d) => el('option', { value: d.id, textContent: `${d.name} (${d.id})${d.enabled ? '' : ' – wyłączona'}`, disabled: !!held[d.id] })));
     const until = el('input', { type: 'date', title: 'Do kiedy (puste: na zawsze)' });
-    const give = el('button', { class: 'primary', onclick: async () => {
+    const give = el('button', { class: 'primary', disabled: locked, onclick: async () => {
       // half a date gives an empty value, which would mean "for good"
       if (until.validity.badInput) return toast('Dokończ wpisywanie daty albo ją wyczyść.', true);
       const expiresAt = until.value ? new Date(`${until.value}T23:59:59`).getTime() : null;

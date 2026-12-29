@@ -852,7 +852,7 @@ export function createApp(cfg: Config) {
   const configAdmins = new Set((cfg.adminHandles ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean));
   // the ranks: given in the admin panel, the admin role's and the supporters' (ranks.ts)
   const ranks = createRanks({
-    sql: db.sql, authed, admin, body, user: (uuid) => db.user(uuid),
+    sql: db.sql, authed, admin, mayChange, body, user: (uuid) => db.user(uuid),
     isAdmin: (u) => u.role === 'admin' || configAdmins.has(u.handle.toLowerCase()),
     isOwner: (u) => configAdmins.has(u.handle.toLowerCase()),
     supporter: (uuid) => support.rank(uuid),
@@ -885,6 +885,11 @@ export function createApp(cfg: Config) {
     const me = authed(req);
     if (!isAdmin(me)) throw new HttpError(403, 'not_admin');
     return me;
+  }
+  /** An account admin by configuration is changed only by another such admin. */
+  function mayChange(me: string, user: { handle: string }) {
+    const byConfig = (handle?: string) => !!handle && configAdmins.has(handle.toLowerCase());
+    if (byConfig(user.handle) && !byConfig(db.user(me)?.handle)) throw new HttpError(403, 'config_admin');
   }
   /** Ends every live connection of an account (after a ban, a sign-out from the panel, a deletion). */
   function kick(userId: string) {
@@ -1390,7 +1395,7 @@ export function createApp(cfg: Config) {
 
   // public player profiles, /u/<handle>, with what the owner lets others see (profiles.ts)
   const profiles = profileRoutes({
-    db, webDir: cfg.webDir, publicUrl: cfg.publicUrl, authed, admin, isAdmin, body, clientIp, limitViews: limiter('profiles.viewsPerMinute'),
+    db, webDir: cfg.webDir, publicUrl: cfg.publicUrl, authed, admin, mayChange, isAdmin, body, clientIp, limitViews: limiter('profiles.viewsPerMinute'),
     defaults: () => ({ visibility: settings.str('profiles.defaultVisibility') as Visibility, elements: { ...DEFAULT_ELEMENTS }, indexable: settings.bool('profiles.defaultIndexable') }),
     achievements: (uuid) => achievements.list(uuid),
     // the Iskry balance as a stats tile
@@ -2221,7 +2226,7 @@ export function createApp(cfg: Config) {
     ...challenges.routes,
     ...referrals.routes,
     ...economyRoutes({
-      db, wallet, authed, admin, body, push,
+      db, wallet, authed, admin, mayChange, body, push,
       label: (reason, ref, note) => {
         if (reason === 'challenge') return challenges.label(ref, note);
         if (reason === 'referral') return referrals.label(ref, note);

@@ -190,6 +190,8 @@ export interface ProfileDeps {
   publicUrl: string;
   authed: (req: http.IncomingMessage) => string;
   admin: (req: http.IncomingMessage) => string;
+  /** Refuses (403) a change of an account admin by configuration, unless another such admin makes it. */
+  mayChange: (me: string, user: { handle: string }) => void;
   isAdmin: (userId: string) => boolean;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   clientIp: (req: http.IncomingMessage) => string;
@@ -377,6 +379,7 @@ export function profileRoutes(deps: ProfileDeps) {
     ['POST', /^\/v1\/admin\/profiles\/([^/]+)$/, async (req, [raw]) => {
       const me = deps.admin(req);
       const user = userOr404(decodeURIComponent(raw));
+      deps.mayChange(me, user);
       const { hidden, reason } = await deps.body(req);
       if (typeof hidden !== 'boolean') return fail(400, 'bad_request');
       const why = typeof reason === 'string' ? reason.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200) : '';

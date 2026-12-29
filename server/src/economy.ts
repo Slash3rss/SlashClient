@@ -164,6 +164,8 @@ interface Deps {
   wallet: Wallet;
   authed: (req: http.IncomingMessage) => string;
   admin: (req: http.IncomingMessage) => string;
+  /** Refuses (403) a change of an account admin by configuration, unless another such admin makes it. */
+  mayChange: (me: string, user: { handle: string }) => void;
   body: (req: http.IncomingMessage) => Promise<Record<string, unknown>>;
   push: (userId: string, event: unknown) => void;
   /** What a ledger row was for, in both languages (an achievement's or an item's name). */
@@ -227,6 +229,7 @@ export function economyRoutes(deps: Deps): [string, RegExp, Handler][] {
     ['POST', /^\/v1\/admin\/users\/([\w-]+)\/wallet$/, async (req, [id]) => {
       const me = deps.admin(req);
       const user = userOr404(id);
+      deps.mayChange(me, user);
       const { amount, reason } = await deps.body(req);
       if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > MAX_ADMIN_CHANGE) fail(400, 'bad_amount');
       const note = typeof reason === 'string' ? reason.trim().replace(/[\u0000-\u001f]/g, ' ') : '';
