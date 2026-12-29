@@ -7,7 +7,7 @@ import { downloadAll, httpMessage, netFetch, type DownloadTask, type ProgressFn 
 import { modLoaders, PresentMods } from './modcheck';
 import { fromCurseForge } from './importers';
 import {
-  changeManifest, contentFile, dependencyMark, dropOldPackFiles, FOLDERS, isBundled, mergeManifest, packFileUpdated, packTarget, playerKeeps, presentManifest, readManifest, removeContent, switchOffAgain, writePackSnapshot,
+  changeManifest, contentFile, dependencyMark, dropFiles, dropOldPackFiles, FOLDERS, isBundled, mergeManifest, packFileUpdated, packTarget, playerKeeps, presentManifest, readManifest, readPackSnapshot, removeContent, switchOffAgain, writePackSnapshot,
   type ContentType, type GalleryImage, type InstallRole, type ManifestEntry, type ModpackInfo, type PackFile, type ProjectHit, type ProjectType, type StageProgress, type UpdateInfo, type VersionInfo,
 } from './modrinth';
 import { inGame, keepsOldPacks } from './sharedPacks';
@@ -553,11 +553,12 @@ export async function installCurseForgePack(zipFile: string, gameDir: string, on
   const prefix = `${manifest.overrides}/`;
   const overrides = zip.getEntries().filter((e) => !e.isDirectory && e.entryName.startsWith(prefix));
   const bundled = new Map<string, PackFile>();
+  const keeps = playerKeeps(gameDir);
   let copied = 0;
   for (const entry of overrides) {
     onStage?.(t('Kopiowanie konfiguracji'), copied++, overrides.length);
     const rel = entry.entryName.slice(prefix.length);
-    if (update && await playerKeeps(gameDir, rel)) continue;
+    if (update && await keeps(rel)) continue;
     const dest = await packTarget(gameDir, rel);
     if (!dest) continue;
     await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -585,8 +586,11 @@ export async function updateCurseForgePack(zipFile: string, gameDir: string, onS
   const keep = new Set(files.map((f) => path.basename(f.fileName)));
   const prefix = `${manifest.overrides}/`;
   for (const e of zip.getEntries()) if (e.entryName.startsWith(prefix) && isBundled(e.entryName.slice(prefix.length))) keep.add(path.basename(e.entryName));
-  const off = await dropOldPackFiles(gameDir, (rel) => keep.has(path.basename(rel)));
-  return installCurseForgePack(zipFile, gameDir, onStage, { off });
+  const later: string[] = [];
+  const off = await dropOldPackFiles(gameDir, (rel) => keep.has(path.basename(rel)), later);
+  const info = await installCurseForgePack(zipFile, gameDir, onStage, { off });
+  await dropFiles(gameDir, later, (await readPackSnapshot(gameDir)).map((f) => (typeof f === 'string' ? f : f.path)));
+  return info;
 }
 
 /** Downloads a modpack's zip (the given file, or the newest) to a temp file. */

@@ -1990,11 +1990,16 @@ handle('snapshots:restore', async (profileId: string, id: string) => {
   // a settings save meanwhile would replace this profile object and lose the restored version and loader
   updating.add(profile.id);
   try {
-    const info = await withSnapshotLock(profile, () => restoreSnapshot(snapshotsDirOf(profile), id, profileGameDir(profile)));
+    const info = await withSnapshotLock(profile, async () => {
+      // a launcher closed halfway finishes it at its next start
+      await markReplacing(snapshotsDirOf(profile), id);
+      return restoreSnapshot(snapshotsDirOf(profile), id, profileGameDir(profile));
+    });
     applySnapshot(profile, info);
     await persist();
     return info;
   } finally {
+    await stopReplacing(profile.id);
     doneUpdating(profile.id);
   }
 });

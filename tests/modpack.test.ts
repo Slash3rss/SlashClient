@@ -122,6 +122,29 @@ describe('modpack update', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  it('brings a new world whole, and drops old resource packs only once the new version is in place', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
+    const game = path.join(dir, 'game');
+    const carrying = async (name: string, list: string[], broken = false) => {
+      const zip = new AdmZip();
+      zip.addFile('modrinth.index.json', Buffer.from(JSON.stringify({ name, dependencies: { minecraft: '26.3' },
+        files: broken ? [{ path: 'mods/x.jar', hashes: { sha1: sha1(Buffer.from('x')) }, downloads: [], fileSize: 1 }] : [] })));
+      for (const rel of list) zip.addFile(`overrides/${rel}`, Buffer.from(name));
+      zip.writeZip(path.join(dir, name));
+      return path.join(dir, name);
+    };
+    const packs = async () => (await fs.readdir(path.join(game, 'resourcepacks'))).sort();
+    await installMrpack(await carrying('v1.mrpack', ['resourcepacks/old.zip', 'resourcepacks/Look.zip']), game);
+    // a file that cannot be downloaded: the packs are as they were
+    await assert.rejects(updateMrpack(await carrying('bad.mrpack', ['resourcepacks/new.zip'], true), game));
+    assert.deepEqual(await packs(), ['Look.zip', 'old.zip']);
+    await updateMrpack(await carrying('v2.mrpack', ['resourcepacks/look.zip', 'saves/Hub/level.dat', 'saves/Hub/region/r.0.0.mca', 'saves/Hub/icon.png']), game);
+    assert.equal(await fs.readFile(path.join(game, 'resourcepacks', 'look.zip'), 'utf8'), 'v2.mrpack');
+    assert.ok(!(await packs()).includes('old.zip'));
+    assert.deepEqual((await fs.readdir(path.join(game, 'saves', 'Hub'))).sort(), ['icon.png', 'level.dat', 'region']);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
   it('lets client-overrides win over overrides, whatever the order in the zip', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-pack-'));
     const zip = new AdmZip();

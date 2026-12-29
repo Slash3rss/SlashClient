@@ -90,6 +90,8 @@ export function createWizard(deps: WizardDeps) {
   let createdId: string | undefined;
   let profileSummary = '';
   let perfInstall: Promise<unknown> | undefined;
+  /** The mods that were in the profile before the wizard's own. */
+  let ownMods = new Set<string>();
   let versionList: { id: string; hud: boolean }[] | undefined;
   /** Linux from an AppImage: whether it is installed (undefined elsewhere: no desktop shortcut to offer). */
   let linuxState: 'installed' | 'not-installed' | undefined;
@@ -122,6 +124,7 @@ export function createWizard(deps: WizardDeps) {
     createdId = undefined;
     profileSummary = '';
     perfInstall = undefined;
+    ownMods = new Set();
     choice.memoryTouched = false;
     choice.forceNew = false;
     root = el('div', { className: 'wz', id: 'wizard' });
@@ -496,8 +499,15 @@ export function createWizard(deps: WizardDeps) {
     const fabric = choice.loader === 'fabric';
     const versionId = choice.versionId || 'latest-release';
     const name = `${fabric ? 'SlashClient' : 'Minecraft'} ${versionId === 'latest-release' ? t('Najnowsze wydanie') : versionId}`;
+    const wantsPerf = fabric && (choice.perf || partOn(choice.preset, [], 'mods'));
     // the starting profile, never touched, becomes this one; otherwise (or opened again) a new one
     const made = store?.profiles.find((p) => p.id === createdId);
+    if (made && perfInstall) {
+      // gone back to change the choice: the performance mods put there are for the version chosen before
+      await perfInstall;
+      perfInstall = undefined;
+      if (made.versionId !== versionId || made.loader !== choice.loader || !wantsPerf) await removePerf(made.id).catch((err) => deps.toast(deps.errorText(err), true));
+    }
     const base = made
       ? made
       : store && store.profiles.length === 1 && isPristineProfile(store.profiles[0]) ? store.profiles[0] : ((await api.newProfile()) as Profile);
@@ -508,11 +518,20 @@ export function createWizard(deps: WizardDeps) {
     await save({ selectedProfileId: id, defaultMemoryMb: profile.memoryMb });
     profileSummary = `${name} · ${gb(profile.memoryMb)} GB RAM`;
     // performance mods: in the background (a task card shows the progress); "Graj" waits for them
-    if (fabric && (choice.perf || partOn(choice.preset, [], 'mods'))) {
+    if (wantsPerf) {
+      if (!made) ownMods = new Set((await modsOf(id)).map((m) => m.filename));
       profileSummary += ` · ${t('mody wydajności')}`;
       perfInstall = installMissingPerf(api, id).catch((err) => deps.toast(t('Nie udało się zainstalować modów wydajności: {0}', deps.errorText(err)), true));
     }
     await refresh();
+  }
+
+  const modsOf = async (id: string) => ((await api.listContent(id)) as { type: string; filename: string }[]).filter((m) => m.type === 'mod');
+  async function removePerf(id: string) {
+    const mods = (await modsOf(id)).filter((m) => !ownMods.has(m.filename)).map(({ type, filename }) => ({ type, filename }));
+    if (!mods.length) return;
+    const bin = (await api.binContent(id, mods)) as { id: string };
+    await api.binDone(id, bin.id);
   }
 
   // ---------- 5. comfort ----------
