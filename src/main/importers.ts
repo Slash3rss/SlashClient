@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { copyContents } from './snapshots';
 import type { Profile } from './store';
 
 /** An instance found in another launcher, ready to be copied into a SlashClient profile. */
@@ -359,15 +360,18 @@ export async function copyInstance(inst: ForeignInstance, dest: string, onProgre
   const filter = (src: string) => !skipFiles.has(path.basename(src)) && !isClientMod(path.basename(src));
   const total = items.length + (inst.extra?.length ?? 0);
   await fs.mkdir(dest, { recursive: true });
+  // the new profile may lie inside what is copied: it is not copied into itself
+  const into = await fs.realpath(dest);
   for (const [i, item] of items.entries()) {
     onProgress?.(i, total, item);
-    await fs.cp(path.join(inst.gameDir, item), path.join(dest, item), { recursive: true, force: false, errorOnExist: false, dereference: true, filter });
+    await copyContents(path.join(inst.gameDir, item), path.join(dest, item), filter, [into], true);
   }
   // the extra folders after: what the instance has itself stays
   for (const [i, x] of (inst.extra ?? []).entries()) {
     onProgress?.(items.length + i, total, x.to || path.basename(x.from));
     const names = (await fs.readdir(x.from).catch(() => [] as string[])).filter((n) => shouldCopy(n, false));
-    for (const n of names) await fs.cp(path.join(x.from, n), path.join(dest, x.to, n), { recursive: true, force: false, errorOnExist: false, dereference: true, filter });
+    if (names.length) await fs.mkdir(path.join(dest, x.to), { recursive: true });
+    for (const n of names) await copyContents(path.join(x.from, n), path.join(dest, x.to, n), filter, [into], true);
   }
   onProgress?.(total, total, '');
 }

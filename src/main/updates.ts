@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { compareVersion, pauseMarker, pausedUntil } from '../../server/src/releaseNotes';
 import { pauseHolds, pauseOver } from '../shared/launcherReleases';
-import { bundleState, downloadMacUpdate, installMacUpdate, pickMacZip, type BundleProblem, type MacFile } from './macUpdate';
+import { bundleState, downloadMacUpdate, pickMacZip, startMacSwap, type BundleProblem, type MacFile } from './macUpdate';
 import { netFetch } from './download';
 import { appendUpdateLog, cleanupWinUpdate, downloadWinUpdate, manifestName, parseManifest, readSignature, signatureProblem, startSwap, winInstall, type WinInstall } from './winUpdate';
 
@@ -55,6 +55,7 @@ const MANUAL = process.platform === 'darwin';
 /** macOS: the unpacked new SlashClient.app and the one it replaces, once downloaded. */
 let macReady: { current: string; next: string } | undefined;
 let macDownloading = false;
+let macSwapped = false;
 /** macOS: the last update found, so "Spróbuj ponownie" downloads it again straight away. */
 let macLast: { feed: string; version: string; files: MacFile[]; onLog?: (message: string) => void } | undefined;
 /** Windows: the installation that updates itself in place (undefined: the installer does it). */
@@ -149,6 +150,8 @@ export function startUpdateChecks({ serverUrl, send: sendStatus, onLog, pause: p
   autoUpdater.setFeedURL({ provider: 'generic', url: channelFeed() });
   autoUpdater.autoDownload = !MANUAL && !pause?.get();
   autoUpdater.autoInstallOnAppQuit = !MANUAL;
+  // quitting with a downloaded update puts it in place too, without reopening (Windows: winSetup)
+  if (MANUAL) app.on('will-quit', () => macSwap(false));
   autoUpdater.on('checking-for-update', () => {
     // a found or downloaded update stays on screen while the next check runs
     if (!['available', 'downloading', 'ready'].includes(status.state)) set({ state: 'checking' });
@@ -302,6 +305,8 @@ async function macDownload(feed: string, version: string, files: MacFile[], onLo
   // one, "Spróbuj ponownie") would otherwise both download into the same folder and delete each
   // other's files (a download stuck at 0%, "ENOTEMPTY" while unpacking)
   macDownloading = true;
+  // the download clears the folder of the version already there: it can no longer be installed
+  macReady = undefined;
   // as in winDownload
   const target = rollbackTarget;
   const calledOff = () => rollbackTarget !== target;
@@ -337,6 +342,13 @@ async function macDownload(feed: string, version: string, files: MacFile[], onLo
       void checkForUpdates();
     }
   }
+}
+
+/** macOS: starts the script that swaps the apps once the launcher has quit; only one, however the launcher quits. */
+function macSwap(reopen: boolean) {
+  if (!macReady || macSwapped) return;
+  startMacSwap(macReady.current, macReady.next, reopen);
+  macSwapped = true;
 }
 
 /** macOS: what the update does goes to logs/update.log too, so a failed one can be told about. */
@@ -435,7 +447,9 @@ export function moveToApplications(): boolean {
 
 export function installUpdate(): void {
   if (MANUAL) {
-    if (macReady) installMacUpdate(macReady.current, macReady.next);
+    if (!macReady) return;
+    macSwap(true);
+    app.quit();
     return;
   }
   if (winInstalled) {

@@ -251,6 +251,8 @@ function inTurn(work: () => Promise<void>): Promise<void> {
 async function pushNow(gameDir: string, startedAt: number | undefined, dir: string): Promise<void> {
   const own = await presetOptionKeys(gameDir);
   for (const f of SYNCED_FILES) {
+    // a file this game never wrote is only an old copy: another game may have shared a newer one meanwhile
+    if (!(await changedSinceSync(gameDir, f))) continue;
     const to = path.join(dir, f);
     const changedMeanwhile = startedAt !== undefined && ((await fs.stat(to).catch(() => undefined))?.mtimeMs ?? 0) > startedAt;
     await sync(f, path.join(gameDir, f), to, { mergeServers: changedMeanwhile, backup: true, own });

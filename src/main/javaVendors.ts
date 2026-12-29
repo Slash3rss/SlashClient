@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { fetchJson, fetchWatched, httpMessage, netFetch, type ProgressFn } from './download';
-import { ensureJava, javaWorks, oneInstallAt } from './java';
+import { ensureJava, javaWorks, needsIntelJava, oneInstallAt } from './java';
 import { paths } from './paths';
 import { throttled } from './rateLimit';
 import type { VersionJson } from './versions';
@@ -25,10 +25,10 @@ import { JAVA_VENDOR_NAMES, type JavaVendor } from '../shared/javaVendors';
 export type Arch = 'x64' | 'aarch64' | 'x86';
 export interface HostPlatform { os: 'windows' | 'mac' | 'linux'; archs: Arch[] }
 
-/** This computer as the vendors name it; Apple Silicon and Windows on ARM also run x64 builds (Rosetta, emulation). */
-export function hostPlatform(platform: string = process.platform, arch: string = process.arch): HostPlatform {
+/** This computer as the vendors name it; Apple Silicon and Windows on ARM also run x64 builds (Rosetta, emulation), and `intelOnly` those alone (needsIntelJava). */
+export function hostPlatform(platform: string = process.platform, arch: string = process.arch, intelOnly = false): HostPlatform {
   const os = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'mac' : 'linux';
-  const archs: Arch[] = arch === 'arm64' ? (os === 'linux' ? ['aarch64'] : ['aarch64', 'x64']) : arch === 'ia32' ? ['x86'] : ['x64'];
+  const archs: Arch[] = arch === 'arm64' ? (os === 'linux' ? ['aarch64'] : intelOnly ? ['x64'] : ['aarch64', 'x64']) : arch === 'ia32' ? ['x86'] : ['x64'];
   return { os, archs };
 }
 
@@ -195,7 +195,8 @@ export async function findBuild(vendor: Exclude<JavaVendor, 'mojang'>, major: nu
 /** The vendor has no Java of this version for this computer (e.g. GraalVM and Java 8). */
 export class NoJavaBuild extends Error {}
 
-export const vendorDirName = (vendor: JavaVendor, major: number) => `${vendor}-${vendorMajor(major)}`;
+/** An Intel Java for Apple Silicon has a folder of its own: Java 17 is played both ways there (1.18 and 1.20). */
+export const vendorDirName = (vendor: JavaVendor, major: number, intelOnly = false) => `${vendor}-${vendorMajor(major)}${intelOnly ? '-x64' : ''}`;
 
 interface Installed { release: string; sha256: string; /** The java executable, relative to the vendor's folder. */ java: string }
 const MARKER = 'installed.json';
@@ -281,16 +282,16 @@ export async function findJavaIn(root: string, exe = javaName(), depth = 3): Pro
  * an answer from the vendor, or when the newer build cannot be installed, the copy already on disk
  * is used; a vendor without such a build throws NoJavaBuild.
  */
-export async function ensureVendorJava(vendor: Exclude<JavaVendor, 'mojang'>, major: number, onProgress?: ProgressFn, deps: VendorDeps = realDeps): Promise<{ java: string; release: string }> {
+export async function ensureVendorJava(vendor: Exclude<JavaVendor, 'mojang'>, major: number, onProgress?: ProgressFn, deps: VendorDeps = realDeps, intelOnly = false): Promise<{ java: string; release: string }> {
   const want = vendorMajor(major);
-  const dir = path.join(paths.runtimes, vendorDirName(vendor, want));
+  const dir = path.join(paths.runtimes, vendorDirName(vendor, want, intelOnly));
   // two games started at once share one download instead of unpacking into the same folder together
   return oneInstallAt(dir, async () => {
     const installed = await readInstalled(dir);
     const installedJava = installed && path.join(dir, installed.java);
     let build: JavaBuild | undefined;
     try {
-      build = await findBuild(vendor, want, hostPlatform(), deps);
+      build = await findBuild(vendor, want, hostPlatform(undefined, undefined, intelOnly), deps);
     } catch (err) {
       // offline: the copy on disk still plays
       if (installedJava && (await javaWorks(installedJava))) return { java: installedJava, release: installed.release };
@@ -366,7 +367,7 @@ export async function resolveJava(vendor: JavaVendor, version: VersionJson, onPr
   vendor = playedVendor(vendor, deps.noMojangJava);
   if (vendor !== 'mojang') {
     try {
-      const { java, release } = await deps.vendorJava(vendor, javaMajorOf(version), onProgress);
+      const { java, release } = await deps.vendorJava(vendor, javaMajorOf(version), onProgress, undefined, needsIntelJava(version));
       return { java, vendor, release };
     } catch (err) {
       const why = err instanceof NoJavaBuild ? err.message : t('Nie udało się pobrać Javy {0}: {1}', JAVA_VENDOR_NAMES[vendor], (err as Error)?.message ?? String(err));

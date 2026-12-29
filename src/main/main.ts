@@ -41,7 +41,7 @@ import { registerJavaCompare } from './javaCompare';
 import type { JavaChoice } from './javaVendors';
 import { effectiveJavaVendor, type JavaVendor } from '../shared/javaVendors';
 import { paths } from './paths';
-import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, sharingFolder, storeReadOnly, storeRecovered, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
+import { loadStore, newProfile, orphanProfiles, profileGameDir, saveStore, secrets, setSecretCodec, sharingFolder, storeReadOnly, storeRecovered, type Account, type MicrosoftAccount, type Profile, type Settings, type StoreData } from './store';
 import { LOADER_NAMES, loaderVersions, pickLoaderVersion, type Loader } from './loaders';
 import {
   checkUpdates, contentFile, datapackFile, downloadModpack, identifyModpack, installMrpack, installProject, latestModpackVersion, listContentVersions,
@@ -139,8 +139,8 @@ let store: StoreData;
  * The games running now, one per profile: several profiles can play at once, one profile only
  * once (two games in the same folder would fight over its worlds and settings).
  */
-/** `accounts`: what the game started as, and accounts the player let it switch to: only those get a token through the bridge. */
-interface RunningGame { child: ChildProcess; hasHud: boolean; killRequested: boolean; presence: Presence; link: () => void; discord: GameDiscord; accounts: Set<string> }
+/** `account`: the one played as now (the game can switch it). `accounts`: what the game started as, and accounts the player let it switch to: only those get a token through the bridge. */
+interface RunningGame { child: ChildProcess; hasHud: boolean; killRequested: boolean; presence: Presence; link: () => void; discord: GameDiscord; account: Account; accounts: Set<string> }
 /**
  * What Discord needs of one game when several run (it shows one status of SlashClient at a time): its server, its
  * tab list's status, when its window was used last and whether its HUD lets it show (the mod's switch).
@@ -2610,9 +2610,10 @@ async function startGame(profileId: string, accountId: string, server: string | 
   const linkPlayer = () => {
     // an offline account says its nick too: its skin and cosmetics show to SlashClient players on the same server
     // (an older server reads only the uuid, as before)
-    if (social.state().user && account.uuid) social.call('POST', '/v1/mc/link', mcLinkBody(account)).catch(() => {});
+    const played = running.account;
+    if (social.state().user && played.uuid) social.call('POST', '/v1/mc/link', mcLinkBody(played)).catch(() => {});
   };
-  const running: RunningGame = { child, hasHud: hud.jvmArgs.length > 0, killRequested: false, presence, link: linkPlayer, discord: gameDiscord, accounts: new Set([account.id]) };
+  const running: RunningGame = { child, hasHud: hud.jvmArgs.length > 0, killRequested: false, presence, link: linkPlayer, discord: gameDiscord, account, accounts: new Set([account.id]) };
   games.set(profile.id, running);
   // for a launcher closed before the game: where its settings go
   void markPlaying(profileGameDir(profile), profile.syncOptions ? { dir: sharedDir, startedAt, pid: child.pid } : undefined);
@@ -3012,7 +3013,11 @@ const bridge = new GameBridge({
     gameAccountId = id;
     store.settings.selectedAccountId = id;
     await persist();
-    void signInWithMinecraft();
+    // the server hears of the new player at once, not at the next launch: its emotes and cosmetics work right away
+    game.account = account;
+    game.link();
+    // a Microsoft account the server does not know yet is refused until this sign-in proves it: said again after it
+    void signInWithMinecraft().then(() => { if ([...games.values()].includes(game)) game.link(); });
     return session;
   },
   // F2 in game: only a PNG in the screenshots folder of one of the profiles
@@ -3927,8 +3932,9 @@ app.whenReady().then(async () => {
   // after a sleep friends see the player again right away, not after the next reconnect try (up to a minute)
   powerMonitor.on('resume', () => social.reconnectNow());
   powerMonitor.on('unlock-screen', () => social.reconnectNow());
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  // the Dock icon: a window hidden while the game runs comes back too (one still loading shows by itself when ready)
+  app.on('activate', (_e, visible) => {
+    if (!visible && !win?.webContents.isLoading()) focusWindow();
   });
 }).catch((err) => {
   // the start failed (an unreadable launcher.json…): in the log with its stack; without a window the player gets a plain message

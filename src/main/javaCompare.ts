@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readBenchmarks, type BenchmarkResult } from './benchmark';
-import type { JavaChoice } from './javaVendors';
+import { playedVendor, type JavaChoice } from './javaVendors';
 import { profileGameDir, type Profile } from './store';
 import { t } from '../shared/i18n';
 import { effectiveJavaVendor, isJavaVendor, JAVA_VENDOR_NAMES, type JavaVendor } from '../shared/javaVendors';
@@ -68,6 +68,8 @@ export interface CompareDeps {
   child: (profileId: string) => ChildProcess | undefined;
   /** Stops the game as the player would (no crash report). */
   kill: (profileId: string) => void;
+  /** Whether Mojang has no Java for this computer (Linux on ARM). */
+  noMojangJava?: boolean;
 }
 
 export function registerJavaCompare(d: CompareDeps): void {
@@ -91,12 +93,14 @@ export function registerJavaCompare(d: CompareDeps): void {
     return { vendor, release: choice?.release, java: choice?.java ?? '', result };
   }
 
-  d.handle('javaCompare:run', async (profileId: string, accountId: string, other: string) => {
+  d.handle('javaCompare:run', async (profileId: string, accountId: string, wanted: string) => {
     const profile = d.profile(profileId);
     if (!profile) throw new Error(t('Nie znaleziono profilu.'));
     if (profile.javaPath) throw new Error(t('Ten profil ma własną ścieżkę do Javy: porównanie działa z Javą pobieraną przez launcher.'));
-    if (!isJavaVendor(other)) throw new Error(t('Wybierz Javę do porównania.'));
-    const current = effectiveJavaVendor(profile.javaVendor, d.defaultVendor());
+    if (!isJavaVendor(wanted)) throw new Error(t('Wybierz Javę do porównania.'));
+    // where Mojang has no Java its choice plays on Temurin: that is what gets measured, named and compared
+    const other = playedVendor(wanted, d.noMojangJava);
+    const current = playedVendor(effectiveJavaVendor(profile.javaVendor, d.defaultVendor()), d.noMojangJava);
     if (other === current) throw new Error(t('Wybierz inną Javę niż ta, na której gra ten profil.'));
     if (d.running(profileId) || busy.has(profileId)) throw new Error(t('Ten profil już działa.'));
     busy.add(profileId);

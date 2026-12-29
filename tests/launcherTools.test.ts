@@ -10,6 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import {
   applyKeyChanges, findConflicts, freeKeys, isKeyName, keyLabel, parseKeybinds, prettyAction, suggestFixes, actionLabel,
 } from '../src/main/keybinds';
+import { registerLauncherTools } from '../src/main/launcherTools';
 import { RateLimiter, setDownloadLimit, throttled, throttleStream } from '../src/main/rateLimit';
 import { downloadAll } from '../src/main/download';
 import { clearDedicatedGpu, GPU_KEY, HIGH_PERFORMANCE, isOwnJava, preferDedicatedGpu, primeEnv, type RegRunner } from '../src/main/gpuPreference';
@@ -81,6 +82,31 @@ describe('key conflicts in options.txt', () => {
     const forge = applyKeyChanges('key_key.a.b:key.keyboard.g:SHIFT\nkey_key.c:key.keyboard.x\n', [{ action: 'key.a.b', to: 'key.keyboard.k' }]);
     assert.equal(forge, 'key_key.a.b:key.keyboard.k:NONE\nkey_key.c:key.keyboard.x\n');
     assert.equal(findConflicts(parseKeybinds(applyKeyChanges(OPTIONS, suggestFixes(parseKeybinds(OPTIONS))))).length, 0);
+  });
+
+  it('keys as numbers (up to 1.12.2): 0 is no key, and nothing is rewritten to names the old game cannot read', () => {
+    const old = 'key_key.attack:-100\nkey_key.a.b:0\nkey_key.c.d:0\nkey_key.jump:57\nkey_key.e.f:57\n';
+    const binds = parseKeybinds(old);
+    assert.deepEqual(findConflicts(binds), [{ key: '57', modifier: '', actions: ['key.jump', 'key.e.f'] }]);
+    assert.deepEqual(suggestFixes(binds), []);
+    assert.equal(applyKeyChanges(old, [{ action: 'key.e.f', to: 'key.keyboard.k' }]), old);
+  });
+
+  it('a 1.12.2 profile is offered no fixes, also over shared settings written by a newer game', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-keys-'));
+    const options = 'key_key.jump:key.keyboard.k\nkey_key.e.f:key.keyboard.k\n';
+    await fs.writeFile(path.join(dir, 'options.txt'), options);
+    const handlers: Record<string, (...args: any[]) => any> = {};
+    const profile = (id: string, versionId: string) => ({ id, versionId, syncOptions: true });
+    registerLauncherTools({
+      handle: (channel, fn) => { handlers[channel] = fn as never; }, profiles: () => [profile('old', '1.12.2'), profile('new', '1.21.4')] as never,
+      running: () => false, sharedDir: () => dir, socialUrl: () => '',
+    });
+    assert.equal((await handlers['keys:conflicts']('new')).fixes.length, 1);
+    assert.equal((await handlers['keys:conflicts']('old')).fixes.length, 0);
+    assert.equal(await handlers['keys:apply']('old', [{ action: 'key.e.f', to: 'key.keyboard.j' }]), 0);
+    assert.equal(await fs.readFile(path.join(dir, 'options.txt'), 'utf8'), options);
+    await fs.rm(dir, { recursive: true, force: true });
   });
 
   it('accepts only key names', () => {

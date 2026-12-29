@@ -282,3 +282,23 @@ describe('updates applied while the player goes to another profile', () => {
     assert.deepEqual(scope.updates, []);
   });
 });
+
+describe('a refusal from the friends server', () => {
+  it('leaves the chat limits window usable and says why', async () => {
+    const toasts: string[] = [];
+    const save = { disabled: false };
+    const { send } = runSource('src/renderer/chatMediaPanel.ts', ['const send = async ('], {
+      save, src: { saveLimits: async () => { throw new Error('bad_limits'); } }, deps: { toast: (m: string) => toasts.push(m), errorText: (e: Error) => e.message },
+    }, ['send']);
+    await send({});
+    assert.deepEqual(toasts, ['bad_limits']);
+    assert.equal(save.disabled, false);
+  });
+
+  it('draws the members again, so the role picker shows the role the member has', async () => {
+    const loads: boolean[] = [];
+    const { call } = runSource('src/renderer/communities.ts', ['const call = async (method'], { act: async () => undefined, api: {}, load: async (reset: boolean) => loads.push(reset) }, ['call']);
+    await call('POST', '/role');
+    assert.deepEqual(loads, [true]);
+  });
+});

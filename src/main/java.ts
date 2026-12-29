@@ -21,10 +21,20 @@ interface RuntimeManifest {
   >;
 }
 
+/**
+ * Apple Silicon: a version whose LWJGL has natives only for Intel Macs (before 1.19) plays on an Intel Java
+ * (Rosetta); an ARM one could not load them. Newer versions list natives-macos-arm64, as libraries of their own
+ * or as a classifier.
+ */
+export function needsIntelJava(version: Pick<VersionJson, 'libraries'>, platform: string = process.platform, arch: string = process.arch): boolean {
+  return platform === 'darwin' && arch === 'arm64'
+    && !version.libraries?.some((l) => l.name.endsWith(':natives-macos-arm64') || l.downloads?.classifiers?.['natives-macos-arm64']);
+}
+
 /** Mojang's platform key for this machine. */
-function platformKeys(): string[] {
+function platformKeys(version: VersionJson): string[] {
   const { platform, arch } = process;
-  if (platform === 'darwin') return arch === 'arm64' ? ['mac-os-arm64', 'mac-os'] : ['mac-os'];
+  if (platform === 'darwin') return arch === 'arm64' && !needsIntelJava(version) ? ['mac-os-arm64', 'mac-os'] : ['mac-os'];
   if (platform === 'win32') return arch === 'arm64' ? ['windows-arm64', 'windows-x64'] : arch === 'ia32' ? ['windows-x86'] : ['windows-x64'];
   // Mojang has no Java for Linux on ARM (its "linux" is x64): another vendor's is used there (javaVendors.ts)
   return arch === 'ia32' ? ['linux-i386'] : arch === 'arm64' ? ['linux-arm64'] : ['linux'];
@@ -47,7 +57,7 @@ export async function ensureJava(version: VersionJson, onProgress?: ProgressFn):
   const index = await cachedJson<RuntimeIndex>(RUNTIMES_URL, 'java-runtimes', 6 * 60 * 60_000);
 
   // Apple Silicon has no native build of some old runtimes; fall back to x64 (Rosetta).
-  const platform = platformKeys().find((key) => (index[key]?.[component]?.length ?? 0) > 0);
+  const platform = platformKeys(version).find((key) => (index[key]?.[component]?.length ?? 0) > 0);
   if (!platform) throw new Error(t('Mojang nie udostępnia Javy „{0}” dla tej platformy', component));
   const release = index[platform][component][0];
 
@@ -64,11 +74,19 @@ export async function ensureJava(version: VersionJson, onProgress?: ProgressFn):
     await fs.rm(marker, { force: true });
     await installRuntime(home, release.manifest.url, onProgress);
     if (!(await javaWorks(java))) {
-      throw new Error(t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', component, home));
+      throw new Error(brokenJava(component, home, platform));
     }
     await fs.writeFile(marker, release.manifest.sha1);
     return java;
   });
+}
+
+/** What the player reads when the Java just installed does not start: on Apple Silicon an Intel one needs Rosetta, and deleting it changes nothing. */
+export function brokenJava(component: string, home: string, platform: string, arch: string = process.arch): string {
+  if (arch === 'arm64' && platform === 'mac-os') {
+    return t('Ta wersja gry potrzebuje Javy dla procesorów Intel, a ta działa na tym Macu tylko z Rosettą. Zainstaluj Rosettę poleceniem w Terminalu: {0} – i uruchom grę ponownie.', 'softwareupdate --install-rosetta');
+  }
+  return t('Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.', component, home);
 }
 
 /** Installs going on now, by folder: a second launch waits for the first one's instead of starting its own. */

@@ -1223,7 +1223,8 @@ export function createCommunities(deps: Deps) {
     let q = '';
     const call = async (method: string, path: string, body?: unknown, ok?: string) => {
       const res = await act(() => api.socialApi(method, path, body), ok);
-      if (res) void load(true);
+      // after a refusal too: the role picked goes back to the one the member has
+      void load(true);
       return res;
     };
     const memberRow = (m: Member) => {

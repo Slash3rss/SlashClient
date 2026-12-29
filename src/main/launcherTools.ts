@@ -7,6 +7,7 @@ import {
 } from './keybinds';
 import { setDownloadLimit } from './rateLimit';
 import { profileGameDir, type Profile, type Settings } from './store';
+import { writesKeyNumbers } from './sync';
 import { wikiArticle, wikiSearch, wikiSection } from './wiki';
 import { skyupArticle, skyupIndex, skyupSearch } from './skyupWiki';
 import { slashWikiArticle, slashWikiIndex } from './slashWiki';
@@ -62,7 +63,8 @@ export function registerLauncherTools(deps: LauncherToolsDeps): void {
     if (text === undefined) return { exists: false, running: busy(profile), conflicts: [], fixes: [], free: [] };
     const binds = parseKeybinds(text);
     const conflicts = findConflicts(binds);
-    const fixes = suggestFixes(binds, conflicts);
+    // up to 1.12.2 the game cannot read the key names a fix writes
+    const fixes = writesKeyNumbers(profile.versionId) ? [] : suggestFixes(binds, conflicts);
     const modActions = new Set(conflicts.flatMap((c) => c.actions).filter((a) => !isVanillaAction(a)));
     const names = await modKeyNames(path.join(profileGameDir(profile), 'mods'), modActions).catch(() => new Map<string, string>());
     const label = (action: string) => ({ action, label: actionLabel(action, names), vanilla: isVanillaAction(action) });
@@ -80,7 +82,7 @@ export function registerLauncherTools(deps: LauncherToolsDeps): void {
   handle('keys:apply', async (profileId: string, changes: { action: string; to: string }[]) => {
     const profile = profileById(profileId);
     if (busy(profile)) throw new Error(t('Gra jest uruchomiona: zamknij ją, zanim zmienisz klawisze (gra nadpisuje options.txt przy wyjściu).'));
-    if (!Array.isArray(changes) || !changes.length) return 0;
+    if (!Array.isArray(changes) || !changes.length || writesKeyNumbers(profile.versionId)) return 0;
     const clean = changes.filter((c) => c && typeof c.action === 'string' && /^[\w.\-:/]+$/.test(c.action) && isKeyName(c.to));
     const files = await optionsFiles(profile, deps.sharedDir(profile));
     for (const file of files.write) {

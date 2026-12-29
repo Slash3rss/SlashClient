@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { runSource } from './helpers';
 import { lookup, setLang } from '../src/shared/i18n';
 import { bundleState, clearDir, pickMacZip, swapScript, unpackApp, unpackRelease } from '../src/main/macUpdate';
 
@@ -111,6 +112,86 @@ describe('macOS updates', () => {
     await assert.rejects(fs.access(`${current}.old`));
     await fs.access(opened);
     await fs.rm(root, { recursive: true });
+  });
+});
+
+describe('macOS updates that go wrong', { skip: process.platform === 'win32' }, () => {
+  /** The real script with an `mv` in front of the system's that copies half of the app and fails, on its `failing`th call. */
+  async function swapWithBrokenMv(failing: number) {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-swap-'));
+    const current = path.join(root, 'SlashClient.app');
+    const next = path.join(root, 'update', 'SlashClient.next');
+    for (const [dir, text] of [[current, 'old'], [next, 'new']]) {
+      await fs.mkdir(dir, { recursive: true });
+      for (const f of ['a', 'version']) await fs.writeFile(path.join(dir, f), text);
+    }
+    const bin = path.join(root, 'bin');
+    await fs.mkdir(bin);
+    await fs.writeFile(path.join(bin, 'mv'), `#!/bin/sh
+echo x >> '${root}/calls'
+if [ $(wc -l < '${root}/calls') -eq ${failing} ]; then mkdir -p "$2"; cp "$1/a" "$2/a"; exit 1; fi
+exec /bin/mv "$@"
+`, { mode: 0o755 });
+    const done = Number(execFileSync('/bin/sh', ['-c', 'true & echo $!']).toString());
+    execFileSync('/bin/sh', ['-c', swapScript(done, current, next, `echo > '${root}/opened'; true`)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: 'ignore' });
+    const left = await Promise.all(['a', 'version'].map((f) => fs.readFile(path.join(current, f), 'utf8').catch(() => 'missing')));
+    await fs.access(path.join(root, 'opened'));
+    await fs.rm(root, { recursive: true });
+    return left;
+  }
+
+  it('the old app comes back whole when moving the new one in stops halfway', async () => {
+    assert.deepEqual(await swapWithBrokenMv(2), ['old', 'old']);
+  });
+
+  it('the old app is not touched when it cannot be moved aside', async () => {
+    assert.deepEqual(await swapWithBrokenMv(1), ['old', 'old']);
+  });
+});
+
+describe('the macOS update in the running launcher', () => {
+  const launcher = () => {
+    const swaps: unknown[][] = [];
+    let quits = 0;
+    const scope: Record<string, any> = {
+      MANUAL: true, macLast: undefined, macReady: undefined, macDownloading: false, macSwapped: false, rollbackTarget: undefined, status: {}, fail: false,
+      set: (s: object) => { scope.status = s; }, macLog: () => {}, checkForUpdates: () => {}, pickMacZip: (f: unknown[]) => f[0], app: { quit: () => quits++ },
+      bundleState: async () => ({ bundle: '/Applications/SlashClient.app' }),
+      downloadMacUpdate: async (_feed: string, version: string) => { if (scope.fail) throw new Error('offline'); return `/update/${version}`; },
+      startMacSwap: (...args: unknown[]) => swaps.push(args),
+    };
+    const run = runSource('src/main/updates.ts', ['async function macDownload(', 'function macSwap(', 'export function installUpdate('], scope, ['macDownload', 'macSwap', 'installUpdate']);
+    return { scope, swaps, quits: () => quits, ...run } as { scope: Record<string, any>; swaps: unknown[][]; quits: () => number } & Record<'macDownload' | 'macSwap' | 'installUpdate', (...args: any[]) => any>;
+  };
+  const files = [{ url: 'x.zip', sha512: '' }];
+
+  it('a newer version whose download failed can be tried again, and the deleted older one is not installed', async () => {
+    const l = launcher();
+    await l.macDownload('feed', '1.0.1', files);
+    assert.equal(l.scope.status.state, 'ready');
+    l.scope.fail = true;
+    await l.macDownload('feed', '1.0.2', files);
+    assert.equal(l.scope.status.reason, 'failed');
+    l.macSwap(false);
+    assert.deepEqual(l.swaps, []);
+    l.scope.fail = false;
+    await l.macDownload('feed', '1.0.2', files);
+    assert.deepEqual(l.scope.macReady, { current: '/Applications/SlashClient.app', next: '/update/1.0.2' });
+  });
+
+  it('quitting installs a downloaded update without opening it; "restart" installs it once', async () => {
+    const quit = launcher();
+    quit.macSwap(false);
+    assert.deepEqual(quit.swaps, []);
+    await quit.macDownload('feed', '1.0.1', files);
+    quit.macSwap(false);
+    assert.deepEqual(quit.swaps, [['/Applications/SlashClient.app', '/update/1.0.1', false]]);
+    const restart = launcher();
+    await restart.macDownload('feed', '1.0.1', files);
+    restart.installUpdate();
+    restart.macSwap(false); // will-quit
+    assert.deepEqual(restart.swaps, [['/Applications/SlashClient.app', '/update/1.0.1', true]]);
+    assert.equal(restart.quits(), 1);
   });
 });
 

@@ -28,7 +28,13 @@ async function twoProfiles() {
   const b = path.join(dir, 'b');
   await fs.mkdir(a, { recursive: true });
   await fs.mkdir(b, { recursive: true });
-  return { ...sync, a, b, shared };
+  // a game writes its files well after the launch; here they would follow within one tick of Linux's file clock
+  const settled = <T extends unknown[], R>(fn: (...args: T) => Promise<R>) => async (...args: T): Promise<R> => {
+    const result = await fn(...args);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    return result;
+  };
+  return { ...sync, pullShared: settled(sync.pullShared), pushShared: settled(sync.pushShared), a, b, shared };
 }
 
 describe('shared game settings', () => {
@@ -51,6 +57,7 @@ describe('shared game settings', () => {
     // the second profile starts with them
     assert.deepEqual((await pullShared(b)).sort(), ['options.txt', 'servers.dat']);
     assert.equal(await fs.readFile(path.join(b, 'options.txt'), 'utf8'), 'fov:0.5\nkey_key.jump:key.keyboard.space\n');
+    await new Promise((resolve) => setTimeout(resolve, 15));
 
     // and changes made there come back to the first one; what the second one does not know stays
     await fs.writeFile(path.join(b, 'options.txt'), 'fov:1.0\n');
@@ -177,6 +184,29 @@ describe('shared game settings', () => {
     await pushShared(a);
     await pullShared(b);
     assert.deepEqual(await ips(), ['pack.example.net']);
+  });
+
+  it('a game closing with files it never changed leaves the newer ones another game shared', async () => {
+    const { pullShared, pushShared, readServerList, a, b, shared } = await twoProfiles();
+    const before = Buffer.from([10, 0, 0, 0]);
+    const saved = Buffer.from([10, 0, 1, 0x78, 0]);
+    await fs.writeFile(path.join(a, 'hotbar.nbt'), before);
+    await fs.writeFile(path.join(a, 'options.txt'), 'fov:0.0\n');
+    await fs.writeFile(path.join(a, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net']));
+    await pushShared(a);
+    const started = Date.now();
+    await pullShared(a);
+    await pullShared(b);
+    // both run: a saves its hotbars and closes, then b closes, having only added a server
+    await fs.writeFile(path.join(a, 'hotbar.nbt'), saved);
+    await fs.writeFile(path.join(a, 'options.txt'), 'fov:0.5\n');
+    await fs.writeFile(path.join(a, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net'], ['SkyUp', 'skyup.pl']));
+    await pushShared(a, started);
+    await fs.writeFile(path.join(b, 'servers.dat'), serversDat(['Hypixel', 'mc.hypixel.net'], ['Wynn', 'play.wynncraft.com']));
+    await pushShared(b, started);
+    assert.deepEqual(await fs.readFile(path.join(shared, 'hotbar.nbt')), saved);
+    assert.equal(await fs.readFile(path.join(shared, 'options.txt'), 'utf8'), 'fov:0.5\n');
+    assert.deepEqual(readServerList(await fs.readFile(path.join(shared, 'servers.dat')))?.entries.map((e) => e.ip).sort(), ['mc.hypixel.net', 'play.wynncraft.com', 'skyup.pl']);
   });
 
   it('skips a hotbar file that is not NBT', async () => {

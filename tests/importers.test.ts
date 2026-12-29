@@ -120,6 +120,36 @@ describe('importing other launchers', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
+  it('leaves out links that lead nowhere or back, keeps files already there, and still fails on real errors', { skip: process.platform === 'win32' }, async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dead-links-'));
+    const game = path.join(root, 'game');
+    await fs.mkdir(path.join(game, 'resourcepacks'), { recursive: true });
+    await fs.mkdir(path.join(game, 'config'));
+    await fs.writeFile(path.join(game, 'resourcepacks', 'good.zip'), 'x');
+    await fs.writeFile(path.join(game, 'config', 'a.json'), 'theirs');
+    await fs.symlink('/Volumes/unplugged/pack.zip', path.join(game, 'resourcepacks', 'dead.zip'));
+    await fs.symlink(game, path.join(game, 'config', 'loop'));
+    await fs.symlink('self', path.join(game, 'config', 'self'));
+    await fs.symlink('/Volumes/unplugged/shaders', path.join(game, 'shaderpacks'));
+    const extra = path.join(root, 'extra');
+    await fs.mkdir(extra);
+    await fs.writeFile(path.join(extra, 'more.jar'), 'x');
+    const inst = { source: 'prism', name: 'Dead', gameDir: game, versionId: '1.21.4', loader: 'vanilla', mods: 0, extra: [{ from: extra, to: 'mods' }] } as unknown as Parameters<typeof copyInstance>[0];
+    const dest = path.join(root, 'out');
+    await fs.mkdir(path.join(dest, 'config'), { recursive: true });
+    await fs.writeFile(path.join(dest, 'config', 'a.json'), 'mine');
+    await copyInstance(inst, dest);
+    assert.deepEqual(await fs.readdir(path.join(dest, 'resourcepacks')), ['good.zip']);
+    assert.equal(await fs.readFile(path.join(dest, 'config', 'a.json'), 'utf8'), 'mine');
+    assert.deepEqual(await fs.readdir(path.join(dest, 'mods')), ['more.jar']);
+    await assert.rejects(fs.lstat(path.join(dest, 'shaderpacks')));
+    if (process.getuid?.() !== 0) {
+      await fs.chmod(path.join(game, 'resourcepacks', 'good.zip'), 0);
+      await assert.rejects(copyInstance(inst, path.join(root, 'out2')), { code: 'EACCES' });
+    }
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
   it('copies the files of a linked folder, so deleting a world in the new profile leaves the original', async (t) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'linked-'));
     const real = path.join(root, 'shared-saves');

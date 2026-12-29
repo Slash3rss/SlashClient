@@ -48,18 +48,23 @@ const exists = (p: string) => fs.access(p).then(() => true, () => false);
 /**
  * Copies a file or folder; a folder linked from elsewhere is copied as what it holds (Windows refuses to copy
  * the link itself). A link that leads nowhere, or back to a folder being copied (`inside`), is left out: fs.cp fails on those.
+ * `keep`: a file already in `dst` stays as it is.
  */
-export async function copyContents(src: string, dst: string, wanted: (src: string) => boolean = () => true, inside: string[] = []): Promise<void> {
+export async function copyContents(src: string, dst: string, wanted: (src: string) => boolean = () => true, inside: string[] = [], keep = false): Promise<void> {
   if (!wanted(src)) return;
   const stat = await fs.stat(src).catch((err: NodeJS.ErrnoException) => {
     if (err.code !== 'ENOENT' && err.code !== 'ELOOP') throw err;
   });
-  if (stat?.isFile()) return fs.copyFile(src, dst);
+  if (stat?.isFile()) {
+    return fs.copyFile(src, dst, keep ? fs.constants.COPYFILE_EXCL : 0).catch((err: NodeJS.ErrnoException) => {
+      if (!keep || err.code !== 'EEXIST') throw err;
+    });
+  }
   if (!stat?.isDirectory()) return;
   const real = await fs.realpath(src);
   if (inside.includes(real)) return;
   await fs.mkdir(dst, { recursive: true });
-  for (const name of await fs.readdir(src)) await copyContents(path.join(src, name), path.join(dst, name), wanted, [...inside, real]);
+  for (const name of await fs.readdir(src)) await copyContents(path.join(src, name), path.join(dst, name), wanted, [...inside, real], keep);
 }
 
 async function countFiles(dir: string): Promise<{ files: number; bytes: number }> {

@@ -36,6 +36,8 @@ export const JAVA_EN: Record<string, string> = {
   'Pobrana Java jest uszkodzona (zła suma SHA-256).': 'The downloaded Java is damaged (wrong SHA-256 checksum).',
   'W pobranym archiwum nie ma Javy.': 'There is no Java in the downloaded archive.',
   'Pobrana Java ({0}) nie uruchamia się. Usuń folder {1} i spróbuj ponownie.': 'The downloaded Java ({0}) does not start. Delete the folder {1} and try again.',
+  'Ta wersja gry potrzebuje Javy dla procesorów Intel, a ta działa na tym Macu tylko z Rosettą. Zainstaluj Rosettę poleceniem w Terminalu: {0} – i uruchom grę ponownie.':
+    'This game version needs Java for Intel processors, which runs on this Mac only with Rosetta. Install Rosetta with this command in Terminal: {0} – and start the game again.',
   'Porównanie przerwane: gra uruchomiła się na Javie od Mojang zamiast {0}.': "Comparison stopped: the game started on Mojang's Java instead of {0}.",
   'Pomiar na Javie {0} się nie skończył (gra zamknięta przed końcem sceny?).': 'The measurement on {0} Java did not finish (the game closed before the end of the scene?).',
   'Ten profil ma własną ścieżkę do Javy: porównanie działa z Javą pobieraną przez launcher.': 'This profile has its own Java path: the comparison works with Java the launcher downloads.',

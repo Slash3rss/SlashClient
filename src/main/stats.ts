@@ -79,7 +79,8 @@ function spread(from: number, to: number, add: (day: string, ms: number) => void
 
 /** Statistics for the last `days` days (0 = all time), as of `now`. */
 export function summarize(all: SessionRecord[], now: number, days: number): StatsSummary {
-  const from = days > 0 ? startOfDay(now) - (days - 1) * DAY : Math.min(now, ...all.map((s) => s.start));
+  // back by calendar days: one with a clock change has 23 or 25 hours
+  const from = days > 0 ? startOfDay(new Date(now).setDate(new Date(now).getDate() - (days - 1))) : Math.min(now, ...all.map((s) => s.start));
   const sessions = all.filter((s) => s.end > from && s.start <= now);
   const dayMs = new Map<string, number>();
   const byProfile = new Map<string, { profileId: string; name: string; ms: number; sessions: number }>();

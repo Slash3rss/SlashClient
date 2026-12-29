@@ -12,7 +12,8 @@ import {
   pickGraal, pickZulu, resolveJava, vendorDirName, vendorMajor, zuluListUrl, zuluPackageUrl, type VendorDeps,
 } from '../src/main/javaVendors';
 import { paths } from '../src/main/paths';
-import { compareRuns, type CompareRun } from '../src/main/javaCompare';
+import { brokenJava, needsIntelJava } from '../src/main/java';
+import { compareRuns, registerJavaCompare, type CompareDeps, type CompareRun } from '../src/main/javaCompare';
 import { scanDisk, type DiskLayout } from '../src/main/diskUsage';
 import type { VersionJson } from '../src/main/versions';
 import { lookup, setLang } from '../src/shared/i18n';
@@ -278,6 +279,44 @@ describe('a newer vendor Java that cannot be installed', () => {
   });
 });
 
+describe('Apple Silicon and versions with natives for Intel Macs only', () => {
+  const libs = (...libraries: unknown[]) => ({ ...version(17), libraries } as unknown as VersionJson);
+  const old = libs({ name: 'org.lwjgl:lwjgl:3.2.1', natives: { osx: 'natives-macos' }, downloads: { classifiers: { 'natives-macos': { url: 'x' } } } });
+
+  it('picks an Intel Java unless the version brings ARM natives', () => {
+    assert.equal(needsIntelJava(old, 'darwin', 'arm64'), true);
+    assert.equal(needsIntelJava(libs({ name: 'org.lwjgl:lwjgl:3.3.1:natives-macos-arm64' }), 'darwin', 'arm64'), false);
+    assert.equal(needsIntelJava(libs({ name: 'org.lwjgl:lwjgl:3.3.1', downloads: { classifiers: { 'natives-macos-arm64': { url: 'x' } } } }), 'darwin', 'arm64'), false);
+    assert.equal(needsIntelJava(old, 'darwin', 'x64'), false);
+    assert.equal(needsIntelJava(old, 'linux', 'arm64'), false);
+    assert.deepEqual(hostPlatform('darwin', 'arm64', true), { os: 'mac', archs: ['x64'] });
+  });
+
+  it('tells the vendor download, which does not use an ARM copy already there', async () => {
+    let asked: boolean | undefined;
+    await resolveJava('zulu', old, undefined, () => assert.fail('no notice'), {
+      vendorJava: async (_vendor, _major, _progress, _deps, intelOnly) => { asked = intelOnly; return { java: 'java', release: 'r' }; }, mojangJava: async () => 'mojang',
+    });
+    assert.equal(asked, needsIntelJava(old));
+    const dir = path.join(paths.runtimes, 'zulu-17');
+    const java = path.join(dir, 'arm', 'bin', 'java');
+    await fs.mkdir(path.dirname(java), { recursive: true });
+    if (process.platform === 'win32') await fs.copyFile(path.join(process.env.SystemRoot!, 'System32', 'attrib.exe'), `${java}.exe`);
+    else await fs.writeFile(java, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await fs.writeFile(path.join(dir, 'installed.json'), JSON.stringify({ release: 'arm', sha256: SHA('a'), java: path.relative(dir, process.platform === 'win32' ? `${java}.exe` : java) }));
+    const offline: VendorDeps = { getJson: async () => { throw new Error('offline'); }, getText: async () => '' };
+    assert.equal((await ensureVendorJava('zulu', 17, undefined, offline)).release, 'arm');
+    await assert.rejects(ensureVendorJava('zulu', 17, undefined, offline, true), /offline/);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('says that an Intel Java needs Rosetta', () => {
+    assert.match(brokenJava('jre-legacy', '/x', 'mac-os', 'arm64'), /softwareupdate --install-rosetta/);
+    assert.match(brokenJava('jre-legacy', '/x', 'mac-os-arm64', 'arm64'), /Usuń folder \/x/);
+    assert.match(brokenJava('jre-legacy', '/x', 'mac-os', 'x64'), /Usuń folder \/x/);
+  });
+});
+
 describe('unpacked archives and the disk cleanup', () => {
   it('finds java in <top>/bin and in a macOS bundle', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'slashclient-java-'));
@@ -318,9 +357,26 @@ describe('Java comparison', () => {
   });
 });
 
+describe('Java comparison where Mojang has no Java (Raspberry Pi)', () => {
+  it('measures the default as the Temurin it plays on, and refuses to compare it with Temurin', async () => {
+    const gameDir = await fs.mkdtemp(path.join(os.tmpdir(), 'slash-compare-'));
+    const handlers: Record<string, (...args: any[]) => any> = {};
+    const launched: string[] = [];
+    registerJavaCompare({
+      handle: (channel, fn) => { handlers[channel] = fn as never; }, send: () => {}, defaultVendor: () => undefined, running: () => false, child: () => undefined,
+      profile: () => ({ id: 'p', gameDir }) as never, kill: () => assert.fail('the comparison was called an error'), noMojangJava: true,
+      launch: async (_p, _a, vendor, onJava) => { launched.push(vendor); onJava({ java: 'java', vendor: vendor === 'mojang' ? 'temurin' : vendor }); throw new Error('launched'); },
+    } as CompareDeps);
+    await assert.rejects(handlers['javaCompare:run']('p', 'a', 'temurin'), /Wybierz inną Javę/);
+    await assert.rejects(handlers['javaCompare:run']('p', 'a', 'zulu'), /launched/);
+    assert.deepEqual(launched, ['temurin']);
+    await fs.rm(gameDir, { recursive: true, force: true });
+  });
+});
+
 describe('Java texts in English', () => {
   it('every text of the Java choice has a translation', () => {
-    const files = ['src/main/javaVendors.ts', 'src/main/javaCompare.ts', 'src/renderer/javaChoice.ts'];
+    const files = ['src/main/java.ts', 'src/main/javaVendors.ts', 'src/main/javaCompare.ts', 'src/renderer/javaChoice.ts'];
     const keys = new Set<string>([JAVA_VENDOR_NAMES.mojang]);
     for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)) keys.add(m[1]);
     const html = readFileSync('src/renderer/index.html', 'utf8');

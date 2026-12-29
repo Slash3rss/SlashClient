@@ -35,6 +35,9 @@ export interface KeyChange {
 }
 
 export const UNBOUND = 'key.keyboard.unknown';
+/** Up to 1.12.2 keys are numbers, and 0 is an action without a key. */
+const isUnbound = (key: string) => key === UNBOUND || key === '0';
+const isKeyNumber = (key: string) => /^-?\d+$/.test(key);
 
 /** The game's own actions (1.20–26.x). Anything else in options.txt comes from a mod. */
 const VANILLA = new Set([
@@ -73,7 +76,7 @@ export function parseKeybinds(text: string): KeyBinding[] {
 export function findConflicts(binds: KeyBinding[]): KeyConflict[] {
   const groups = new Map<string, KeyBinding[]>();
   for (const b of binds) {
-    if (b.key === UNBOUND || ignored(b.action)) continue;
+    if (isUnbound(b.key) || ignored(b.action)) continue;
     const id = `${b.key}|${b.modifier}`;
     groups.set(id, [...(groups.get(id) ?? []), b]);
   }
@@ -106,8 +109,12 @@ export function freeKeys(binds: KeyBinding[]): string[] {
   return CANDIDATES.filter((k) => !used.has(k));
 }
 
-/** The fix for every conflict: all but the first action of each go to a different free key. */
+/**
+ * The fix for every conflict: all but the first action of each go to a different free key. None for a file
+ * with keys as numbers: the free keys are names, which the old game cannot read.
+ */
 export function suggestFixes(binds: KeyBinding[], conflicts = findConflicts(binds)): KeyChange[] {
+  if (binds.some((b) => isKeyNumber(b.key))) return [];
   const free = freeKeys(binds);
   const changes: KeyChange[] = [];
   for (const c of conflicts) {
@@ -123,9 +130,9 @@ export function suggestFixes(binds: KeyBinding[], conflicts = findConflicts(bind
 /** options.txt with the given actions rebound; the other lines (and line ends) stay as they were. */
 export function applyKeyChanges(text: string, changes: { action: string; to: string }[]): string {
   const byAction = new Map(changes.map((c) => [c.action, c.to]));
-  return text.replace(/^key_([^:\r\n]+):([^:\s]+)(:\w*)?[ \t]*$/gm, (line, action: string, _key: string, mod?: string) => {
+  return text.replace(/^key_([^:\r\n]+):([^:\s]+)(:\w*)?[ \t]*$/gm, (line, action: string, key: string, mod?: string) => {
     const to = byAction.get(action);
-    if (!to) return line;
+    if (!to || isKeyNumber(key)) return line;
     // the new key comes without a modifier: Forge keeps its field, set to none
     return `key_${action}:${to}${mod !== undefined ? ':NONE' : ''}`;
   });

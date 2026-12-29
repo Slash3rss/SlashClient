@@ -1188,7 +1188,7 @@ export function createFriends(root: HTMLElement, badge: HTMLElement, deps: Frien
     if (f.stream) items.push({ icon: 'fa-play', label: t('Oglądaj'), run: () => window.open(f.stream!.url, '_blank') });
     items.push({ icon: 'fa-gamepad', label: t('Zaproś do gry'), run: () => void select(f.id).then(() => openInvite(f)) });
     items.push('line');
-    if (!document.body.classList.contains('no-feature-profiles')) items.push({ icon: 'fa-id-card', label: t('Pokaż profil'), run: () => (deps.showProfile ? deps.showProfile(f.handle) : profileLink(deps, f.handle, 'open')) });
+    if (!document.body.classList.contains('feature-off-profiles')) items.push({ icon: 'fa-id-card', label: t('Pokaż profil'), run: () => (deps.showProfile ? deps.showProfile(f.handle) : profileLink(deps, f.handle, 'open')) });
     items.push({ icon: 'fa-photo-film', label: t('Multimedia'), run: () => openMedia(f) });
     if (deps.showAchievements) items.push({ icon: 'fa-trophy', label: t('Osiągnięcia'), run: () => deps.showAchievements!(f.id, f.name) });
     items.push({ icon: 'fa-at', label: t('Kopiuj nick'), run: () => void navigator.clipboard.writeText(f.handle).then(() => deps.toast(t('Skopiowano: {0}', `@${f.handle}`))) });

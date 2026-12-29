@@ -176,9 +176,15 @@ export function swapScript(pid: number, current: string, next: string, open = 'o
   return [
     `while kill -0 ${pid} 2>/dev/null; do sleep 0.3; done`,
     `rm -rf ${q(`${current}.old`)}`,
-    `if mv ${q(current)} ${q(`${current}.old`)} && mv ${q(next)} ${q(current)}; then`,
-    `  rm -rf ${q(`${current}.old`)}`,
-    `  xattr -dr com.apple.quarantine ${q(current)} 2>/dev/null`,
+    `if mv ${q(current)} ${q(`${current}.old`)}; then`,
+    `  if mv ${q(next)} ${q(current)}; then`,
+    `    rm -rf ${q(`${current}.old`)}`,
+    `    xattr -dr com.apple.quarantine ${q(current)} 2>/dev/null`,
+    `  else`,
+    // from another disk mv copies, and may stop halfway: the part of the new app makes way for the old one
+    `    rm -rf ${q(current)}`,
+    `    mv ${q(`${current}.old`)} ${q(current)}`,
+    `  fi`,
     `else`,
     `  [ -d ${q(`${current}.old`)} ] && [ ! -d ${q(current)} ] && mv ${q(`${current}.old`)} ${q(current)}`,
     `fi`,
@@ -186,9 +192,9 @@ export function swapScript(pid: number, current: string, next: string, open = 'o
   ].join('\n');
 }
 
-/** Quits and lets the script put the new version in place. */
-export function installMacUpdate(current: string, next: string): void {
-  const child = spawn('/bin/sh', ['-c', swapScript(process.pid, current, next)], { detached: true, stdio: 'ignore' });
+/** Starts the script, which outlives the launcher and puts the new version in place once it has quit (`reopen`: and opens it). */
+export function startMacSwap(current: string, next: string, reopen: boolean): void {
+  // ":" does nothing, in place of "open"
+  const child = spawn('/bin/sh', ['-c', swapScript(process.pid, current, next, reopen ? 'open' : ':')], { detached: true, stdio: 'ignore' });
   child.unref();
-  app.quit();
 }

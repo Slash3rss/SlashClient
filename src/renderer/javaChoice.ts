@@ -24,6 +24,8 @@ export interface JavaChoiceDeps {
   /** Whether the profile's game starts with the SlashClient mod. */
   hudRuns: (profile: JavaProfile) => boolean;
   defaultVendor: () => string | undefined;
+  /** Whether Mojang has no Java for this computer (Linux on ARM): its choice plays on Temurin there. */
+  noMojangJava: () => boolean;
   accountId: () => string;
   running: (profileId: string) => boolean;
   /** The progress card in the corner (the launch's stages show in it). */
@@ -54,6 +56,12 @@ export function initJavaChoice(d: JavaChoiceDeps) {
     return p.javaPath ? undefined : effectiveJavaVendor(p.javaVendor, d.defaultVendor());
   }
 
+  /** Two choices that start the same Java: nothing to compare. */
+  function same(a: JavaVendor | undefined, b: JavaVendor | undefined): boolean {
+    const played = (v: JavaVendor | undefined) => (v === 'mojang' && d.noMojangJava() ? 'temurin' : v);
+    return played(a) === played(b);
+  }
+
   function refresh() {
     const id = d.editing();
     const p = id ? d.profile(id) : undefined;
@@ -71,11 +79,11 @@ export function initJavaChoice(d: JavaChoiceDeps) {
     if (!p) note = '';
     else if (comparing) note = comparing === p.id ? t('Trwa porównanie…') : t('Trwa porównanie w innym profilu.');
     else if (!current) note = t('Porównanie działa z Javą pobieraną przez launcher (bez własnej ścieżki).');
-    else if (!chosen || chosen === current) note = t('Wybierz wyżej inną Javę, żeby porównać ją z obecną ({0}).', name(current));
+    else if (!chosen || same(chosen, current)) note = t('Wybierz wyżej inną Javę, żeby porównać ją z obecną ({0}).', name(current));
     else if (!d.hudRuns(p)) note = t('Scena testowa działa z modem SlashClient: w profilu z włączonym HUD, z loaderem i wersją gry, które mod obsługuje.');
     else note = t('Dwa przeloty sceny testowej, około 2 × 1,5 minuty: {0}, potem {1}. Gra zamknie się sama po każdym.', name(current), name(chosen));
     $('#java-compare-note').textContent = note;
-    button.disabled = !!comparing || !p || !current || !chosen || chosen === current || !d.hudRuns(p);
+    button.disabled = !!comparing || !p || !current || !chosen || same(chosen, current) || !d.hudRuns(p);
   }
 
   function renderComparison(c: Comparison | undefined) {

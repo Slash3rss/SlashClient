@@ -29,6 +29,21 @@ describe('statistics', () => {
     assert.deepEqual(s.byProfile.map((p) => p.profileId), ['p1', 'p2']);
     assert.equal(s.byHour[23] + s.byHour[0], 2 * H);
   });
+  it('goes back by calendar days across a clock change', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Europe/Warsaw';
+    try {
+      // summer time ended on 25 October 2026 (a day of 25 hours) and began on 29 March (23 hours)
+      for (const [now, first] of [['2026-10-28T12:00:00', '2026-10-22'], ['2026-04-01T12:00:00', '2026-03-26']]) {
+        const s = summarize([rec(at(`${first}T00:10:00`), 0.5)], at(now), 7);
+        assert.equal(s.byDay.length, 7);
+        assert.deepEqual(s.byDay[0], { date: first, ms: H / 2 });
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
   it('counts server time until the next join', () => {
     const start = at('2026-10-15T10:00:00');
     const s = summarize([rec(start, 3, { servers: [{ address: 'a.pl', at: start }, { address: 'b.pl', at: start + 2 * H }] })], at('2026-10-15T20:00:00'), 30);

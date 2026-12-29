@@ -29,6 +29,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # Electron downloads itself on first use; two tests doing it at once break each other's files
+      - run: npx install-electron --no
       - run: npm test
       - run: npm run build
       - name: Serwer znajomych

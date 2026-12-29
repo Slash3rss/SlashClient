@@ -271,7 +271,7 @@ describe('disk cleanup', () => {
 
   it('keeps Temurin where Mojang has no Java and the game plays on it (Linux on ARM)', async () => {
     await put(path.join(paths.runtimes, 'temurin-21', 'jdk', 'java'));
-    await put(paths.versionJson('1.21.4'), JSON.stringify({ id: '1.21.4', libraries: [], javaVersion: { component: 'java-runtime-delta', majorVersion: 21 } }));
+    await put(paths.versionJson('1.21.4'), JSON.stringify({ id: '1.21.4', libraries: [{ name: 'org.lwjgl:lwjgl:3.3.3:natives-macos-arm64' }], javaVersion: { component: 'java-runtime-delta', majorVersion: 21 } }));
     const offered = async (noMojangJava: boolean, javaPath = '') => {
       const handlers = new Map<string, (...args: any[]) => any>();
       registerMaintenance({

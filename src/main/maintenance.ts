@@ -8,6 +8,7 @@ import { resolveVersionId } from './launch';
 import { paths } from './paths';
 import { profileGameDir, type Profile } from './store';
 import { getManifest, type VersionJson } from './versions';
+import { needsIntelJava } from './java';
 import { playedVendor, vendorDirName } from './javaVendors';
 import { effectiveJavaVendor } from '../shared/javaVendors';
 import { t } from '../shared/i18n';
@@ -34,16 +35,17 @@ export interface MaintenanceDeps {
 }
 
 /** The Java runtime (and its version) a game version wants, from its JSON on disk or Mojang's manifest (nothing is written). */
-async function javaOf(gameVersion: string): Promise<{ component: string; major: number } | undefined> {
+async function javaOf(gameVersion: string): Promise<{ component: string; major: number; intel: boolean } | undefined> {
   const local = await fs.readFile(paths.versionJson(gameVersion), 'utf8').then((s) => JSON.parse(s) as VersionJson, () => undefined);
   const json = local ?? await (async () => {
     const entry = (await getManifest()).versions.find((v) => v.id === gameVersion);
     return entry ? fetchJson<VersionJson>(entry.url) : undefined;
   })();
   if (!json) return undefined;
+  const intel = needsIntelJava(json);
   // a version without javaVersion is old and runs on Java 8, like ensureJava assumes
-  if (json.javaVersion?.component) return { component: json.javaVersion.component, major: json.javaVersion.majorVersion ?? 8 };
-  return json.inheritsFrom ? javaOf(json.inheritsFrom) : { component: 'jre-legacy', major: 8 };
+  if (json.javaVersion?.component) return { component: json.javaVersion.component, major: json.javaVersion.majorVersion ?? 8, intel };
+  return json.inheritsFrom ? javaOf(json.inheritsFrom) : { component: 'jre-legacy', major: 8, intel };
 }
 
 export function registerMaintenance(deps: MaintenanceDeps): void {
@@ -100,7 +102,7 @@ export function registerMaintenance(deps: MaintenanceDeps): void {
       // (and one of ours picked by hand as the profile's own Java)
       const picked = p.javaPath ? path.relative(paths.runtimes, p.javaPath) : '';
       const ours = picked && !path.isAbsolute(picked) ? picked.split(/[\\/]/)[0] : '..';
-      const javaDir = ours !== '..' ? ours : java && vendor !== 'mojang' && !p.javaPath ? vendorDirName(vendor, java.major) : undefined;
+      const javaDir = ours !== '..' ? ours : java && vendor !== 'mojang' && !p.javaPath ? vendorDirName(vendor, java.major, java.intel) : undefined;
       return { id: p.id, name: p.name, gameDir: profileGameDir(p), gameVersion: gameVersion || undefined, javaComponent: java?.component, javaDir, running: deps.running(p.id) };
     }));
     const report = await scanDisk(layout(), profiles, days);

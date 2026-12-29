@@ -2221,6 +2221,7 @@ const javaChoice = initJavaChoice({
   profile: (id) => store.profiles.find((p) => p.id === id),
   hudRuns: (p) => p.hud !== false && hudRuns(p.loader, resolvedVersion(p.versionId), p.loaderVersion ?? '', store.hudVersions ?? NO_HUD),
   defaultVendor: () => store.settings.javaVendor,
+  noMojangJava: () => store.platform === 'linux' && store.arch === 'arm64',
   accountId: () => $<HTMLSelectElement>('#play-account').value,
   running: (id) => (store.runningProfiles ?? []).includes(id),
   startCard: (title) => {

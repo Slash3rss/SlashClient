@@ -14,7 +14,7 @@ export function runSource(file: string, starts: string[], scope: Record<string, 
     if (from < 0) throw new Error(`${file}: ${start}`);
     const indent = /^ */.exec(lines[from])![0];
     const to = lines.findIndex((l, i) => i > from && (l.startsWith(`${indent}}`)));
-    return lines.slice(from, to + 1).join('\n');
+    return lines.slice(from, to + 1).join('\n').replace(/^export /, '');
   }).join('\n');
   return new Function('scope', `with (scope) { return (() => { ${stripTypeScriptTypes(code)}\n return { ${names.join(', ')} }; })(); }`)(scope);
 }

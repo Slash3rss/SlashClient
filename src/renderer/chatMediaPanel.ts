@@ -484,13 +484,18 @@ export function openMediaPanel(src: MediaSource, deps: { api?: Api; toast: (mess
     const num = (i: HTMLInputElement) => (i.value.trim() === '' ? null : Number(i.value));
     const send = async (raw: Record<string, number | null>) => {
       save.disabled = true;
-      const next = await src.saveLimits!(raw);
-      save.disabled = false;
-      if (!next) return;
-      info = { ...info, ...next };
-      deps.toast(t('Zapisano limity czatu.'));
-      close();
-      draw();
+      try {
+        const next = await src.saveLimits!(raw);
+        if (!next) return;
+        info = { ...info, ...next };
+        deps.toast(t('Zapisano limity czatu.'));
+        close();
+        draw();
+      } catch (err) {
+        deps.toast(deps.errorText(err), true);
+      } finally {
+        save.disabled = false;
+      }
     };
     cancel.addEventListener('click', close);
     reset.addEventListener('click', () => void send({}));
