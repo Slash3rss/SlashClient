@@ -313,9 +313,13 @@ export function createApp(cfg: Config) {
     return media.ofOwner(uuid).length || cloud.list(uuid).length || images.ofOwner(uuid, 1).some((i) => i.removedAt === null) ? 'move_has_files' : '';
   }
 
-  /** A monthly support the provider keeps charging: removing the account would not stop it (nothing cancels it then). */
+  /**
+   * A monthly support the provider keeps charging: removing the account would not stop it (nothing cancels it then).
+   * A monthly checkout still open counts too: it can be paid for a day (Stripe's own limit), also after the account is gone.
+   */
   function hasSubscription(uuid: string): boolean {
-    return support.store.subscriptionsOf(uuid).some((s) => ['active', 'trialing', 'past_due'].includes(s.status));
+    return support.store.subscriptionsOf(uuid).some((s) => ['active', 'trialing', 'past_due'].includes(s.status))
+      || support.store.paymentsOf(uuid).some((p) => p.kind === 'monthly' && p.status === 'pending' && p.createdAt > (cfg.payments?.now ?? Date.now)() - 86_400_000);
   }
 
   /** What the player sees before moving a login: the other account, and whether it goes (its only login) or stays. */
@@ -1211,12 +1215,14 @@ export function createApp(cfg: Config) {
       const out: { user: string; server: string }[] = [];
       for (const [user, p] of presences) {
         if (!sockets.get(user)?.size || p.status === 'invisible' || p.activity?.kind !== 'server' || !p.activity.server) continue;
-        if (db.user(user)?.banned) continue;
+        const u = db.user(user);
+        // who hides their server from friends is not told to strangers as met there
+        if (!u || u.banned || !u.showServer) continue;
         out.push({ user, server: p.activity.server });
       }
       return out;
     },
-    presenceOf: (userId) => (sockets.get(userId)?.size ? presences.get(userId) : undefined),
+    presenceOf: (userId) => (sockets.get(userId)?.size && db.user(userId)?.showServer ? presences.get(userId) : undefined),
     // a player in this game with SlashClient (its launcher said so), or a Minecraft account linked to an account
     accountOf: (uuid) => {
       const hex = uuid.toLowerCase().replace(/-/g, '');
@@ -1854,12 +1860,15 @@ export function createApp(cfg: Config) {
         achievements.check(me);
         achievements.check(other.id);
         push(other.id, { type: 'friends' });
+        push(me, { type: 'friends' });
         broadcastPresence(me);
         broadcastPresence(other.id);
         return { status: 'friends', ...friendList(me) };
       }
       // asked again while it waits: the other player is not notified each time
       if (db.addRequest(me, other.id)) push(other.id, { type: 'friends', request: db.user(me) });
+      // the player's own other devices (the phone, the game) show the change too, here and below
+      push(me, { type: 'friends' });
       return { status: 'sent', ...friendList(me) };
     }],
     ['POST', /^\/v1\/friends\/requests\/([\w-]+)\/accept$/, (req, [from]) => {
@@ -1869,6 +1878,7 @@ export function createApp(cfg: Config) {
       achievements.check(me);
       achievements.check(from);
       push(from, { type: 'friends', accepted: db.user(me) });
+      push(me, { type: 'friends' });
       broadcastPresence(me);
       broadcastPresence(from);
       return friendList(me);
@@ -1878,6 +1888,7 @@ export function createApp(cfg: Config) {
       const me = authed(req);
       if (!db.removeRequest(other, me) && !db.removeRequest(me, other)) throw new HttpError(404, 'not_found');
       push(other, { type: 'friends' });
+      push(me, { type: 'friends' });
       return friendList(me);
     }],
     // declines a request to me and keeps that player from inviting me again (until unblocked)
@@ -1886,11 +1897,13 @@ export function createApp(cfg: Config) {
       if (!db.hasRequest(from, me)) throw new HttpError(404, 'not_found');
       db.block(me, from);
       push(from, { type: 'friends' });
+      push(me, { type: 'friends' });
       return friendList(me);
     }],
     ['DELETE', /^\/v1\/friends\/blocked\/([\w-]+)$/, (req, [other]) => {
       const me = authed(req);
       if (!db.unblock(me, other)) throw new HttpError(404, 'not_found');
+      push(me, { type: 'friends' });
       return friendList(me);
     }],
     ['DELETE', /^\/v1\/friends\/([\w-]+)$/, (req, [other]) => {
@@ -1899,6 +1912,7 @@ export function createApp(cfg: Config) {
       dropLanGuests(me);
       mutes.store.forget(me, other);
       push(other, { type: 'friends' });
+      push(me, { type: 'friends' });
       return friendList(me);
     }],
     // a friend blocked (the launcher's right-click menu, 0.9.78+): no longer friends, and no invites from them again
@@ -1909,6 +1923,7 @@ export function createApp(cfg: Config) {
       mutes.store.forget(me, other);
       db.block(me, other);
       push(other, { type: 'friends' });
+      push(me, { type: 'friends' });
       return friendList(me);
     }],
 

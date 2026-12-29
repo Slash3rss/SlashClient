@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { GIVEN_BACK } from './payments/store.ts';
 
 /**
  * The numbers on the admin panel's dashboard ("Pulpit") beyond the basic counts in db.ts: activity,
@@ -301,8 +302,8 @@ export function createAdminStats(deps: AdminStatsDeps) {
     const month = new Date(at).toISOString().slice(0, 7);
     const money = (where: string, ...args: (string | number)[]) => {
       const out: Record<string, number> = {};
-      for (const r of all(`SELECT currency, SUM(CASE WHEN status IN ('refunded', 'disputed') THEN 0 ELSE amount END) AS n FROM support_payments
-        WHERE mode = 'live' AND paid_at > 0 ${where} GROUP BY currency`, ...args)) out[String(r.currency)] = Number(r.n);
+      for (const r of all(`SELECT p.currency AS currency, SUM(p.amount - ${GIVEN_BACK}) AS n FROM support_payments p
+        LEFT JOIN support_payment_info i ON i.payment = p.id WHERE p.mode = 'live' AND p.paid_at > 0 ${where} GROUP BY p.currency`, ...args)) out[String(r.currency)] = Number(r.n);
       return out;
     };
     const tiers: Record<string, number> = {};

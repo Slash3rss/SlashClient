@@ -1,6 +1,7 @@
 import type http from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Db } from './db.ts';
+import { serverKey } from './achievements.ts';
 import { serverKeyOf, type Presence } from './presence.ts';
 import type { SettingDef } from './settings.ts';
 
@@ -202,11 +203,14 @@ export function createSuggestions(deps: Deps) {
   /** When a nearby pair last counted (in memory: a restart only lets one more minute through). */
   const lastNear = new Map<string, number>();
 
+  /** A server's key, '' for this computer or a home network: two strangers on their own `localhost` never met. */
+  const metOn = (address: string | undefined) => (serverKey(address) ? serverKeyOf(address) : '');
+
   /** The server a player is on now, as a key ('' when not on one, invisible or not connected). */
   const serverOf = (userId: string) => {
     const p = deps.presenceOf(userId);
     if (!p || p.status === 'invisible' || p.activity?.kind !== 'server') return '';
-    return serverKeyOf(p.activity.server);
+    return metOn(p.activity.server);
   };
 
   /** A minute's pairs are being written. */
@@ -231,7 +235,7 @@ export function createSuggestions(deps: Deps) {
     const { maxPerServer } = deps.settings();
     const byServer = new Map<string, Set<string>>();
     for (const p of deps.playing()) {
-      const key = serverKeyOf(p.server);
+      const key = metOn(p.server);
       if (!key) continue;
       if (!byServer.has(key)) byServer.set(key, new Set());
       byServer.get(key)!.add(p.user);

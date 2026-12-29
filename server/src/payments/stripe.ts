@@ -21,6 +21,9 @@ export class ProviderError extends Error {
   }
 }
 
+/** The provider did not answer or is busy: the same question may work in a moment (unlike a refusal). */
+export const passing = (err: unknown) => err instanceof ProviderError && (err.status === 0 || err.status === 429 || err.status >= 500);
+
 /** Keys and ids out of a message before it is logged or shown. */
 export const scrub = (text: string) =>
   text.replace(/\b(sk|rk|pk)_(test|live)_[A-Za-z0-9]+/g, '$1_$2_***').replace(/\bwhsec_[A-Za-z0-9]+/g, 'whsec_***').replace(/Bearer [\w.-]+/g, 'Bearer ***');
@@ -132,6 +135,19 @@ const RECURRING_METHODS = new Set(['card', 'link', 'paypal', 'sepa_debit', 'banc
 
 /** Creates a Checkout Session; the amount and currency come from here, never from the page. */
 export async function createStripeCheckout(client: StripeClient, i: CheckoutInput): Promise<{ id: string; url: string }> {
+  if (i.customer) {
+    try {
+      return await openCheckout(client, i, `checkout-${i.paymentId}`);
+    } catch (err) {
+      // the customer kept from before is gone (deleted in Stripe, or of another Stripe account): a new one is made
+      if (!(err instanceof ProviderError && /no such customer/i.test(err.message))) throw err;
+      return openCheckout(client, { ...i, customer: undefined }, `checkout-${i.paymentId}-new`);
+    }
+  }
+  return openCheckout(client, i, `checkout-${i.paymentId}`);
+}
+
+async function openCheckout(client: StripeClient, i: CheckoutInput, idempotencyKey: string): Promise<{ id: string; url: string }> {
   const metadata = { payment: i.paymentId, user: i.user, tier: i.tier, kind: i.kind };
   const methods = (i.paymentMethods ?? []).filter((m) => i.kind === 'one_time' || RECURRING_METHODS.has(m));
   const params: Record<string, unknown> = {
@@ -160,7 +176,7 @@ export async function createStripeCheckout(client: StripeClient, i: CheckoutInpu
     // a customer is made for one-time payments too, so the account's history and portal stay together
     if (!i.customer) params.customer_creation = 'always';
   }
-  const s = await client.call<{ id: string; url: string }>('POST', '/v1/checkout/sessions', params, `checkout-${i.paymentId}`);
+  const s = await client.call<{ id: string; url: string }>('POST', '/v1/checkout/sessions', params, idempotencyKey);
   if (!s.id || typeof s.url !== 'string' || !/^https:\/\//.test(s.url)) throw new ProviderError('stripe: no checkout url');
   return { id: s.id, url: s.url };
 }

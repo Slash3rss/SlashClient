@@ -38,6 +38,10 @@ let stripeDown = false;
 /** Something done while Stripe is making the refund. */
 let duringRefund: (() => Promise<unknown>) | undefined;
 let cancelDown = false;
+let invoicePaymentsDown = false;
+let captureDown = false;
+/** A customer deleted in Stripe since. */
+let goneCustomer = '';
 const fakeStripe = http.createServer(async (req, res) => {
   let raw = '';
   for await (const c of req) raw += c;
@@ -46,6 +50,7 @@ const fakeStripe = http.createServer(async (req, res) => {
   stripeCalls.push({ method: req.method ?? '', path: url.pathname, params, idem: String(req.headers['idempotency-key'] ?? '') });
   const send = (status: number, body: unknown) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   if (req.headers.authorization !== `Bearer ${SK}` && req.headers.authorization !== `Bearer ${SK_TEST}`) return send(401, { error: { message: 'Invalid API Key' } });
+  if (url.pathname === '/v1/checkout/sessions' && goneCustomer && params.get('customer') === goneCustomer) return send(400, { error: { message: `No such customer: '${goneCustomer}'` } });
   if (url.pathname === '/v1/checkout/sessions') {
     const n = ++sessions;
     return send(200, { id: `cs_live_${n}`, url: `https://checkout.stripe.test/c/${n}` });
@@ -56,6 +61,7 @@ const fakeStripe = http.createServer(async (req, res) => {
     return send(200, { id: `re_${++refundsMade}`, status: 'succeeded', amount: Number(params.get('amount')) });
   }
   // since API 2025-03-31 an invoice's payment intent is only in its invoice payments
+  if (url.pathname === '/v1/invoice_payments' && invoicePaymentsDown) return send(500, { error: { message: 'try again later' } });
   if (url.pathname === '/v1/invoice_payments') return send(200, { data: [{ payment: { type: 'payment_intent', payment_intent: `pi_${params.get('invoice')}` } }] });
   if (req.method === 'DELETE' && /^\/v1\/subscriptions\/sub_\w+$/.test(url.pathname)) {
     return cancelDown ? send(500, { error: { message: 'try again later' } }) : send(200, { id: url.pathname.split('/').pop(), status: 'canceled' });
@@ -84,6 +90,7 @@ const fakePayPal = http.createServer(async (req, res) => {
     const id = orders++ ? `ORDER9N${orders}` : 'ORDER9';
     return send(201, { id, links: [{ rel: 'payer-action', href: `https://www.paypal.test/checkoutnow?token=${id}` }] });
   }
+  if (/orders\/\w+\/capture$/.test(url.pathname)) return captureDown ? send(503, { name: 'SERVICE_UNAVAILABLE' }) : send(201, { status: 'COMPLETED' });
   if (/^\/v2\/payments\/captures\/\w+\/refund$/.test(url.pathname)) return send(201, { id: 'PPREF1', status: 'COMPLETED' });
   if (url.pathname === '/v1/notifications/verify-webhook-signature') {
     const b = JSON.parse(raw);
@@ -562,9 +569,15 @@ describe('payment history', () => {
     assert.equal(row.refund.status, 'pending');
     const quarter = async () => (await call('GET', '/v1/admin/support', admin.token)).body.quarter.taken;
     const takenBefore = await quarter();
+    const backOf = async () => (await call('GET', '/v1/admin/support', admin.token)).body.revenue.reduce((n: number, r: any) => n + r.refunded, 0);
+    const statsOf = async () => (await call('GET', '/v1/admin/stats?period=7d&fresh=1', admin.token)).body.support.revenueTotal.PLN;
+    const [backBefore, totalBefore] = [await backOf(), await statsOf()];
     await sendStripe(refunded(intent, { refunded: false, amount_refunded: 500, receipt_url: 'https://pay.stripe.test/receipts/r1', payment_method_details: { type: 'card' } }));
     // the quarter's limit counts what was not given back (5 zł of the payment), not nothing
     assert.equal(await quarter(), takenBefore - 500);
+    // and so do the months in the panel and the statistics
+    assert.equal(await backOf(), backBefore + 500);
+    assert.equal(await statsOf(), totalBefore - 500);
     row = (await call('GET', '/v1/me/support/payments', kim.token)).body.payments[0];
     assert.equal(row.status, 'partially_refunded');
     assert.equal(row.refundedAmount, 500);
@@ -577,5 +590,51 @@ describe('payment history', () => {
     assert.equal(pp.transaction, 'CAPF1');
     assert.equal(pp.status, 'refunded');
     assert.equal((await call('GET', `/v1/me/support/payments/${pp.id}/receipt`, finn.token)).body.transaction, 'CAPF1');
+  });
+
+  it('asks the provider to send an event again when it could not be finished', async () => {
+    const lena = await login('Lena');
+    // PayPal: approved, but the capture did not answer; the event sent again takes the money
+    const res = await call('POST', '/v1/support/checkout', lena.token, { tier: 'supporter', kind: 'one_time', provider: 'paypal', terms: true, consent: true });
+    const order = app.support.store.payment(res.body.payment)!.ref;
+    const approved = { id: 'WH-AGAIN', event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: order } };
+    captureDown = true;
+    assert.equal((await sendPayPal(approved)).status, 503);
+    captureDown = false;
+    const captures = () => paypalCalls.filter((c) => c.path === `/v2/checkout/orders/${order}/capture`).length;
+    assert.equal(captures(), 1);
+    assert.equal((await sendPayPal(approved)).status, 200);
+    assert.equal(captures(), 2);
+
+    // Stripe: a renewal whose payment could not be looked up is not recorded without it
+    const sub = await call('POST', '/v1/support/checkout', lena.token, { tier: 'supporter', kind: 'monthly', provider: 'stripe', terms: true, consent: true });
+    const payment = sub.body.payment;
+    // it can still be paid: the account stays until then
+    assert.equal((await call('DELETE', `/v1/admin/users/${lena.user.id}`, admin.token)).body.error, 'has_subscription');
+    const invoice = stripeEvent('invoice.paid', { id: 'in_again', object: 'invoice', amount_paid: 1200, currency: 'pln', customer: 'cus_again',
+      parent: { subscription_details: { subscription: 'sub_again', metadata: { payment } } }, lines: { data: [{ period: { end: Math.floor((clock + 30 * DAY) / 1000) } }] } });
+    invoicePaymentsDown = true;
+    assert.equal((await sendStripe(invoice)).status, 503);
+    assert.equal((await mine(lena.token)).supporter, null);
+    invoicePaymentsDown = false;
+    assert.equal((await sendStripe(invoice)).status, 200);
+    const now = await mine(lena.token);
+    assert.equal(now.supporter.tier, 'supporter');
+    assert.ok(app.support.store.paymentsOf(lena.user.id).some((p) => p.intent === 'pi_in_again'));
+    // a subscription's days follow its payments: none can be added to them by hand
+    assert.equal((await call('POST', `/v1/admin/support/grants/${now.grants[0].id}/extend`, admin.token, { days: 5 })).body.error, 'not_extendable');
+  });
+
+  it('opens a new checkout when the customer kept from before is gone in Stripe', async () => {
+    const max = await login('Maxim');
+    await paidStripe(max.token);
+    goneCustomer = 'cus_x';
+    const res = await call('POST', '/v1/support/checkout', max.token, { tier: 'supporter', kind: 'one_time', provider: 'stripe', terms: true, consent: true });
+    goneCustomer = '';
+    assert.equal(res.status, 200, res.text);
+    const [first, second] = stripeCalls.filter((c) => c.path === '/v1/checkout/sessions').slice(-2);
+    assert.equal(first.params.get('customer'), 'cus_x');
+    assert.equal(second.params.get('customer'), null);
+    assert.notEqual(first.idem, second.idem);
   });
 });

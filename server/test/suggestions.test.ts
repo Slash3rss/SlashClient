@@ -357,4 +357,20 @@ describe('friend suggestions', () => {
     assert.ok(turns >= 1);
     sql.close();
   });
+
+  it('counts nobody as met on their own computer, or on a server they hide', async () => {
+    const people = [await player('Loc'), await player('Loc'), await player('Hid')];
+    const [a, b, hid] = people;
+    const ws = [];
+    for (const p of people) ws.push(await connect(p.token, onServer('localhost:25565')));
+    await play(20);
+    assert.deepEqual(await ids(a.token), []);
+    await call('POST', '/v1/me', hid.token, { showServer: false });
+    for (const w of ws) await setPresence(w, onServer('hidden.meet.pl'));
+    await play(20);
+    // the two who show it met; the third is told to nobody and meets nobody
+    assert.deepEqual(await ids(a.token), [b.user.handle]);
+    assert.deepEqual(await ids(hid.token), []);
+    for (const w of ws) w.close();
+  });
 });

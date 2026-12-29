@@ -859,6 +859,33 @@ describe('social server', () => {
     assert.equal(removed.body.friends.length, 0);
   });
 
+  it('tells the player\'s own other devices about each change on the friends list', async () => {
+    const z = await login('Zdalny');
+    const w = await login('Wojtek');
+    const phone = await connect(z.token);
+    const told = () => phone.events.filter((e) => e.type === 'friends').length;
+    const steps: [string, string, unknown?][] = [
+      ['POST', '/v1/friends/requests', { handle: 'Wojtek' }],
+      ['DELETE', `/v1/friends/requests/${w.user.id}`],
+    ];
+    for (const [method, url, body] of steps) {
+      const before = told();
+      assert.equal((await call(method, url, z.token, body)).status, 200, url);
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(told(), before + 1, `${method} ${url}`);
+    }
+    // accepted, then blocked and unblocked on the computer
+    await call('POST', '/v1/friends/requests', w.token, { handle: 'Zdalny' });
+    await new Promise((r) => setTimeout(r, 40));
+    for (const [method, url] of [['POST', `/v1/friends/requests/${w.user.id}/accept`], ['POST', `/v1/friends/${w.user.id}/block`], ['DELETE', `/v1/friends/blocked/${w.user.id}`]]) {
+      const before = told();
+      assert.equal((await call(method, url, z.token)).status, 200, url);
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(told(), before + 1, `${method} ${url}`);
+    }
+    phone.ws.close();
+  });
+
   it('keeps a blocked player from inviting again, until unblocked', async () => {
     const pest = await login('Natret');
     const me = await login('Spokojna');

@@ -127,6 +127,13 @@ export const DEFAULT_TIERS: Omit<Tier, 'createdAt' | 'updatedAt'>[] = [
 
 const TIER_COLS = `id, level, name, name_en AS nameEn, color, perks, perks_en AS perksEn, one_time_pln AS oneTimePln, one_time_eur AS oneTimeEur, days,
   monthly_pln AS monthlyPln, monthly_eur AS monthlyEur, limit_factor AS limitFactor, cosmetics, profile, early_access AS earlyAccess, enabled, created_at AS createdAt, updated_at AS updatedAt`;
+/**
+ * How much of a payment (`p`, with its `support_payment_info` as `i`) went back: all of a disputed one, the noted
+ * part of a refunded one (Stripe marks a partial refund so too), all when no amount was noted (refunded by hand).
+ */
+export const GIVEN_BACK = `MIN(p.amount, CASE p.status WHEN 'disputed' THEN p.amount
+  WHEN 'refunded' THEN COALESCE(NULLIF(i.refunded_amount, 0), p.amount) ELSE COALESCE(i.refunded_amount, 0) END)`;
+
 const PAYMENT_COLS = `id, provider, ref, user, tier, kind, quantity, days, amount, currency, status, mode, intent, customer, subscription,
   created_at AS createdAt, paid_at AS paidAt, refunded_at AS refundedAt, note`;
 const GRANT_COLS = `id, user, tier, source, ref, starts_at AS startsAt, expires_at AS expiresAt, revoked_at AS revokedAt, revoked_reason AS revokedReason, note, granted_by AS "by", created_at AS createdAt`;
@@ -320,12 +327,10 @@ CREATE TABLE IF NOT EXISTS support_prefs (user TEXT PRIMARY KEY, wall INTEGER NO
 
   /**
    * Money kept from payments since `from` (ms) in one mode, per currency: paid ones, without the
-   * disputed ones and without the part of a payment given back. A refunded one (Stripe marks a partial
-   * refund so too) keeps what was not given back; one refunded by hand, with no amount noted, nothing.
+   * disputed ones and without the part of a payment given back.
    */
   takenSince(from: number, mode: string): Record<string, number> {
-    const rows = this.sql.prepare(`SELECT p.currency, SUM(MAX(0, p.amount - CASE WHEN p.status = 'refunded'
-        THEN COALESCE(NULLIF(i.refunded_amount, 0), p.amount) ELSE COALESCE(i.refunded_amount, 0) END)) AS kept
+    const rows = this.sql.prepare(`SELECT p.currency, SUM(p.amount - ${GIVEN_BACK}) AS kept
       FROM support_payments p LEFT JOIN support_payment_info i ON i.payment = p.id
       WHERE p.mode = ? AND p.paid_at >= ? AND p.status NOT IN ('disputed', 'mismatch', 'failed', 'pending', 'expired')
       GROUP BY p.currency`).all(mode, from) as { currency: string; kept: number }[];
@@ -334,9 +339,9 @@ CREATE TABLE IF NOT EXISTS support_prefs (user TEXT PRIMARY KEY, wall INTEGER NO
 
   /** Money that came in (and went back) per month, live payments only. */
   revenue(): { month: string; currency: string; paid: number; refunded: number; count: number }[] {
-    return this.sql.prepare(`SELECT strftime('%Y-%m', paid_at / 1000, 'unixepoch') AS month, currency,
-      SUM(amount) AS paid, SUM(CASE WHEN status IN ('refunded', 'disputed') THEN amount ELSE 0 END) AS refunded, COUNT(*) AS count
-      FROM support_payments WHERE mode = 'live' AND paid_at > 0 GROUP BY month, currency ORDER BY month DESC LIMIT 36`).all() as { month: string; currency: string; paid: number; refunded: number; count: number }[];
+    return this.sql.prepare(`SELECT strftime('%Y-%m', p.paid_at / 1000, 'unixepoch') AS month, p.currency AS currency,
+      SUM(p.amount) AS paid, SUM(${GIVEN_BACK}) AS refunded, COUNT(*) AS count
+      FROM support_payments p LEFT JOIN support_payment_info i ON i.payment = p.id WHERE p.mode = 'live' AND p.paid_at > 0 GROUP BY month, p.currency ORDER BY month DESC LIMIT 36`).all() as { month: string; currency: string; paid: number; refunded: number; count: number }[];
   }
 
   // ---- customers (Stripe), for subscriptions and the customer portal ----

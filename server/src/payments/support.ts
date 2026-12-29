@@ -6,7 +6,7 @@ import { PAYPAL_API, capturePayPalOrder, createPayPalOrder, minorUnits, paypalCl
 import { PaymentInfoStore, historyRoutes } from './history.ts';
 import { REFUND_WINDOW_DAYS, refundRoutes } from './refunds.ts';
 import { CURRENCIES, SupportStore, type Currency, type Grant, type Kind, type Payment, type Subscription, type Tier } from './store.ts';
-import { STRIPE_API, ProviderError, TAX_CODE, createStripeCheckout, expireStripeCheckout, scrub, stripeClient, stripePortal, testStripe, verifyStripeSignature } from './stripe.ts';
+import { STRIPE_API, ProviderError, TAX_CODE, createStripeCheckout, expireStripeCheckout, passing, scrub, stripeClient, stripePortal, testStripe, verifyStripeSignature } from './stripe.ts';
 
 /**
  * Supporting SlashClient with money: the "Wesprzyj" page's checkouts, the providers' webhooks, the
@@ -481,16 +481,19 @@ export function supportRoutes(ctx: SupportContext) {
   /**
    * Since Stripe's API 2025-03-31 an invoice no longer names its payment intent (only an expanded `payments`
    * does, which a webhook never has): it is asked for, so a renewal's refund or dispute finds its payment.
-   * Without an answer the renewal is still recorded, as before.
+   * Refused (a key without that right), the renewal is still recorded, as before. False when Stripe should send the
+   * event again: recorded without the intent, the month could never be matched with its refund.
    */
-  async function invoiceIntent(o: Record<string, any> | undefined, mode: 'test' | 'live') {
-    if (!o?.id || !Number(o.amount_paid) || o.payment_intent || o.payments?.data?.[0]?.payment?.payment_intent) return;
+  async function invoiceIntent(o: Record<string, any> | undefined, mode: 'test' | 'live'): Promise<boolean> {
+    if (!o?.id || !Number(o.amount_paid) || o.payment_intent || o.payments?.data?.[0]?.payment?.payment_intent) return true;
     try {
       const r = await stripeOf(mode).call('GET', '/v1/invoice_payments', { invoice: String(o.id) });
       const intent = r.data?.[0]?.payment?.payment_intent;
       if (intent) o.payment_intent = intent;
+      return true;
     } catch (err) {
       console.error(`wsparcie: płatność faktury ${o.id}: ${scrub((err as Error).message)}`);
+      return !passing(err);
     }
   }
 
@@ -562,7 +565,10 @@ export function supportRoutes(ctx: SupportContext) {
           json(res, 200, { received: true, ignored: 'mode' });
           return true;
         }
-        if (event.type === 'invoice.paid') await invoiceIntent(event.data?.object, mode);
+        if (event.type === 'invoice.paid' && !await invoiceIntent(event.data?.object, mode)) {
+          json(res, 503, { error: 'provider_error' });
+          return true;
+        }
         outcome = once('stripe', event.id, event.type, () => stripeEvent(event, mode));
       } else {
         const text = raw.toString('utf8');
@@ -604,6 +610,11 @@ export function supportRoutes(ctx: SupportContext) {
               await capturePayPalOrder(paypalOf(mode), pay.ref, pay.id);
             } catch (err) {
               console.error(`wsparcie: przechwycenie zamówienia PayPal ${pay.id}: ${scrub((err as Error).message)}`);
+              // PayPal sends the event again later: the player approved it, and nobody else would take the money
+              if (passing(err)) {
+                json(res, 503, { error: 'provider_error' });
+                return true;
+              }
             }
           }
         }
@@ -1051,7 +1062,8 @@ export function supportRoutes(ctx: SupportContext) {
       const b = await ctx.body(req);
       const days = Number(b.days);
       if (!Number.isInteger(days) || days < 1 || days > 3650) fail(400, 'bad_days');
-      if (g.revokedAt || g.expiresAt === null) fail(400, 'not_extendable');
+      // a subscription's days follow its payments: ones added here would be lost at the next renewal or cancellation
+      if (g.revokedAt || g.expiresAt === null || g.source === 'subscription') fail(400, 'not_extendable');
       store.setGrantExpiry(g.id, Math.max(now(), g.expiresAt) + days * DAY);
       ctx.audit(me, 'support_extend', handleOf(g.user), `${g.tier} #${g.id}, +${days} dni`);
       ctx.changed(g.user);
