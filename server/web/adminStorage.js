@@ -2,7 +2,7 @@
 // other S3 buckets), the biggest users, and adding, testing, switching off, removing and emptying
 // backends. Keys typed here go to the server once and are never shown again (only "set" and the
 // key id's last 4 characters).
-import { $, api, confirmModal, el, errorText, fmtDate, guard, icon, toast } from './common.js';
+import { $, api, changedFrom, confirmModal, el, errorText, fmtDate, guard, icon, mayDrop, toast, watchUnsaved } from './common.js';
 
 const TYPES = { r2: ['Cloudflare R2', 'fa-brands fa-cloudflare'], b2: ['Backblaze B2', 'fa-solid fa-fire'], s3: ['Inne S3', 'fa-solid fa-bucket'], local: ['Folder na serwerze', 'fa-solid fa-hard-drive'] };
 const KINDS = { image: ['Zrzuty', 'fa-solid fa-image'], clip: ['Klipy', 'fa-solid fa-film'], profile: ['Profile', 'fa-solid fa-box-archive'] };
@@ -185,6 +185,12 @@ function closeForm() {
   document.querySelector('.shade')?.remove();
 }
 
+/** Closed by the admin: asks first when what is typed (keys too) is not saved. */
+async function leaveForm() {
+  const drawer = document.querySelector('.drawer');
+  if (drawer && await mayDrop(drawer) && drawer.isConnected) closeForm();
+}
+
 /** The add / edit form, in a drawer. */
 function openForm(s, main, b) {
   closeForm();
@@ -263,7 +269,7 @@ function openForm(s, main, b) {
 
   const drawer = el('aside', { class: 'glass drawer' },
     el('div', { class: 'row' }, el('h2', { class: 'grow', textContent: editing ? `Edytuj: ${b.name}` : 'Nowe miejsce na pliki' }),
-      el('button', { class: 'icon-btn', title: 'Zamknij', onclick: closeForm }, icon('fa-solid fa-xmark'))),
+      el('button', { class: 'icon-btn', title: 'Zamknij', onclick: leaveForm }, icon('fa-solid fa-xmark'))),
     el('form', { class: 'st-form', onsubmit: async (e) => {
       e.preventDefault();
       save.disabled = true;
@@ -283,6 +289,8 @@ function openForm(s, main, b) {
     el('label', { class: 'row small' }, el('span', { class: 'switch' }, enabled, el('span')), 'Włączone (przyjmuje nowe pliki)'),
     s.secretKey.set || type.value === 'local' ? '' : el('p', { class: 'small st-problem', textContent: ERRORS.storage_no_key }),
     el('div', { class: 'row' }, testBtn, el('div', { class: 'grow' }), save)));
-  document.body.append(el('div', { class: 'shade', onclick: closeForm }), drawer);
+  document.body.append(el('div', { class: 'shade', onclick: leaveForm }), drawer);
+  const first = form();
+  watchUnsaved(drawer, () => Object.keys(changedFrom(first, form())).length > 0);
   name.focus();
 }

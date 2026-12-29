@@ -10,7 +10,7 @@ const ERRORS = {
   bad_period: 'To wyzwanie jest już z innego okresu. Odśwież.', already_done: 'Ukończone wyzwanie zostaje ukończone (nagroda była wypłacona).',
   owner_must_transfer: 'To właściciel: najpierw przekaż własność komuś innemu.', clan_chat: 'Czat klanu idzie za klanem: wyrzuć gracza z klanu.',
   not_pending: 'Odłączyć można tylko oczekujące zaproszenie (nic jeszcze nie wypłacono). Policzone można odrzucić.',
-  already_rejected: 'To zaproszenie jest już odrzucone.', not_extendable: 'Tego przyznania nie da się przedłużyć (odebrane albo na zawsze).',
+  already_rejected: 'To zaproszenie jest już odrzucone.', not_extendable: 'Tego przyznania nie da się przedłużyć (odebrane, na zawsze albo z subskrypcji).',
   already_revoked: 'Już odebrane.', bad_tier: 'Wybierz poziom.', no_player: 'Nie ma takiego gracza.', not_found: 'Już tego nie ma. Odśwież.',
 };
 const fail = (err) => toast(ERRORS[err?.code] ?? errorText(err), true);
@@ -311,7 +311,7 @@ function supportSection(u, ctx) {
       const live = !g.revokedAt && (g.expiresAt === null || g.expiresAt > Date.now());
       nodes.push(line(el('span', {}, chip(g.tierName, live ? 'pink' : 'off'), ' ', SOURCES[g.source] ?? g.source, g.by ? el('span', { class: 'muted', textContent: ` @${g.by}` }) : ''),
         [`${day(g.startsAt)} – ${g.expiresAt ? day(g.expiresAt) : 'na zawsze'}`, g.revokedAt ? `odebrane ${day(g.revokedAt)}: ${g.revokedReason}` : '', g.note].filter(Boolean).join(' · '),
-        !g.revokedAt && g.expiresAt !== null ? el('button', { class: 'icon-btn', title: 'Przedłuż', onclick: async () => {
+        !g.revokedAt && g.expiresAt !== null && g.source !== 'subscription' ? el('button', { class: 'icon-btn', title: 'Przedłuż', onclick: async () => {
           const days = await promptModal({ title: `Przedłużyć ${g.tierName}?`, label: 'O ile dni', type: 'number', min: 1, max: 3650, value: '30', required: true, ok: 'Przedłuż' });
           if (days === null) return;
           after(await call('POST', `/v1/admin/support/grants/${g.id}/extend`, { days: Number(days) }), 'Przedłużono.');

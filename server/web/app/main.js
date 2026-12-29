@@ -147,12 +147,14 @@ function signedOut() {
   live = undefined;
   Object.assign(S, noAccount());
   closeChat();
+  if ('clearAppBadge' in navigator) navigator.clearAppBadge().catch(() => {});
   renderLogin();
 }
 
 async function signOut() {
   // this phone's notifications end with it (push.ts on the server)
-  await api('POST', '/v1/auth/logout').catch(() => {});
+  // the server did not hear it (no internet): the browser itself stops them, so the next person does not see who writes
+  await api('POST', '/v1/auth/logout').catch(() => void push.forget().catch(() => {}));
   token.set('');
   signedOut();
 }
@@ -350,6 +352,8 @@ const byActivity = (a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0);
 
 async function onEvent(e) {
   if (e.type === 'ready') {
+    // another account signed in on the website meanwhile: its chats need its own key and lists
+    if (e.me.id !== S.me.id) return location.reload();
     S.me = { ...S.me, ...e.me };
     // reconnected after a while away: anything may have changed (the launcher may have handed the history over too)
     await Promise.all([loadFriends(), loadGroups(), loadClan(), loadCommunities(), wrapsChanged()]);
@@ -476,6 +480,8 @@ async function addFriend() {
 }
 
 async function openFriendChat(view, id) {
+  // a notification may be about a friend made while the app was in the background
+  if (!friend(id)) await loadFriends();
   const f = friend(id);
   if (!f) {
     location.hash = '#/friends';
@@ -637,8 +643,12 @@ function renderCommunities(view) {
 }
 
 async function openCommunityChat(view, id, channel) {
-  const c = S.communities.find((x) => x.id === id);
-  const ch = c?.channels.find((x) => x.id === channel);
+  const find = () => S.communities.find((x) => x.id === id);
+  const channelIn = () => find()?.channels.find((x) => x.id === channel);
+  // as in openFriendChat
+  if (!channelIn()) await loadCommunities();
+  const c = find();
+  const ch = channelIn();
   if (!ch) {
     location.hash = '#/communities';
     return;

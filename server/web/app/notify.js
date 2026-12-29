@@ -75,6 +75,11 @@ export async function enable() {
   await save(sub, info.publicKey);
 }
 
+/** Signed out without the server knowing: this browser gets no more notifications. */
+export async function forget() {
+  await (await current())?.unsubscribe();
+}
+
 export async function disable() {
   const sub = await current();
   if (sub) {

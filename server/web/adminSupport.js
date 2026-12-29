@@ -18,7 +18,7 @@ const ERRORS = {
   bad_tier_id: 'Id poziomu: małe litery, cyfry i _, 2–30 znaków.', tier_exists: 'Poziom o tym id już jest. Wpisz inne id albo zmień tamten poziom na liście.', bad_name: 'Podaj nazwę poziomu.', bad_level: 'Poziom: liczba 1–9.', bad_color: 'Kolor w formacie #rrggbb.',
   bad_price: 'Cena: 0 (brak) albo od 2 do 10 000.', bad_days: 'Liczba dni poza zakresem.', bad_limit_factor: 'Mnożnik limitów: 1–10.',
   tier_in_use: 'Ktoś miał albo opłacił ten poziom: zamiast usuwać, wyłącz go.', no_player: 'Nie ma takiego gracza.', bad_tier: 'Wybierz poziom.',
-  not_extendable: 'Tego przyznania nie da się przedłużyć (odebrane albo na zawsze).', already_revoked: 'Już odebrane.',
+  not_extendable: 'Tego przyznania nie da się przedłużyć (odebrane, na zawsze albo z subskrypcji).', already_revoked: 'Już odebrane.',
 };
 const fail = (err) => toast(ERRORS[err?.code] ?? errorText(err), true);
 const call = (...args) => api(...args).catch((err) => { fail(err); return undefined; });
@@ -267,7 +267,8 @@ async function supportersSection(saved) {
     g.revokedAt ? el('span', { class: 'chip red', textContent: `odebrane: ${g.revokedReason}` }) : '',
     g.note ? el('span', { class: 'muted', textContent: `„${g.note}”` }) : '', g.by ? el('span', { class: 'muted', textContent: `przez @${g.by}` }) : '',
     el('span', { class: 'grow' }),
-    !g.revokedAt && g.expiresAt ? el('button', { class: 'icon-btn', title: 'Przedłuż', onclick: async () => {
+    // a subscription's own days follow its payments: extra ones are a grant of their own (the form above)
+    !g.revokedAt && g.expiresAt && g.source !== 'subscription' ? el('button', { class: 'icon-btn', title: 'Przedłuż', onclick: async () => {
       const n = Number(await promptModal({ title: 'Przedłużyć wsparcie?', label: 'O ile dni przedłużyć?', value: '30', type: 'number', min: 1, required: true, ok: 'Przedłuż', okIcon: 'fa-solid fa-calendar-plus' }));
       if (n && await call('POST', `/v1/admin/support/grants/${g.id}/extend`, { days: n })) { toast('Przedłużono.'); supportersSection(); }
     } }, icon('fa-solid fa-calendar-plus')) : '',

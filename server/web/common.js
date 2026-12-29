@@ -394,13 +394,16 @@ export async function copyText(text, done, failed = L('Nie udało się skopiowa�
     return false;
   }
 }
-export function hasUnsaved() {
+/** Whether anything in `box` (the whole page, or only a window over it) is changed and not saved. */
+export function hasUnsaved(box = document) {
   for (const e of editors) if (!e.node.isConnected) editors.delete(e);
-  // the cards drawn by `redraw` say it by their fields
-  return [...editors].some((e) => e.dirty()) || [...document.querySelectorAll('[data-keep]')].some((n) => drawnWith.has(n) && typedIn(n) !== drawnWith.get(n));
+  // the cards drawn by `redraw` say it by their fields, unless they say it themselves (some have a field only for trying out)
+  const own = new Set([...editors].map((e) => e.node));
+  return [...editors].some((e) => box.contains(e.node) && e.dirty())
+    || [...box.querySelectorAll('[data-keep]')].some((n) => !own.has(n) && drawnWith.has(n) && typedIn(n) !== drawnWith.get(n));
 }
-/** Whether what is on screen may go: nothing unsaved in it, or the admin said to drop it. */
-export const mayDrop = async () => !hasUnsaved() || !!await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true });
+/** Whether what is on screen (or in `box`) may go: nothing unsaved in it, or the admin said to drop it. */
+export const mayDrop = async (box) => !hasUnsaved(box) || !!await confirmModal({ title: 'Porzucić niezapisane zmiany?', text: 'Zmiany z edytora przepadną.', ok: 'Porzuć', danger: true });
 const fieldsOf = (node) => [...node.querySelectorAll('input, textarea, select, .cp-trigger')];
 const valueOf = (f) => (f.type === 'checkbox' ? f.checked : f.value);
 const typedIn = (node) => JSON.stringify(fieldsOf(node).map(valueOf));

@@ -115,6 +115,8 @@ function rankCard(r, discord, main) {
   const file = el('input', { type: 'file', accept: 'image/png', class: 'hidden' });
   file.addEventListener('change', async () => {
     const picked = file.files?.[0];
+    // the same file can be picked again, and a refused one is not an unsaved change
+    file.value = '';
     if (picked && await guard(() => uploadIcon(r.id, picked))) { toast('Ikona zapisana.'); ranksPage(main, { part: r.id }); }
   });
   const iconTools = isNew ? '' : el('div', { class: 'row' },

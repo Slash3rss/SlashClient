@@ -347,9 +347,14 @@ function closeDrawer() {
   document.querySelector('.shade')?.remove();
   removeEventListener('keydown', escCloses);
 }
+/** Closed by the admin (X, Escape, a click beside it): asks first when something typed in it is not saved. */
+async function leaveDrawer() {
+  const drawer = document.querySelector('.drawer');
+  if (drawer && await mayDrop(drawer) && drawer.isConnected) closeDrawer();
+}
 /** Escape closes a player's window, unless a question (a modal of its own) is open over it. */
 function escCloses(e) {
-  if (e.key === 'Escape' && !document.querySelector('.modal-back')) closeDrawer();
+  if (e.key === 'Escape' && !document.querySelector('.modal-back')) leaveDrawer();
 }
 
 // nor may an answer open the window on the page the panel was left for
@@ -382,7 +387,7 @@ async function openUser(id) {
   const self = u.id === me.id;
   const drawer = el('aside', { class: 'glass drawer user-modal', role: 'dialog' },
     el('div', { class: 'row' }, avatarEl(u, true), el('div', { class: 'grow' }, el('h2', { textContent: u.name }), el('span', { class: 'muted', textContent: `@${u.handle}` })),
-      el('button', { class: 'icon-btn', title: 'Zamknij', onclick: closeDrawer }, icon('fa-solid fa-xmark'))),
+      el('button', { class: 'icon-btn', title: 'Zamknij', onclick: leaveDrawer }, icon('fa-solid fa-xmark'))),
     badges(u),
     el('dl', { class: 'facts' },
       el('dt', { textContent: 'Id' }), el('dd', { textContent: u.id }),
@@ -419,7 +424,7 @@ async function openUser(id) {
       // with a copy kept for a while, restorable in "Usunięte konta" (adminAccount.js)
       el('button', { class: 'danger', disabled: self || u.configAdmin, onclick: () => M.account.deleteAccount(u, () => { if (drawerOf === id) closeDrawer(); loadUsers(); }) },
         icon('fa-solid fa-trash-can'), 'Usuń konto')));
-  document.body.append(el('div', { class: 'shade user-modal-shade', onclick: closeDrawer }), drawer);
+  document.body.append(el('div', { class: 'shade user-modal-shade', onclick: leaveDrawer }), drawer);
   addEventListener('keydown', escCloses);
 }
 

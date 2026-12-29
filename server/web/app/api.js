@@ -39,7 +39,8 @@ export const whenSignedOut = (fn) => {
 
 async function request(method, path, init) {
   const headers = { 'X-SlashClient': `app/${VERSION}`, ...init.headers };
-  if (token.get()) headers.Authorization = `Bearer ${token.get()}`;
+  const used = token.get();
+  if (used) headers.Authorization = `Bearer ${used}`;
   let res;
   try {
     res = await fetch(path, { method, ...init, headers });
@@ -48,7 +49,8 @@ async function request(method, path, init) {
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && token.get()) {
+    // a late answer to the account before (another one signed in on the website meanwhile) leaves the new one signed in
+    if (res.status === 401 && used && token.get() === used) {
       token.set('');
       onSignedOut();
     }
@@ -122,7 +124,8 @@ export class Live {
     if (this.ws && this.ws.readyState <= 1) return;
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/v1/ws`);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: token.get(), presence: this.presence(), client: 'app' }));
+    let used = '';
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token: (used = token.get()), presence: this.presence(), client: 'app' }));
     ws.onmessage = (e) => {
       let event;
       try {
@@ -140,8 +143,9 @@ export class Live {
       if (this.ws !== ws) return;
       this.ws = undefined;
       this.set(false);
-      // 4001: the session is no longer valid; 4003: signed out from elsewhere
-      if (e.code === 4001 || e.code === 4003) {
+      // 4001: the session is no longer valid; 4003: signed out from elsewhere (with another account signed in
+      // on the website since, it connects again as that one)
+      if ((e.code === 4001 || e.code === 4003) && (!token.get() || token.get() === used)) {
         token.set('');
         onSignedOut();
         return;
